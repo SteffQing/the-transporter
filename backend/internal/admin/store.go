@@ -6,6 +6,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/steffqing/the-transporter/backend/internal/money"
 )
 
 // Read-only reporting queries for the admin dashboard.
@@ -100,8 +102,8 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 			(SELECT COALESCE(SUM(amount_kobo), 0) FROM bookings WHERE status = 'approved'),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'payout' AND status <> 'sent'), 0),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'refund' AND status <> 'sent'), 0),
-			count(*) FILTER (WHERE status = 'failed' AND attempts >= 5)
-		FROM transfers`).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.TransfersStuck)
+			count(*) FILTER (WHERE status = 'failed' AND attempts >= $1)
+		FROM transfers`, money.MaxAttempts).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.TransfersStuck)
 	return m, err
 }
 

@@ -29,11 +29,13 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/trips/{id}/bookings", g.Driver(httpx.Handler(h.requests)))
 	mux.Handle("POST /v1/bookings/{id}/approve", g.Driver(httpx.Handler(h.approve)))
 	mux.Handle("POST /v1/bookings/{id}/decline", g.Driver(httpx.Handler(h.decline)))
+	mux.Handle("POST /v1/bookings/{id}/board", g.Driver(httpx.Handler(h.board)))
 	mux.Handle("POST /v1/trips/{id}/start", g.Driver(httpx.Handler(h.tripAction(h.svc.Start))))
 	mux.Handle("POST /v1/trips/{id}/complete", g.Driver(httpx.Handler(h.tripAction(h.svc.Complete))))
 	mux.Handle("POST /v1/trips/{id}/cancel", g.Driver(httpx.Handler(h.cancelTrip)))
 
 	mux.Handle("GET /v1/admin/trips", g.Admin(httpx.Handler(h.adminTrips)))
+	mux.Handle("POST /v1/admin/trips/{id}/cancel", g.Admin(httpx.Handler(h.adminCancelTrip)))
 }
 
 func caller(r *http.Request) httpx.Identity { return httpx.Caller(r.Context()) }
@@ -193,6 +195,20 @@ func (h *Handler) decline(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusOK, b)
 }
 
+func (h *Handler) board(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	b, err := h.svc.Board(r.Context(), caller(r).UserID, r.PathValue("id"), in.Code)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, b)
+}
+
 // tripAction adapts Start and Complete, which share one signature.
 func (h *Handler) tripAction(fn func(ctx context.Context, driverID, tripID string) (Trip, error)) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
@@ -222,4 +238,16 @@ func (h *Handler) adminTrips(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"trips": ts})
+}
+
+func (h *Handler) adminCancelTrip(w http.ResponseWriter, r *http.Request) error {
+	reason, err := decodeReason(r)
+	if err != nil {
+		return err
+	}
+	t, err := h.svc.AdminCancelTrip(r.Context(), caller(r).UserID, r.PathValue("id"), reason)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, t)
 }

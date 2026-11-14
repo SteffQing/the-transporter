@@ -3,6 +3,7 @@ package trip
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"fmt"
 	"math/big"
 	"strings"
@@ -69,6 +70,7 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 		return Booking{}, err
 	}
 	s.notify.Send(t.DriverID, "booking.requested", map[string]string{"trip_id": t.ID, "booking_id": b.ID})
+	b.BoardingCode = "" // shown once the seat is theirs
 	return b, nil
 }
 
@@ -106,6 +108,7 @@ func (s *Service) Approve(ctx context.Context, driverID, bookingID string) (Book
 		return b, err
 	}
 	s.notify.Send(b.PassengerID, "booking.approved", map[string]any{"booking_id": b.ID, "pay_by": b.PayBy})
+	b.BoardingCode = "" // not for the driver
 	return b, nil
 }
 
@@ -121,6 +124,7 @@ func (s *Service) Decline(ctx context.Context, driverID, bookingID string) (Book
 	if err == nil {
 		s.notify.Send(b.PassengerID, "booking.declined", map[string]string{"booking_id": b.ID})
 	}
+	b.BoardingCode = "" // not for the driver
 	return b, err
 }
 
@@ -217,6 +221,60 @@ func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, book
 		other = b.PassengerID
 	}
 	s.notify.Send(other, "booking.cancelled", map[string]string{"booking_id": b.ID, "trip_id": t.ID})
+	b.BoardingCode = "" // no use once cancelled, and never for the driver
+	return b, nil
+}
+
+// maxBoardAttempts stops a driver guessing a passenger's 4-digit code.
+const maxBoardAttempts = 5
+
+// Board: at pickup the passenger shows their boarding code and the driver
+// enters it. It's the proof the passenger was picked up: when the trip ends
+// only boarded passengers pay the driver; the rest are refunded.
+func (s *Service) Board(ctx context.Context, driverID, bookingID, code string) (Booking, error) {
+	var b Booking
+	var wrong error
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
+		if err != nil {
+			return err
+		}
+		t, err := s.ownTrip(ctx, tx, driverID, cur.TripID, false)
+		if err != nil {
+			return httpx.NotFound("booking not found")
+		}
+		switch {
+		case cur.Status != Confirmed:
+			return httpx.Conflict("only a confirmed booking can board")
+		case t.Status != InProgress:
+			return httpx.Conflict("start the trip before picking passengers up")
+		case cur.BoardedAt != nil:
+			b = cur // already boarded: entering the code twice is harmless
+			return nil
+		}
+		attempts, err := s.store.boardAttempts(ctx, tx, bookingID)
+		if err != nil {
+			return err
+		}
+		if attempts >= maxBoardAttempts {
+			return httpx.TooMany("too many wrong codes for this passenger; contact support to sort it out")
+		}
+		if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(code)), []byte(cur.BoardingCode)) != 1 {
+			// Commit the count, then report the wrong code.
+			wrong = httpx.BadRequest("that code doesn't match; ask the passenger to check it")
+			return s.store.addBoardAttempt(ctx, tx, bookingID)
+		}
+		b, err = s.store.markBoarded(ctx, tx, bookingID)
+		return err
+	})
+	if err != nil {
+		return b, err
+	}
+	if wrong != nil {
+		return b, wrong
+	}
+	b.BoardingCode = "" // the driver never sees codes, only whether they matched
+	s.notify.Send(b.PassengerID, "booking.boarded", map[string]string{"booking_id": b.ID, "trip_id": b.TripID})
 	return b, nil
 }
 
@@ -283,6 +341,9 @@ func (s *Service) BookingDetail(ctx context.Context, caller httpx.Identity, id s
 	if err != nil {
 		return PassengerBooking{}, err
 	}
+	if caller.UserID == t.DriverID {
+		views[0].BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
+	}
 	return views[0], nil
 }
 
@@ -329,6 +390,7 @@ func (s *Service) TripRequests(ctx context.Context, driverID, tripID string) ([]
 		if err != nil {
 			return nil, err
 		}
+		b.BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
 		out = append(out, RequestView{Booking: b, PassengerName: name, PassengerRating: rating, Board: t.Stops[b.BoardSeq], Alight: t.Stops[b.AlightSeq]})
 	}
 	return out, nil

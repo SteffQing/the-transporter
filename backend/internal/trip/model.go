@@ -103,7 +103,8 @@ type Booking struct {
 	AmountKobo   int64         `json:"amount_kobo"`
 	Status       BookingStatus `json:"status"`
 	PayBy        *time.Time    `json:"pay_by"`
-	BoardingCode string        `json:"boarding_code,omitempty"`
+	BoardingCode string        `json:"boarding_code,omitempty"` // passenger's eyes only
+	BoardedAt    *time.Time    `json:"boarded_at"`              // set when the driver entered the code at pickup
 	CancelReason *string       `json:"cancel_reason"`
 	CreatedAt    time.Time     `json:"created_at"`
 }

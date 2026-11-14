@@ -187,12 +187,12 @@ func (s *store) setTripStatus(ctx context.Context, q db.DBTX, id string, from []
 
 // ---------- bookings ----------
 
-const bookingCols = `id, trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, status, pay_by, boarding_code, cancel_reason, created_at`
+const bookingCols = `id, trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, status, pay_by, boarding_code, boarded_at, cancel_reason, created_at`
 
 func scanBooking(row pgx.Row) (Booking, error) {
 	var b Booking
 	err := row.Scan(&b.ID, &b.TripID, &b.PassengerID, &b.BoardSeq, &b.AlightSeq, &b.Seats, &b.AmountKobo,
-		&b.Status, &b.PayBy, &b.BoardingCode, &b.CancelReason, &b.CreatedAt)
+		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.CancelReason, &b.CreatedAt)
 	return b, err
 }
 
@@ -262,6 +262,48 @@ func (s *store) moveBooking(ctx context.Context, q db.DBTX, id string, from Book
 		return b, httpx.Conflict("this booking changed in the meantime; refresh and try again")
 	}
 	return b, err
+}
+
+// boardAttempts is how many wrong boarding codes the driver has entered.
+func (s *store) boardAttempts(ctx context.Context, q db.DBTX, id string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT board_attempts FROM bookings WHERE id = $1`, id).Scan(&n)
+	return n, err
+}
+
+func (s *store) addBoardAttempt(ctx context.Context, q db.DBTX, id string) error {
+	_, err := q.Exec(ctx, `UPDATE bookings SET board_attempts = board_attempts + 1 WHERE id = $1`, id)
+	return err
+}
+
+func (s *store) markBoarded(ctx context.Context, q db.DBTX, id string) (Booking, error) {
+	b, err := scanBooking(q.QueryRow(ctx, `UPDATE bookings SET boarded_at = now()
+		WHERE id = $1 AND status = 'confirmed' AND boarded_at IS NULL RETURNING `+bookingCols, id))
+	if db.IsNoRows(err) {
+		return b, httpx.Conflict("this booking changed in the meantime; refresh and try again")
+	}
+	return b, err
+}
+
+// overdueTrips lists trips the worker has to end: published ones nobody
+// started within startGrace of departure, and ones in progress nobody
+// completed within completeGrace of the last stop's planned time.
+func (s *store) overdueTrips(ctx context.Context, startGrace, completeGrace time.Duration) (unstarted, unfinished []string, err error) {
+	ids := func(sql string, grace time.Duration) ([]string, error) {
+		rows, err := s.pool.Query(ctx, sql, time.Now().Add(-grace))
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	if unstarted, err = ids(`SELECT id FROM trips WHERE status = 'published' AND departure_at < $1 ORDER BY departure_at LIMIT 50`, startGrace); err != nil {
+		return nil, nil, err
+	}
+	unfinished, err = ids(`SELECT t.id FROM trips t
+		WHERE t.status = 'in_progress'
+		  AND t.departure_at + (SELECT max(minutes_after_start) FROM trip_stops WHERE trip_id = t.id) * interval '1 minute' < $1
+		ORDER BY t.departure_at LIMIT 50`, completeGrace)
+	return unstarted, unfinished, err
 }
 
 func (s *store) passengerName(ctx context.Context, id string) (name string, rating *float64, err error) {

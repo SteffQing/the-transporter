@@ -16,7 +16,7 @@ src/
     DayStrip.tsx      14-day fares chart
     Shell.tsx         app frame and navigation
     ui.tsx            Status, Segmented, Sheet, PageHead, ErrorNote
-  pages/              Overview, People, Trips, Places, SignIn
+  pages/              Overview, People, Trips, Places, Checks, SignIn
 ```
 
 ## Tables
@@ -25,17 +25,17 @@ Pages never touch TanStack. They describe columns and pass rows:
 
 ```tsx
 <Table
-  label="Riders"
+  label="Passengers"
   rows={data?.users}
   loading={loading}
   rowKey={(p) => p.id}
   columns={[
-    { key: "name", header: "Rider", value: (p) => p.full_name, phone: "title", sortable: true },
-    { key: "balance", header: "Wallet", value: (p) => p.balance_kobo, cell: (p) => money(p.balance_kobo), align: "end", phone: "aside" },
+    { key: "name", header: "Passenger", value: (p) => p.full_name, phone: "title", sortable: true },
+    { key: "trips", header: "Trips", value: (p) => p.trips, align: "end", phone: "aside", sortable: true },
   ]}
-  searchPlaceholder="Search riders"
+  searchPlaceholder="Search passengers"
   actions={(p) => <button>...</button>}
-  empty="No riders yet."
+  empty="No passengers yet."
 />
 ```
 
@@ -50,6 +50,9 @@ cp .env.example .env      # VITE_API_URL points at the Go API
 npm install
 npm run dev               # http://localhost:5173
 ```
+
+`npm run dev` and `npm run build` first rebuild the shared design tokens
+(`packages/tokens`), so a fresh clone works without any extra step.
 
 The API must allow this origin: `CORS_ORIGINS=http://localhost:5173` and, for
 passkeys, `PASSKEY_ORIGINS=http://localhost:5173` with `PASSKEY_RP_ID=localhost`.

@@ -1,5 +1,11 @@
 # Android apps
 
+> **Out of date.** These apps were written for the earlier on-demand design
+> (quotes, going online, wallets). The backend has since moved to planned
+> trips (see `docs/api.md`), so the trip, home and onboarding screens call
+> endpoints that no longer exist. Sign-in, the network layer, the map and
+> the theme still apply; the screens are due a rebuild against the new API.
+
 Two apps sharing one codebase: **rider** and **driver**. Kotlin, Jetpack
 Compose, Hilt, Retrofit, MapLibre (free OpenFreeMap tiles).
 
