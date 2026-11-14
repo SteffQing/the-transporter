@@ -14,10 +14,12 @@ The Transporter ("we", "us") is operated by [COMPANY NAME LTD], RC [NUMBER],
 ## What we collect
 
 - **Account details:** your name, email address and phone number.
-- **Identity check:** your NIN, a photo of your NIN slip and a selfie, so we
-  can confirm you are who you say you are. We keep your NIN, encrypted, so we
-  can confirm it with NIMC or an identity verification provider and so one
-  NIN can't open several accounts. The photos are deleted after the check.
+- **Identity check:** your NIN, a selfie and a liveness check, so we can
+  confirm you are who you say you are. Usually this happens on our identity
+  verification partner's page: they check NIMC's records and send us only the
+  result, never your NIN or selfie. If our team checks it by hand instead,
+  you upload your NIN slip and a selfie; we delete the photos after the check
+  and keep your NIN, encrypted, so one NIN can't open several accounts.
 - **Drivers only:** driver's licence number and photo, vehicle plate number,
   vehicle photos, motor insurance details, and proof of ownership or the
   owner's authorisation.
@@ -53,7 +55,8 @@ The Transporter ("we", "us") is operated by [COMPANY NAME LTD], RC [NUMBER],
   surname initial, photo or initials, rating, vehicle and plate number.
   Drivers see the first name and initial of passengers who request their trips.
 - **Service providers** who process data for us under contract: our payment
-  provider (Kuda Microfinance Bank), email delivery, hosting, and error
+  provider (Kuda Microfinance Bank), our identity verification partner
+  (Ninja), email delivery, hosting, and error
   monitoring (Sentry, which may process data outside Nigeria under appropriate safeguards).
 - **Authorities**, when the law requires it.
 
@@ -61,9 +64,10 @@ We do not sell your personal data.
 
 ## How long we keep it
 
-- **NIN slip photo and selfie:** deleted as soon as the check is decided. We keep
-  the result (verified or not, by whom, when) and your NIN, encrypted, while
-  your account is open.
+- **Identity check:** we keep the result (verified or not, by whom, when).
+  For hand-reviewed checks, the NIN slip photo and selfie are deleted once
+  the check is decided, and your NIN is kept, encrypted, while your account
+  is open.
 - **Live trip location:** never stored.
 - **Bank account:** while your account is open; you can change it any time.
 - **Licence and document photos:** deleted once the check is decided. Vehicle

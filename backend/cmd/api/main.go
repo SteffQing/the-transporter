@@ -18,6 +18,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/config"
 	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/drivers"
+	"github.com/steffqing/the-transporter/backend/internal/identity"
 	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/places"
@@ -107,8 +108,19 @@ func run() error {
 	placesSvc := places.NewService(places.NewStore(pool))
 	moneySvc := money.NewService(pool, provider, box, rates)
 	consents := consent.NewService(pool)
+	var hosted identity.Provider
+	switch cfg.IdentityProvider {
+	case "ninja":
+		if cfg.NinjaSecretKey == "" || cfg.NinjaFlowID == "" || cfg.NinjaWebhookKey == "" {
+			return errors.New("IDENTITY_PROVIDER=ninja needs NINJA_SECRET_KEY, NINJA_FLOW_ID and NINJA_WEBHOOK_SECRET")
+		}
+		hosted = &identity.Ninja{BaseURL: cfg.NinjaBaseURL, SecretKey: cfg.NinjaSecretKey, FlowID: cfg.NinjaFlowID, WebhookSecret: cfg.NinjaWebhookKey}
+	case "manual":
+	default:
+		return errors.New("IDENTITY_PROVIDER must be ninja or manual")
+	}
 	checks, err := verification.NewService(verification.Config{
-		UploadDir: cfg.UploadDir, Provider: cfg.IdentityProvider,
+		UploadDir: cfg.UploadDir, Hosted: hosted, Prod: cfg.Env == "prod",
 	}, pool, consents, box)
 	if err != nil {
 		return err

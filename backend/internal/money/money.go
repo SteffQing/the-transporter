@@ -228,11 +228,15 @@ func (s *Service) Deposit(ctx context.Context, d payment.Deposit) error {
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var id, amount, received int64
 		var bookingID, status, passengerID string
-		// The open payment for this number first; else the latest one that used it.
+		// Match by our own creation reference when the bank echoes it back.
+		// Otherwise by account number, but only the open payment on it (Kuda
+		// reuses expired numbers; the unique index allows one open payment per
+		// number), falling back to the latest one so late money is refunded.
 		err := tx.QueryRow(ctx, `SELECT p.id, p.booking_id, p.amount_kobo, p.received_kobo, p.status, b.passenger_id
 			FROM payments p JOIN bookings b ON b.id = p.booking_id
-			WHERE p.account_number = $1
-			ORDER BY (p.status = 'awaiting') DESC, p.created_at DESC LIMIT 1 FOR UPDATE OF p`, d.AccountNumber).
+			WHERE ($2 <> '' AND p.provider_ref = $2) OR p.account_number = $1
+			ORDER BY ($2 <> '' AND p.provider_ref = $2) DESC, (p.status = 'awaiting') DESC, p.created_at DESC
+			LIMIT 1 FOR UPDATE OF p`, d.AccountNumber, d.ClientRef).
 			Scan(&id, &bookingID, &amount, &received, &status, &passengerID)
 		if db.IsNoRows(err) {
 			slog.Warn("deposit to unknown account", "account", d.AccountNumber, "txn", d.TxnID)

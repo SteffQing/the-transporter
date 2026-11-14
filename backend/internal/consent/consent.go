@@ -31,9 +31,10 @@ var current = map[string]Document{
 	IdentityCheck: {
 		Document: IdentityCheck, Version: "2026-11-14", Title: "Identity check",
 		Text: "To keep everyone safe, we check the identity of every passenger and driver. " +
-			"You'll give your NIN and upload a photo of your NIN slip and a selfie. We check them against NIMC's records, " +
-			"by a member of our team or an identity verification provider. We delete both photos as soon as the check is done. " +
-			"We keep the result and your NIN, encrypted, so one NIN can't be used for several accounts. " +
+			"You'll give your NIN, take a selfie and do a short liveness check, either on our identity verification partner's secure page " +
+			"or by uploading your NIN slip for our team to review. Either way it's checked against NIMC's records. " +
+			"With our partner, we receive only the result, not your NIN or selfie. If our team reviews it, we delete the photos " +
+			"once the check is done and keep your NIN, encrypted, so one NIN can't be used for several accounts. " +
 			"You can withdraw this consent at any time in your account, but you won't be able to book or publish trips without a verified identity.",
 	},
 }

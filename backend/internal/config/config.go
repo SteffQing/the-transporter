@@ -44,9 +44,13 @@ type Config struct {
 
 	// Where verification uploads are stored (outside any web root)
 	UploadDir string
-	// Who checks identity: "manual" (admin review). A lookup provider
-	// (Dojah, Prembly, Ninja...) plugs in behind the same interface later.
+	// Who checks identity: "ninja" (hosted NIN + selfie + liveness) or
+	// "manual" (NIN slip uploads reviewed in the admin dashboard).
 	IdentityProvider string
+	NinjaBaseURL     string
+	NinjaSecretKey   string
+	NinjaFlowID      string
+	NinjaWebhookKey  string
 
 	// 32-byte key (base64) that encrypts NINs and bank account numbers.
 	// Generate with: openssl rand -base64 32. Losing it loses that data.
@@ -91,6 +95,10 @@ func Load() (Config, error) {
 		MaxKoboPerKm:     int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
 		UploadDir:        get("UPLOAD_DIR", "./data/uploads"),
 		IdentityProvider: get("IDENTITY_PROVIDER", "manual"),
+		NinjaBaseURL:     get("NINJA_BASE_URL", "https://api.sandbox.ninja.boucloud.io"),
+		NinjaSecretKey:   get("NINJA_SECRET_KEY", ""),
+		NinjaFlowID:      get("NINJA_FLOW_ID", ""),
+		NinjaWebhookKey:  get("NINJA_WEBHOOK_SECRET", ""),
 		DataKey:          get("DATA_KEY", ""),
 		CORSOrigins:      get("CORS_ORIGINS", ""),
 		PasskeyRPID:      get("PASSKEY_RP_ID", "localhost"),

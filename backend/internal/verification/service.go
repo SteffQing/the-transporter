@@ -1,14 +1,16 @@
-// Package verification runs the identity and vehicle checks. Each check goes
-// to a Checker first (identity.go); today that's Manual, so a person reviews
-// everything in the admin dashboard.
+// Package verification runs the identity and vehicle checks.
 //
-//	nin      everyone: NIN + slip photo + selfie. The NIN is kept, encrypted,
-//	         so a lookup provider can re-check it later; its keyed hash stops
-//	         one NIN opening several accounts. The reviewer scans the slip's
-//	         QR with NIMC's MobileID app and compares the photo with the selfie.
-//	licence  drivers: licence number + photo, checked in FRSC's app.
-//	vehicle  drivers: plate, photos, insurance (checked on askniid.org), and
-//	         proof of ownership or the owner's authorisation.
+//	nin      everyone. With IDENTITY_PROVIDER=ninja (hosted.go) the person does
+//	         NIN + selfie + liveness on Ninja's page and we keep only the
+//	         outcome: no NIN, no photos. With "manual" they upload the NIN
+//	         slip and a selfie for a person to review, and only then do we
+//	         keep the NIN, encrypted, with a keyed hash so one NIN can't open
+//	         several accounts.
+//	licence  drivers: licence number, date of birth and photo, checked by hand
+//	         on FRSC's licence status page.
+//	vehicle  drivers: plate (checked on FRSC's NVIS page), photos, insurance
+//	         (checked on askniid.org), and proof of ownership or the owner's
+//	         authorisation.
 //
 // Uploaded images are deleted the moment a check is decided (vehicle photos
 // excepted); only the outcome is kept. That's the NDPA's data-minimisation
@@ -30,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/steffqing/the-transporter/backend/internal/consent"
+	"github.com/steffqing/the-transporter/backend/internal/identity"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
@@ -48,7 +51,7 @@ type kindSpec struct {
 
 var kinds = map[string]kindSpec{
 	"nin":     {files: []string{"nin_slip", "selfie"}},
-	"licence": {driverOnly: true, files: []string{"licence_photo"}, details: []string{"licence_number"}},
+	"licence": {driverOnly: true, files: []string{"licence_photo"}, details: []string{"licence_number", "date_of_birth"}},
 	"vehicle": {
 		driverOnly: true,
 		files:      []string{"photo_front", "photo_back", "photo_side", "photo_interior", "insurance_certificate", "ownership_proof"},
@@ -72,7 +75,8 @@ type Check struct {
 
 type Config struct {
 	UploadDir string
-	Provider  string // IDENTITY_PROVIDER
+	Hosted    identity.Provider // nil = manual NIN review
+	Prod      bool              // ignore sandbox webhooks in production
 }
 
 type Service struct {
@@ -80,18 +84,15 @@ type Service struct {
 	dir      string
 	consents *consent.Service
 	box      *secret.Box
-	checker  Checker
+	hosted   identity.Provider
+	prod     bool
 }
 
 func NewService(cfg Config, pool *pgxpool.Pool, consents *consent.Service, box *secret.Box) (*Service, error) {
 	if err := os.MkdirAll(cfg.UploadDir, 0o700); err != nil {
 		return nil, fmt.Errorf("upload dir: %w", err)
 	}
-	checker, err := newChecker(cfg.Provider)
-	if err != nil {
-		return nil, err
-	}
-	return &Service{pool: pool, dir: cfg.UploadDir, consents: consents, box: box, checker: checker}, nil
+	return &Service{pool: pool, dir: cfg.UploadDir, consents: consents, box: box, hosted: cfg.Hosted, prod: cfg.Prod}, nil
 }
 
 // validNIN: 11 digits.
@@ -105,6 +106,10 @@ func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *m
 	}
 	if spec.driverOnly && role != "driver" {
 		return Check{}, httpx.Forbidden("apply as a driver first")
+	}
+	if kind == "nin" && s.hosted != nil {
+		return Check{}, &httpx.Error{Status: http.StatusConflict, Code: "use_hosted_check",
+			Message: "identity is checked on our partner's page: call POST /v1/verification/nin/start"}
 	}
 	for _, doc := range []string{consent.PrivacyNotice, consent.IdentityCheck} {
 		if err := s.consents.Require(ctx, userID, doc); err != nil {
@@ -164,7 +169,7 @@ func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *m
 		return Check{}, err
 	}
 	c.UserID, c.Kind, c.Status, c.Details = userID, kind, "submitted", details
-	return s.runChecker(ctx, c, nin)
+	return c, nil
 }
 
 func (s *Service) saveNIN(ctx context.Context, tx pgx.Tx, userID, nin string) error {
@@ -182,26 +187,6 @@ func (s *Service) saveNIN(ctx context.Context, tx pgx.Tx, userID, nin string) er
 	}
 	_, err = tx.Exec(ctx, `UPDATE users SET nin_enc = $2, nin_hash = $3 WHERE id = $1`, userID, enc, hash)
 	return err
-}
-
-// runChecker hands a new check to the configured Checker. Manual always
-// says "review"; a lookup provider may decide it on the spot.
-func (s *Service) runChecker(ctx context.Context, c Check, nin string) (Check, error) {
-	files := map[string]string{}
-	for _, f := range c.Files {
-		files[strings.TrimSuffix(f, filepath.Ext(f))] = filepath.Join(s.checkDir(c.ID), f)
-	}
-	out, err := s.checker.Run(ctx, CheckInput{Kind: c.Kind, NIN: nin, Details: c.Details, Files: files})
-	if err != nil || out.Decision == "review" || out.Decision == "" {
-		// A provider outage must never block someone: fall back to a person.
-		return c, nil
-	}
-	if err := s.Decide(ctx, "", c.ID, out.Decision == "approve", s.checker.Name()+": "+out.Note); err != nil {
-		return c, err
-	}
-	c.Status = map[bool]string{true: "approved", false: "rejected"}[out.Decision == "approve"]
-	c.Note = out.Note
-	return c, nil
 }
 
 func (s *Service) checkDir(id int64) string { return filepath.Join(s.dir, fmt.Sprint(id)) }
@@ -311,8 +296,8 @@ func (s *Service) FilePath(ctx context.Context, id int64, name string) (string, 
 }
 
 // Decide approves or rejects a check, updates the person's verified status,
-// and deletes the uploads we no longer need. reviewerID "" means a Checker
-// decided it automatically.
+// and deletes the uploads we no longer need. reviewerID "" means the
+// identity provider decided it.
 func (s *Service) Decide(ctx context.Context, reviewerID string, id int64, approve bool, note string) error {
 	var c Check
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {

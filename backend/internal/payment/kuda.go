@@ -20,6 +20,10 @@ import (
 
 // Kuda implements Provider with the Kuda Business API (v2.1).
 //
+// FIRST SANDBOX RUN: set KUDA_DEBUG=1. It logs every raw Kuda response and
+// webhook body (ignored when APP_ENV=prod), so field names below can be
+// checked against what Kuda really sends.
+//
 // Setup: KUDA_BASE_URL (UAT https://kuda-openapi-uat.kudabank.com/v2.1, live
 // https://kuda-openapi.kuda.com/v2.1), KUDA_EMAIL, KUDA_API_KEY,
 // KUDA_ACCOUNT_NUMBER (the business account transfers are sent from), and the
@@ -259,16 +263,22 @@ func (k *Kuda) ParseWebhook(r *http.Request) ([]Deposit, error) {
 		if !strings.EqualFold(typ, "credit") {
 			continue
 		}
-		acct, _ := find(it, "accountNumber").(string)
+		// For dynamic accounts Kuda puts the dynamic account number in
+		// originalRecipientAccount; accountNumber can be our main account.
+		acct, _ := find(it, "originalRecipientAccount").(string)
+		if acct == "" {
+			acct, _ = find(it, "accountNumber").(string)
+		}
 		ref, _ := find(it, "transactionReference").(string)
 		if ref == "" {
 			ref, _ = find(it, "sessionId").(string)
 		}
-		amount := toKobo(find(it, "amount"))
+		amount := payerAmount(toKobo(find(it, "amount")), find(it, "originalAmount"))
+		clientRef, _ := find(it, "clientRequestRef").(string)
 		if acct == "" || ref == "" || amount <= 0 {
 			continue
 		}
-		out = append(out, Deposit{TxnID: ref, AccountNumber: acct, AmountKobo: amount})
+		out = append(out, Deposit{TxnID: ref, AccountNumber: acct, AmountKobo: amount, ClientRef: clientRef})
 	}
 	return out, nil
 }
@@ -485,6 +495,25 @@ func walk(v any, fn func(map[string]any)) {
 			walk(c, fn)
 		}
 	}
+}
+
+// payerAmount returns what the payer actually sent. Kuda's "amount" (kobo)
+// can be net of the collection fee; "originalAmount" is before the fee but
+// its unit isn't documented (a decimal, possibly naira). Accept it only if,
+// read as kobo or as naira, it lands just above the net amount (fees are
+// capped well under 5%); otherwise fall back to the net amount.
+// CONFIRM IN SANDBOX with KUDA_DEBUG=1.
+func payerAmount(net int64, original any) int64 {
+	o := toKobo(original)
+	if o <= 0 || net <= 0 {
+		return net
+	}
+	for _, c := range []int64{o, o * 100} {
+		if c >= net && c <= net+net/20+50000 {
+			return c
+		}
+	}
+	return net
 }
 
 // toKobo reads an amount Kuda sends in kobo, as a number or a string.

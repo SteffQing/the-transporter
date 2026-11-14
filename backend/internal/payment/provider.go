@@ -30,7 +30,8 @@ type CollectionAccount struct {
 type Deposit struct {
 	TxnID         string // provider's unique transaction id; used for idempotency
 	AccountNumber string // which collection account received it
-	AmountKobo    int64
+	AmountKobo    int64  // what the payer sent (before any bank fee)
+	ClientRef     string // our creation reference, when the bank echoes it back
 }
 
 type Bank struct {

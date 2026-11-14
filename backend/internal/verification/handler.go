@@ -14,7 +14,10 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc} }
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/verification", g.User(httpx.Handler(h.status)))
+	mux.Handle("POST /v1/verification/nin/start", g.User(httpx.Handler(h.startNIN)))
 	mux.Handle("POST /v1/verification/{kind}", g.User(httpx.Handler(h.submit)))
+	// Called by the identity provider. Authenticity is its signature.
+	mux.Handle("POST /v1/webhooks/identity", httpx.Handler(h.webhook))
 
 	mux.Handle("GET /v1/admin/checks", g.Admin(httpx.Handler(h.queue)))
 	mux.Handle("GET /v1/admin/checks/{id}/files/{name}", g.Admin(httpx.Handler(h.file)))
@@ -27,7 +30,27 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"checks": cs})
+	// nin_method tells the app which screen to show: "hosted" opens the
+	// partner's page, "upload" asks for the slip and a selfie.
+	method := map[bool]string{true: "hosted", false: "upload"}[h.svc.HostedEnabled()]
+	return httpx.JSON(w, http.StatusOK, map[string]any{"checks": cs, "nin_method": method})
+}
+
+// startNIN returns {url, expires_at}. Open the url in a browser tab; when it
+// closes (or the redirect deep link fires), refresh GET /v1/verification.
+func (h *Handler) startNIN(w http.ResponseWriter, r *http.Request) error {
+	link, err := h.svc.StartNIN(r.Context(), httpx.Caller(r.Context()).UserID)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusCreated, link)
+}
+
+func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) error {
+	if err := h.svc.HandleWebhook(r); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // submit takes multipart/form-data: one part per required file, plus text fields.

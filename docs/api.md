@@ -52,8 +52,9 @@ A 403 with code `consent_required:<document>` means show that document and ask a
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
+| POST | `/v1/verification/nin/start` | user | `IDENTITY_PROVIDER=ninja`: returns `{url, expires_at}`. Open it in a browser tab; the result arrives by webhook, so refresh `/v1/verification` when it closes |
 | GET | `/v1/verification` | user | Latest check per kind: `submitted`, `approved`, `rejected` (+ `note`) |
-| POST | `/v1/verification/nin` | user | multipart: `nin` (11 digits), `nin_slip`, `selfie`. 409 if the NIN is on another account. The NIN is stored encrypted |
+| POST | `/v1/verification/nin` | user | Manual mode only (409 `use_hosted_check` in ninja mode). multipart: `nin` (11 digits), `nin_slip`, `selfie`. 409 if the NIN is on another account; stored encrypted |
 | POST | `/v1/verification/licence` | driver | multipart: `licence_photo`, field `licence_number` |
 | POST | `/v1/verification/vehicle` | driver | multipart: `photo_front`, `photo_back`, `photo_side`, `photo_interior`, `insurance_certificate`, `ownership_proof`; fields `plate_number`, optional `insurance_policy` |
 

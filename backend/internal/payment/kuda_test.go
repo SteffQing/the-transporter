@@ -193,3 +193,40 @@ func TestKudaWebhook(t *testing.T) {
 		t.Fatalf("debits must be ignored: %+v", ds)
 	}
 }
+
+func TestKudaWebhookDynamicAccountFields(t *testing.T) {
+	k := newKuda(t, &fakeKuda{})
+	// Main account in accountNumber, dynamic account in originalRecipientAccount,
+	// net amount after a N50 fee, originalAmount in naira.
+	body := `{"transactionType":"Credit","transactionReference":"T9","accountNumber":"2000000000",
+		"originalRecipientAccount":"3020000000","amount":"1295000","originalAmount":13000.00,"clientRequestRef":"booking1"}`
+	r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+	r.Header.Set("username", "hook")
+	r.Header.Set("password", base64.StdEncoding.EncodeToString([]byte("secret")))
+	ds, err := k.ParseWebhook(r)
+	if err != nil || len(ds) != 1 {
+		t.Fatal(ds, err)
+	}
+	d := ds[0]
+	if d.AccountNumber != "3020000000" || d.AmountKobo != 1300000 || d.ClientRef != "booking1" {
+		t.Fatalf("got %+v", d)
+	}
+}
+
+func TestPayerAmount(t *testing.T) {
+	cases := []struct {
+		net  int64
+		orig any
+		want int64
+	}{
+		{1295000, "13000.00", 1300000}, // naira, fee deducted
+		{1295000, "1300000", 1300000},  // kobo, fee deducted
+		{1300000, nil, 1300000},        // no original
+		{1300000, "99", 1300000},       // nonsense: keep net
+	}
+	for _, c := range cases {
+		if got := payerAmount(c.net, c.orig); got != c.want {
+			t.Errorf("payerAmount(%d, %v) = %d, want %d", c.net, c.orig, got, c.want)
+		}
+	}
+}

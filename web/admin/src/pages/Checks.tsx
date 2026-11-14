@@ -1,5 +1,6 @@
-// Identity and vehicle checks, reviewed by hand with free official tools.
-// Uploads are deleted by the server as soon as a check is decided.
+// Identity and vehicle checks waiting for a person: manual NIN uploads (or
+// Ninja checks it flagged for review), licences and vehicles, checked on the
+// free official sites. Uploads are deleted by the server once decided.
 import { useEffect, useState } from "react";
 import { api, fileUrl, type Check, type CheckKind } from "../api";
 import { Table, type Column } from "../components/Table";
@@ -9,25 +10,74 @@ import { useApi } from "../hooks";
 
 const kindLabel: Record<CheckKind, string> = { nin: "Identity (NIN)", licence: "Driver's licence", vehicle: "Vehicle" };
 
-// How to verify each kind for free. Shown next to the uploads.
-const steps: Record<CheckKind, string[]> = {
-  nin: [
-    "Open NIMC's MobileID app on your phone and choose Scan an ID.",
-    "Scan the QR code on the NIN slip image below.",
-    "Check that the NIN, photo and name NIMC shows match the NIN below, the selfie and the account name.",
-    "Reject if the QR doesn't scan, or the photo or name doesn't match.",
-  ],
-  licence: [
-    "Open FRSC's app and check the licence number below.",
-    "The name and status must match the account and the licence photo, and the licence must be valid.",
-  ],
-  vehicle: [
-    "Check the plate on FRSC's app: make and model must match the photos.",
-    "Check insurance on askniid.org with the plate or policy number. Not found means the certificate is fake.",
-    "Ownership proof must name the driver, or include the owner's signed authorisation.",
-    "The back photo must show the plate clearly.",
-  ],
-};
+// How to verify each kind, with the official page one tap away and the
+// values to type ready to copy. (Those sites are old server forms, so
+// another site can't fill them in; copy and paste is the fastest honest route.)
+type Step = { text: string; link?: { href: string; label: string }; copy?: { label: string; value?: string }[] };
+
+const FRSC_LICENCE = "https://nigeriadriverslicence.frsc.gov.ng/dlApplication/trackStatus";
+const FRSC_PLATE = "https://nvis.frsc.gov.ng/VehicleManagement/VerifyPlateNo";
+const NIID = "https://askniid.org/VerifyPolicy.aspx";
+
+function stepsFor(c: Check): Step[] {
+  const d = c.details;
+  switch (c.kind) {
+    case "nin":
+      if (d.provider === "ninja")
+        return [
+          { text: "Ninja couldn't decide on its own. Find this verification in your Ninja dashboard (the selfie is kept there for 7 days).", copy: [{ label: "Verification ID", value: d.verification_id }] },
+          { text: `Face match score: ${d.face_score ?? "not scored"} (85 passes). Compare the selfie with the NIN photo and the account name.` },
+          { text: "Approve if it's clearly the same person. Otherwise reject and ask them to try again in good light." },
+        ];
+      return [
+        { text: "Open NIMC's MobileID app on your phone and choose Scan an ID, then scan the QR code on the NIN slip below." },
+        { text: "The NIN, photo and name NIMC shows must match the NIN here, the selfie and the account name.", copy: [{ label: "NIN", value: c.nin }] },
+        { text: "Reject if the QR doesn't scan, or the photo or name doesn't match." },
+      ];
+    case "licence":
+      return [
+        {
+          text: "Open FRSC's licence status page and search with the licence number and date of birth.",
+          link: { href: FRSC_LICENCE, label: "Open FRSC licence status" },
+          copy: [{ label: "Licence number", value: d.licence_number }, { label: "Date of birth", value: d.date_of_birth }],
+        },
+        { text: "The name must match the account and the licence photo, and the licence must not be expired." },
+        { text: "If the page is down, the driver can text NDL Status and the licence number to 33811 and send you a screenshot." },
+      ];
+    case "vehicle":
+      return [
+        { text: "Check the plate on FRSC's NVIS page: make, model and colour must match the photos.", link: { href: FRSC_PLATE, label: "Open FRSC plate check" }, copy: [{ label: "Plate", value: d.plate_number }] },
+        {
+          text: "Check insurance on NIID with the plate (or policy number). Not found means the certificate is fake.",
+          link: { href: NIID, label: "Open NIID policy check" },
+          copy: [{ label: "Plate", value: d.plate_number }, { label: "Policy number", value: d.insurance_policy }],
+        },
+        { text: "Ownership proof must name the driver, or include the owner's signed authorisation." },
+        { text: "The back photo must show the plate clearly." },
+      ];
+  }
+}
+
+function CopyValue({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      className="copy"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          /* clipboard blocked: the value is visible to select by hand */
+        }
+      }}
+    >
+      <span className="small muted">{label}</span> <span className="fig">{value}</span>{" "}
+      <span className="copy-hint">{copied ? "Copied" : "Copy"}</span>
+    </button>
+  );
+}
 
 const fileLabel = (name: string) => name.replace(/\.\w+$/, "").replaceAll("_", " ");
 
@@ -139,8 +189,20 @@ function Review({ check, onDone }: { check: Check; onDone: (msg: string) => void
       </dl>
 
       <ol className="review-steps">
-        {steps[check.kind].map((s) => (
-          <li key={s}>{s}</li>
+        {stepsFor(check).map((st) => (
+          <li key={st.text}>
+            {st.text}
+            {(st.link || st.copy) && (
+              <div className="step-tools">
+                {st.link && (
+                  <a className="step-link" href={st.link.href} target="_blank" rel="noreferrer">
+                    {st.link.label}
+                  </a>
+                )}
+                {st.copy?.filter((c) => c.value).map((c) => <CopyValue key={c.label} label={c.label} value={c.value!} />)}
+              </div>
+            )}
+          </li>
         ))}
       </ol>
 
