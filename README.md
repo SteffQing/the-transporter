@@ -8,7 +8,7 @@ backend/     Go API. Start at cmd/api/main.go
 android/     Kotlin apps (passenger and driver)
 web/admin/   admin dashboard (Vite + React)
 packages/    shared design tokens (change a colour once, every app follows)
-docs/        api.md, trip-lifecycle.md
+docs/        api.md, trip-lifecycle.md, review.md (decisions to check), backups.md (plan)
 deploy/      server setup
 ```
 
