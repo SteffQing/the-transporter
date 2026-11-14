@@ -21,6 +21,9 @@ go mod tidy    # first time only
 make run       # http://localhost:8080/healthz
 ```
 
+`make test` runs the fast tests; `make test-db` also runs the money and trip
+tests against the local database.
+
 OTP codes print in the console. Payments and identity run on mocks until
 you set real keys.
 
