@@ -18,18 +18,19 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/config"
 	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/drivers"
+	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/places"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/mail"
 	"github.com/steffqing/the-transporter/backend/internal/platform/observe"
+	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 	"github.com/steffqing/the-transporter/backend/internal/realtime"
 	"github.com/steffqing/the-transporter/backend/internal/trip"
 	"github.com/steffqing/the-transporter/backend/internal/users"
 	"github.com/steffqing/the-transporter/backend/internal/verification"
-	"github.com/steffqing/the-transporter/backend/internal/wallet"
 	"github.com/steffqing/the-transporter/backend/migrations"
 )
 
@@ -67,13 +68,21 @@ func run() error {
 		mailer = mail.SMTPSender{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.MailFrom}
 	}
 
-	var provider payment.Provider = payment.Mock{}
+	var provider payment.Provider = &payment.Mock{Lookup: func(ctx context.Context, acct string) (string, bool) {
+		var name string
+		err := pool.QueryRow(ctx, `SELECT full_name FROM users WHERE phone = '+234' || $1`, acct).Scan(&name)
+		return name, err == nil
+	}}
 	if cfg.PaymentProvider == "kuda" {
 		provider = &payment.Kuda{BaseURL: cfg.KudaBaseURL, Email: cfg.KudaEmail, APIKey: cfg.KudaAPIKey, Client: &http.Client{Timeout: 15 * time.Second}}
 	} else if cfg.Env == "prod" {
 		return errors.New("PAYMENT_PROVIDER=mock is not allowed in prod")
 	}
 
+	box, err := secret.New(cfg.DataKey)
+	if err != nil {
+		return err
+	}
 	origins := splitCSV(cfg.CORSOrigins)
 	rates := pricing.Rates{CommissionPct: cfg.CommissionPct, MaxKoboPerKm: cfg.MaxKoboPerKm}
 
@@ -89,16 +98,20 @@ func run() error {
 		return err
 	}
 	placesSvc := places.NewService(places.NewStore(pool))
-	walletSvc := wallet.NewService(pool, provider, rates)
+	moneySvc := money.NewService(pool, provider, box, rates)
 	consents := consent.NewService(pool)
-	checks, err := verification.NewService(pool, cfg.UploadDir, consents)
+	checks, err := verification.NewService(verification.Config{
+		UploadDir: cfg.UploadDir, Provider: cfg.IdentityProvider,
+	}, pool, consents, box)
 	if err != nil {
 		return err
 	}
 	hub := realtime.NewHub(origins)
 	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates},
-		pool, placesSvc, walletSvc, hub, verification.NewGate(pool, consents))
+		pool, placesSvc, moneySvc, hub, verification.NewGate(pool, consents))
+	moneySvc.SetBookings(tripSvc)
 	go tripSvc.RunWorker(ctx)
+	go moneySvc.RunWorker(ctx)
 
 	// Drivers stream their location up the WebSocket while a trip is in progress.
 	hub.OnInbound(func(ctx context.Context, from httpx.Identity, msg realtime.Inbound) {
@@ -124,7 +137,7 @@ func run() error {
 	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
 	consent.NewHandler(consents).Routes(mux, guards)
 	verification.NewHandler(checks).Routes(mux, guards)
-	wallet.NewHandler(walletSvc).Routes(mux, guards)
+	money.NewHandler(moneySvc).Routes(mux, guards)
 	trip.NewHandler(tripSvc).Routes(mux, guards)
 	admin.NewHandler(pool, cfg.CommissionPct).Routes(mux, guards)
 

@@ -1,0 +1,424 @@
+// Package money moves naira without wallets.
+//
+//	collect  approved booking -> a one-off account for the exact amount, open until pay_by
+//	confirm  the bank's webhook says it arrived -> the booking is confirmed
+//	refund   booking cancelled after payment -> transfer to the passenger's bank account
+//	payout   trip completed -> one transfer to the driver for all its bookings, minus commission
+//
+// Everyone adds a bank account during onboarding, so refunds and payouts
+// always have somewhere to go. Outbound transfers are queued inside the same
+// transaction that changes the booking, then sent by a worker, so a bank
+// outage never loses or doubles a payment.
+package money
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/steffqing/the-transporter/backend/internal/payment"
+	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
+	"github.com/steffqing/the-transporter/backend/internal/pricing"
+)
+
+// Bookings is the part of the trip service money needs when a payment lands.
+type Bookings interface {
+	// ConfirmPaid moves an approved booking to confirmed inside tx. It returns
+	// false (and no error) if the booking can no longer take the payment
+	// (released, cancelled), in which case we refund it.
+	ConfirmPaid(ctx context.Context, tx pgx.Tx, bookingID string) (bool, error)
+	// Paid runs after the transaction commits (notifications).
+	Paid(ctx context.Context, bookingID string)
+}
+
+type Service struct {
+	pool     *pgxpool.Pool
+	provider payment.Provider
+	box      *secret.Box
+	rates    pricing.Rates
+	bookings Bookings
+}
+
+func NewService(pool *pgxpool.Pool, p payment.Provider, box *secret.Box, rates pricing.Rates) *Service {
+	return &Service{pool: pool, provider: p, box: box, rates: rates}
+}
+
+// SetBookings breaks the trip <-> money import cycle: main wires it.
+func (s *Service) SetBookings(b Bookings) { s.bookings = b }
+
+// ---------- bank accounts ----------
+
+type BankAccount struct {
+	BankCode    string    `json:"bank_code"`
+	BankName    string    `json:"bank_name"`
+	Last4       string    `json:"last4"`
+	AccountName string    `json:"account_name"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (s *Service) Banks(ctx context.Context) ([]payment.Bank, error) { return s.provider.Banks(ctx) }
+
+func (s *Service) BankAccount(ctx context.Context, userID string) (*BankAccount, error) {
+	var b BankAccount
+	err := s.pool.QueryRow(ctx, `SELECT bank_code, bank_name, last4, account_name, updated_at FROM bank_accounts WHERE user_id = $1`, userID).
+		Scan(&b.BankCode, &b.BankName, &b.Last4, &b.AccountName, &b.UpdatedAt)
+	if db.IsNoRows(err) {
+		return nil, nil
+	}
+	return &b, err
+}
+
+// HasBankAccount is used by the verification gate.
+func (s *Service) HasBankAccount(ctx context.Context, userID string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bank_accounts WHERE user_id = $1)`, userID).Scan(&ok)
+	return ok, err
+}
+
+// SetBankAccount runs the bank's name enquiry and only accepts an account in
+// the person's own name, so a stolen login can't redirect refunds or payouts.
+func (s *Service) SetBankAccount(ctx context.Context, userID, bankCode, acct string) (BankAccount, error) {
+	acct = strings.TrimSpace(acct)
+	if len(acct) != 10 || strings.Trim(acct, "0123456789") != "" {
+		return BankAccount{}, httpx.BadRequest("account number must be 10 digits")
+	}
+	banks, err := s.provider.Banks(ctx)
+	if err != nil {
+		return BankAccount{}, err
+	}
+	var bankName string
+	for _, b := range banks {
+		if b.Code == bankCode {
+			bankName = b.Name
+		}
+	}
+	if bankName == "" {
+		return BankAccount{}, httpx.BadRequest("choose a bank from the list")
+	}
+	var fullName string
+	if err := s.pool.QueryRow(ctx, `SELECT full_name FROM users WHERE id = $1`, userID).Scan(&fullName); err != nil {
+		return BankAccount{}, err
+	}
+	if strings.TrimSpace(fullName) == "" {
+		return BankAccount{}, httpx.BadRequest("add your full name first")
+	}
+	holder, err := s.provider.ResolveAccount(ctx, bankCode, acct)
+	if err == payment.ErrAccountNotFound {
+		return BankAccount{}, httpx.BadRequest("that account number wasn't found at " + bankName)
+	}
+	if err != nil {
+		return BankAccount{}, err
+	}
+	if !NamesMatch(fullName, holder) {
+		return BankAccount{}, &httpx.Error{Status: http.StatusUnprocessableEntity, Code: "name_mismatch",
+			Message: "this account is in the name " + holder + ". Use an account in your own name."}
+	}
+	enc, err := s.box.Seal(acct)
+	if err != nil {
+		return BankAccount{}, err
+	}
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
+			VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (user_id) DO UPDATE SET bank_code = EXCLUDED.bank_code, bank_name = EXCLUDED.bank_name,
+				account_enc = EXCLUDED.account_enc, last4 = EXCLUDED.last4, account_name = EXCLUDED.account_name, updated_at = now()`,
+			userID, bankCode, bankName, enc, acct[6:], holder); err != nil {
+			return err
+		}
+		// Anything that was waiting for an account can go now.
+		_, err := tx.Exec(ctx, `UPDATE transfers SET status = 'queued' WHERE user_id = $1 AND status = 'needs_account'`, userID)
+		return err
+	})
+	if err != nil {
+		return BankAccount{}, err
+	}
+	b, err := s.BankAccount(ctx, userID)
+	if err != nil || b == nil {
+		return BankAccount{}, err
+	}
+	return *b, nil
+}
+
+// NamesMatch is lenient about order, case and middle names, strict about
+// identity: at least two of the person's names must appear on the account
+// (or their only name, if they gave one).
+func NamesMatch(person, holder string) bool {
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToUpper(s), func(r rune) bool { return !unicode.IsLetter(r) })
+	}
+	have := map[string]bool{}
+	for _, w := range words(holder) {
+		have[w] = true
+	}
+	want := words(person)
+	hits := 0
+	for _, w := range want {
+		if len(w) > 1 && have[w] {
+			hits++
+		}
+	}
+	need := 2
+	if len(want) < 2 {
+		need = len(want)
+	}
+	return need > 0 && hits >= need
+}
+
+// ---------- collecting ----------
+
+// Collection returns the account a passenger pays into for a booking,
+// creating it the first time. Call it only for an approved booking.
+func (s *Service) Collection(ctx context.Context, bookingID string, amount int64, payBy time.Time, label string) (payment.CollectionAccount, error) {
+	var c payment.CollectionAccount
+	err := s.pool.QueryRow(ctx, `SELECT provider, account_number, account_name, bank_name, amount_kobo, expires_at
+		FROM payments WHERE booking_id = $1`, bookingID).
+		Scan(&c.Provider, &c.AccountNumber, &c.AccountName, &c.BankName, &c.AmountKobo, &c.ExpiresAt)
+	if err == nil {
+		return c, nil
+	}
+	if !db.IsNoRows(err) {
+		return c, err
+	}
+	c, err = s.provider.CreateCollection(ctx, "booking:"+bookingID, label, amount, payBy)
+	if err != nil {
+		return c, err
+	}
+	_, err = s.pool.Exec(ctx, `INSERT INTO payments (booking_id, provider, provider_ref, account_number, account_name, bank_name, amount_kobo, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (booking_id) DO NOTHING`,
+		bookingID, c.Provider, c.ProviderRef, c.AccountNumber, c.AccountName, c.BankName, amount, payBy)
+	if err != nil {
+		return c, err
+	}
+	// Two taps at once: whichever insert won is the account to show.
+	return s.Collection(ctx, bookingID, amount, payBy, label)
+}
+
+// HandleWebhook confirms bookings for deposits the bank reports. Safe to
+// receive the same webhook twice (provider_txn is unique). Money that can't
+// confirm a booking (too late, wrong amount) is refunded automatically.
+func (s *Service) HandleWebhook(r *http.Request) error {
+	deposits, err := s.provider.ParseWebhook(r)
+	if err != nil {
+		return httpx.BadRequest("invalid webhook: " + err.Error())
+	}
+	ctx := r.Context()
+	for _, d := range deposits {
+		var bookingID string
+		var confirmed bool
+		err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+			var id int64
+			var amount int64
+			var status, passengerID string
+			err := tx.QueryRow(ctx, `SELECT p.id, p.booking_id, p.amount_kobo, p.status, b.passenger_id
+				FROM payments p JOIN bookings b ON b.id = p.booking_id
+				WHERE p.account_number = $1 FOR UPDATE OF p`, d.AccountNumber).
+				Scan(&id, &bookingID, &amount, &status, &passengerID)
+			if db.IsNoRows(err) {
+				slog.Warn("deposit to unknown account", "account", d.AccountNumber, "txn", d.TxnID)
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if status != "awaiting" {
+				// Already settled. Same txn again is a duplicate webhook; a
+				// different one is a second payment, which goes back.
+				var dup bool
+				_ = tx.QueryRow(ctx, `SELECT provider_txn = $2 FROM payments WHERE id = $1`, id, d.TxnID).Scan(&dup)
+				if dup {
+					return nil
+				}
+				return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, d.AmountKobo, "refund:extra:"+d.TxnID)
+			}
+			ok := d.AmountKobo == amount
+			if ok {
+				ok, err = s.bookings.ConfirmPaid(ctx, tx, bookingID)
+				if err != nil {
+					return err
+				}
+			}
+			newStatus := map[bool]string{true: "paid", false: "late"}[ok]
+			if _, err := tx.Exec(ctx, `UPDATE payments SET status = $2, received_kobo = $3, provider_txn = $4, paid_at = now() WHERE id = $1`,
+				id, newStatus, d.AmountKobo, d.TxnID); err != nil {
+				return err
+			}
+			confirmed = ok
+			if !ok {
+				return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, d.AmountKobo, "refund:booking:"+bookingID)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if confirmed {
+			s.bookings.Paid(ctx, bookingID)
+		}
+	}
+	return nil
+}
+
+// ---------- refunds and payouts ----------
+// Both run inside the caller's transaction, next to the booking change.
+
+// Refund queues the full amount back to the passenger. No-op if the booking
+// was never paid.
+func (s *Service) Refund(ctx context.Context, tx pgx.Tx, bookingID, passengerID string) error {
+	var received int64
+	err := tx.QueryRow(ctx, `SELECT received_kobo FROM payments WHERE booking_id = $1 AND status = 'paid'`, bookingID).Scan(&received)
+	if db.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, received, "refund:booking:"+bookingID)
+}
+
+// Payout queues the driver's share of every given booking amount as one transfer.
+func (s *Service) Payout(ctx context.Context, tx pgx.Tx, tripID, driverID string, amounts []int64) error {
+	var total int64
+	for _, a := range amounts {
+		share, _ := s.rates.Split(a)
+		total += share
+	}
+	if total == 0 {
+		return nil
+	}
+	return s.queue(ctx, tx, "payout", driverID, nil, &tripID, total, "payout:trip:"+tripID)
+}
+
+func (s *Service) queue(ctx context.Context, tx pgx.Tx, kind, userID string, bookingID, tripID *string, amount int64, ref string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO transfers (kind, user_id, booking_id, trip_id, amount_kobo, reference,
+			status)
+		VALUES ($1, $2, $3, $4, $5, $6,
+			CASE WHEN EXISTS (SELECT 1 FROM bank_accounts WHERE user_id = $2) THEN 'queued' ELSE 'needs_account' END)
+		ON CONFLICT (reference) DO NOTHING`, kind, userID, bookingID, tripID, amount, ref)
+	return err
+}
+
+// ---------- the sender ----------
+
+const maxAttempts = 5
+
+func (s *Service) RunWorker(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		s.SendQueued(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// SendQueued sends what's waiting. Each transfer is claimed with SKIP LOCKED
+// and sent with our unique reference, so a crash mid-send can't pay twice.
+func (s *Service) SendQueued(ctx context.Context) {
+	for range 20 {
+		sent, err := s.sendOne(ctx)
+		if err != nil {
+			slog.Error("transfer sweep", "err", err)
+			return
+		}
+		if !sent {
+			return
+		}
+	}
+}
+
+func (s *Service) sendOne(ctx context.Context) (bool, error) {
+	found := false
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var id int64
+		var kind, userID, ref string
+		var amount int64
+		err := tx.QueryRow(ctx, `SELECT id, kind, user_id, reference, amount_kobo FROM transfers
+			WHERE status IN ('queued', 'failed') AND attempts < $1
+			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, maxAttempts).Scan(&id, &kind, &userID, &ref, &amount)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		var bankCode, name string
+		var enc []byte
+		err = tx.QueryRow(ctx, `SELECT bank_code, account_name, account_enc FROM bank_accounts WHERE user_id = $1`, userID).
+			Scan(&bankCode, &name, &enc)
+		if db.IsNoRows(err) {
+			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'needs_account' WHERE id = $1`, id)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		acct, err := s.box.Open(enc)
+		if err != nil {
+			return err
+		}
+		narration := map[string]string{"refund": "Transporter refund", "payout": "Transporter trip payout"}[kind]
+		pref, sendErr := s.provider.Transfer(ctx, payment.TransferRequest{
+			Reference: ref, BankCode: bankCode, AccountNumber: acct, AccountName: name, AmountKobo: amount, Narration: narration,
+		})
+		if sendErr != nil {
+			slog.Warn("transfer failed", "ref", ref, "err", sendErr)
+			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'failed', attempts = attempts + 1, last_error = $2 WHERE id = $1`, id, sendErr.Error())
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'sent', attempts = attempts + 1, provider_ref = $2, sent_at = now(), last_error = NULL WHERE id = $1`, id, pref)
+		return err
+	})
+	return found, err
+}
+
+// Retry lets an admin send a transfer again after it ran out of attempts.
+func (s *Service) Retry(ctx context.Context, id int64) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE transfers SET status = 'queued', attempts = 0 WHERE id = $1 AND status = 'failed'`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpx.Conflict("only failed transfers can be retried")
+	}
+	go s.SendQueued(context.WithoutCancel(context.Background()))
+	return nil
+}
+
+// ---------- what a person sees ----------
+
+type Transfer struct {
+	ID         int64      `json:"id"`
+	Kind       string     `json:"kind"`
+	BookingID  *string    `json:"booking_id"`
+	TripID     *string    `json:"trip_id"`
+	AmountKobo int64      `json:"amount_kobo"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
+	SentAt     *time.Time `json:"sent_at"`
+}
+
+func (s *Service) MyTransfers(ctx context.Context, userID string) ([]Transfer, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, kind, booking_id, trip_id, amount_kobo,
+			CASE status WHEN 'failed' THEN 'queued' ELSE status END, created_at, sent_at
+		FROM transfers WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Transfer, error) {
+		var t Transfer
+		err := row.Scan(&t.ID, &t.Kind, &t.BookingID, &t.TripID, &t.AmountKobo, &t.Status, &t.CreatedAt, &t.SentAt)
+		return t, err
+	})
+}

@@ -10,13 +10,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 )
 
 // Booking flow (the order is shown to passengers before they commit):
-//   request -> driver approves -> passenger pays within the window -> confirmed
+//   request -> driver approves -> passenger transfers to the booking's own
+//   account within the window -> the bank's webhook confirms it
 // Not paid in time: the seat is released. Driver doesn't answer before the
 // trip leaves: the request expires.
 
@@ -122,41 +124,56 @@ func (s *Service) Decline(ctx context.Context, driverID, bookingID string) (Book
 	return b, err
 }
 
-// Pay takes the money from the passenger's wallet and confirms the seat.
-// We hold it until the trip completes (then the driver is paid) or is cancelled (then it's refunded).
-func (s *Service) Pay(ctx context.Context, passengerID, bookingID string) (Booking, error) {
-	var b Booking
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
-		if err != nil {
-			return err
-		}
-		if cur.PassengerID != passengerID {
-			return httpx.NotFound("booking not found")
-		}
-		if cur.Status != Approved {
-			return httpx.Conflict("this booking isn't waiting for payment")
-		}
-		if cur.PayBy != nil && time.Now().After(*cur.PayBy) {
-			return httpx.Conflict("seat released: payment not completed in time")
-		}
-		if err := s.wallet.ChargeBooking(ctx, tx, cur.ID, passengerID, cur.AmountKobo); err != nil {
-			return err
-		}
-		b, err = s.store.moveBooking(ctx, tx, bookingID, Approved, bookingChange{to: Confirmed})
-		return err
-	})
+// Pay returns the account the passenger transfers into for this booking:
+// a one-off account for the exact amount, open until pay_by. The seat is
+// confirmed when the bank tells us the money arrived (ConfirmPaid).
+func (s *Service) Pay(ctx context.Context, passengerID, bookingID string) (Booking, payment.CollectionAccount, error) {
+	b, err := s.store.getBooking(ctx, s.pool, bookingID, false)
 	if err != nil {
-		return b, err
+		return b, payment.CollectionAccount{}, err
 	}
+	if b.PassengerID != passengerID {
+		return b, payment.CollectionAccount{}, httpx.NotFound("booking not found")
+	}
+	if b.Status != Approved || b.PayBy == nil {
+		return b, payment.CollectionAccount{}, httpx.Conflict("this booking isn't waiting for payment")
+	}
+	if time.Now().After(*b.PayBy) {
+		return b, payment.CollectionAccount{}, httpx.Conflict("seat released: payment not completed in time")
+	}
+	acct, err := s.money.Collection(ctx, b.ID, b.AmountKobo, *b.PayBy, "Booking "+b.ID[:8])
+	return b, acct, err
+}
+
+// ConfirmPaid is called by money, inside its transaction, when a booking's
+// payment lands. A booking that was released or cancelled meanwhile can't
+// take it (money refunds it).
+func (s *Service) ConfirmPaid(ctx context.Context, tx pgx.Tx, bookingID string) (bool, error) {
+	cur, err := s.store.getBooking(ctx, tx, bookingID, true)
+	if err != nil {
+		return false, err
+	}
+	if cur.Status != Approved {
+		return false, nil
+	}
+	_, err = s.store.moveBooking(ctx, tx, bookingID, Approved, bookingChange{to: Confirmed})
+	return err == nil, err
+}
+
+// Paid tells both sides once the confirmation has committed.
+func (s *Service) Paid(ctx context.Context, bookingID string) {
+	b, err := s.store.getBooking(ctx, s.pool, bookingID, false)
+	if err != nil {
+		return
+	}
+	s.notify.Send(b.PassengerID, "booking.confirmed", map[string]string{"booking_id": b.ID, "trip_id": b.TripID})
 	if t, err := s.store.getTrip(ctx, s.pool, b.TripID, false); err == nil {
 		s.notify.Send(t.DriverID, "booking.confirmed", map[string]string{"trip_id": t.ID, "booking_id": b.ID})
 	}
-	return b, nil
 }
 
 // CancelBooking: a passenger cancels their own booking, or a driver removes a
-// passenger from their trip. Paid bookings are refunded in full.
+// passenger from their trip. Paid bookings are refunded in full, to the passenger's bank account.
 // TODO(policy): late-cancellation rules once they're agreed.
 func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, bookingID, reason string) (Booking, error) {
 	var b Booking
@@ -188,7 +205,7 @@ func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, book
 			return err
 		}
 		if cur.Status == Confirmed {
-			return s.wallet.RefundBooking(ctx, tx, cur.ID, cur.PassengerID, cur.AmountKobo)
+			return s.money.Refund(ctx, tx, cur.ID, cur.PassengerID)
 		}
 		return nil
 	})

@@ -1,8 +1,11 @@
-// Package verification runs the identity and vehicle checks, reviewed by a
-// person in the admin dashboard (no paid lookup services).
+// Package verification runs the identity and vehicle checks. Each check goes
+// to a Checker first (identity.go); today that's Manual, so a person reviews
+// everything in the admin dashboard.
 //
-//	nin      everyone: NIN slip photo + selfie. The reviewer scans the slip's QR
-//	         with NIMC's MobileID app and compares the photo NIMC returns with the selfie.
+//	nin      everyone: NIN + slip photo + selfie. The NIN is kept, encrypted,
+//	         so a lookup provider can re-check it later; its keyed hash stops
+//	         one NIN opening several accounts. The reviewer scans the slip's
+//	         QR with NIMC's MobileID app and compares the photo with the selfie.
 //	licence  drivers: licence number + photo, checked in FRSC's app.
 //	vehicle  drivers: plate, photos, insurance (checked on askniid.org), and
 //	         proof of ownership or the owner's authorisation.
@@ -29,6 +32,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 )
 
 const maxFile = 5 << 20 // 5MB per image; apps compress before upload
@@ -66,18 +70,32 @@ type Check struct {
 	ReviewedAt  *time.Time        `json:"reviewed_at"`
 }
 
+type Config struct {
+	UploadDir string
+	Provider  string // IDENTITY_PROVIDER
+}
+
 type Service struct {
 	pool     *pgxpool.Pool
 	dir      string
 	consents *consent.Service
+	box      *secret.Box
+	checker  Checker
 }
 
-func NewService(pool *pgxpool.Pool, uploadDir string, consents *consent.Service) (*Service, error) {
-	if err := os.MkdirAll(uploadDir, 0o700); err != nil {
+func NewService(cfg Config, pool *pgxpool.Pool, consents *consent.Service, box *secret.Box) (*Service, error) {
+	if err := os.MkdirAll(cfg.UploadDir, 0o700); err != nil {
 		return nil, fmt.Errorf("upload dir: %w", err)
 	}
-	return &Service{pool: pool, dir: uploadDir, consents: consents}, nil
+	checker, err := newChecker(cfg.Provider)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{pool: pool, dir: cfg.UploadDir, consents: consents, box: box, checker: checker}, nil
 }
+
+// validNIN: 11 digits.
+func validNIN(s string) bool { return len(s) == 11 && strings.Trim(s, "0123456789") == "" }
 
 // Submit stores a new check with its files. One check per kind can be under review at a time.
 func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *multipart.Form) (Check, error) {
@@ -109,6 +127,10 @@ func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *m
 			return Check{}, httpx.BadRequest(f + " is required")
 		}
 	}
+	nin := strings.TrimSpace(first(form.Value["nin"]))
+	if kind == "nin" && !validNIN(nin) {
+		return Check{}, httpx.BadRequest("nin must be your 11-digit NIN")
+	}
 
 	var c Check
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -119,6 +141,11 @@ func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *m
 		}
 		if open {
 			return httpx.Conflict("this check is already being reviewed")
+		}
+		if kind == "nin" {
+			if err := s.saveNIN(ctx, tx, userID, nin); err != nil {
+				return err
+			}
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO checks (user_id, kind, details) VALUES ($1, $2, $3) RETURNING id, submitted_at`,
 			userID, kind, details).Scan(&c.ID, &c.SubmittedAt); err != nil {
@@ -137,6 +164,43 @@ func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *m
 		return Check{}, err
 	}
 	c.UserID, c.Kind, c.Status, c.Details = userID, kind, "submitted", details
+	return s.runChecker(ctx, c, nin)
+}
+
+func (s *Service) saveNIN(ctx context.Context, tx pgx.Tx, userID, nin string) error {
+	hash := s.box.Hash(nin)
+	var other bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE nin_hash = $1 AND id <> $2)`, hash, userID).Scan(&other); err != nil {
+		return err
+	}
+	if other {
+		return httpx.Conflict("this NIN is already linked to another account. Contact support if that's wrong.")
+	}
+	enc, err := s.box.Seal(nin)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE users SET nin_enc = $2, nin_hash = $3 WHERE id = $1`, userID, enc, hash)
+	return err
+}
+
+// runChecker hands a new check to the configured Checker. Manual always
+// says "review"; a lookup provider may decide it on the spot.
+func (s *Service) runChecker(ctx context.Context, c Check, nin string) (Check, error) {
+	files := map[string]string{}
+	for _, f := range c.Files {
+		files[strings.TrimSuffix(f, filepath.Ext(f))] = filepath.Join(s.checkDir(c.ID), f)
+	}
+	out, err := s.checker.Run(ctx, CheckInput{Kind: c.Kind, NIN: nin, Details: c.Details, Files: files})
+	if err != nil || out.Decision == "review" || out.Decision == "" {
+		// A provider outage must never block someone: fall back to a person.
+		return c, nil
+	}
+	if err := s.Decide(ctx, "", c.ID, out.Decision == "approve", s.checker.Name()+": "+out.Note); err != nil {
+		return c, err
+	}
+	c.Status = map[bool]string{true: "approved", false: "rejected"}[out.Decision == "approve"]
+	c.Note = out.Note
 	return c, nil
 }
 
@@ -209,11 +273,12 @@ type QueueItem struct {
 	FullName string  `json:"full_name"`
 	Email    string  `json:"email"`
 	Phone    *string `json:"phone"`
+	NIN      string  `json:"nin,omitempty"` // nin checks only, so the reviewer can match it to the slip
 }
 
 func (s *Service) Queue(ctx context.Context) ([]QueueItem, error) {
 	rows, err := s.pool.Query(ctx, `SELECT c.id, c.user_id, c.kind, c.status, c.details, c.files, c.note, c.submitted_at, c.reviewed_at,
-			u.full_name, u.email, u.phone
+			u.full_name, u.email, u.phone, u.nin_enc
 		FROM checks c JOIN users u ON u.id = c.user_id
 		WHERE c.status = 'submitted' ORDER BY c.submitted_at LIMIT 200`)
 	if err != nil {
@@ -221,8 +286,12 @@ func (s *Service) Queue(ctx context.Context) ([]QueueItem, error) {
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (QueueItem, error) {
 		var q QueueItem
+		var enc []byte
 		err := row.Scan(&q.ID, &q.UserID, &q.Kind, &q.Status, &q.Details, &q.Files, &q.Note, &q.SubmittedAt, &q.ReviewedAt,
-			&q.FullName, &q.Email, &q.Phone)
+			&q.FullName, &q.Email, &q.Phone, &enc)
+		if err == nil && q.Kind == "nin" && enc != nil {
+			q.NIN, err = s.box.Open(enc)
+		}
 		return q, err
 	})
 }
@@ -242,7 +311,8 @@ func (s *Service) FilePath(ctx context.Context, id int64, name string) (string, 
 }
 
 // Decide approves or rejects a check, updates the person's verified status,
-// and deletes the uploads we no longer need.
+// and deletes the uploads we no longer need. reviewerID "" means a Checker
+// decided it automatically.
 func (s *Service) Decide(ctx context.Context, reviewerID string, id int64, approve bool, note string) error {
 	var c Check
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -261,7 +331,7 @@ func (s *Service) Decide(ctx context.Context, reviewerID string, id int64, appro
 				keep = append(keep, f)
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE checks SET status = $2, note = $3, reviewed_by = $4, reviewed_at = now(), files = $5 WHERE id = $1`,
+		if _, err := tx.Exec(ctx, `UPDATE checks SET status = $2, note = $3, reviewed_by = NULLIF($4, '')::uuid, reviewed_at = now(), files = $5 WHERE id = $1`,
 			id, status, note, reviewerID, keep); err != nil {
 			return err
 		}

@@ -8,11 +8,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/places"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
-	"github.com/steffqing/the-transporter/backend/internal/wallet"
 )
 
 // Notifier pushes realtime events to a user's apps (the realtime hub).
@@ -37,14 +37,14 @@ type Service struct {
 	pool   *pgxpool.Pool
 	store  *store
 	places *places.Service
-	wallet *wallet.Service
+	money  *money.Service
 	notify Notifier
 	gate   Gatekeeper
 	track  *tracker
 }
 
-func NewService(cfg Config, pool *pgxpool.Pool, pl *places.Service, w *wallet.Service, n Notifier, g Gatekeeper) *Service {
-	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, places: pl, wallet: w, notify: n, gate: g}
+func NewService(cfg Config, pool *pgxpool.Pool, pl *places.Service, m *money.Service, n Notifier, g Gatekeeper) *Service {
+	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, places: pl, money: m, notify: n, gate: g}
 	s.track = newTracker(s)
 	return s
 }
@@ -371,7 +371,7 @@ func (s *Service) Start(ctx context.Context, driverID, tripID string) (Trip, err
 }
 
 // Complete: everyone's been dropped off. Confirmed bookings complete and the
-// driver is credited, in one transaction.
+// driver's payout is queued (one transfer for the whole trip), in one transaction.
 func (s *Service) Complete(ctx context.Context, driverID, tripID string) (Trip, error) {
 	var riders []string
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -385,16 +385,15 @@ func (s *Service) Complete(ctx context.Context, driverID, tripID string) (Trip, 
 		if err != nil {
 			return err
 		}
+		var amounts []int64
 		for _, b := range bs {
 			if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: Completed}); err != nil {
 				return err
 			}
-			if err := s.wallet.CreditDriver(ctx, tx, b.ID, driverID, b.AmountKobo); err != nil {
-				return err
-			}
+			amounts = append(amounts, b.AmountKobo)
 			riders = append(riders, b.PassengerID)
 		}
-		return nil
+		return s.money.Payout(ctx, tx, tripID, driverID, amounts)
 	})
 	if err != nil {
 		return Trip{}, err
@@ -406,7 +405,7 @@ func (s *Service) Complete(ctx context.Context, driverID, tripID string) (Trip, 
 	return s.store.getTrip(ctx, s.pool, tripID, false)
 }
 
-// CancelTrip: the driver isn't going. Every paid passenger is refunded in full.
+// CancelTrip: the driver isn't going. Every paid passenger is refunded in full, to their bank account.
 func (s *Service) CancelTrip(ctx context.Context, driverID, tripID, reason string) (Trip, error) {
 	if reason == "" {
 		reason = "the driver cancelled the trip"
@@ -428,7 +427,7 @@ func (s *Service) CancelTrip(ctx context.Context, driverID, tripID, reason strin
 				return err
 			}
 			if b.Status == Confirmed {
-				if err := s.wallet.RefundBooking(ctx, tx, b.ID, b.PassengerID, b.AmountKobo); err != nil {
+				if err := s.money.Refund(ctx, tx, b.ID, b.PassengerID); err != nil {
 					return err
 				}
 			}

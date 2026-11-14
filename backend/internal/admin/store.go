@@ -12,15 +12,17 @@ import (
 type store struct{ pool *pgxpool.Pool }
 
 type Money struct {
-	GrossTodayKobo    int64 `json:"gross_today_kobo"` // fares from completed bookings
-	Gross7dKobo       int64 `json:"gross_7d_kobo"`
-	Gross30dKobo      int64 `json:"gross_30d_kobo"`
-	Commission7dKobo  int64 `json:"commission_7d_kobo"`
-	Commission30dKobo int64 `json:"commission_30d_kobo"`
-	HeldKobo          int64 `json:"held_kobo"`         // paid for trips that haven't happened yet
-	WalletFloatKobo   int64 `json:"wallet_float_kobo"` // passengers' unspent balances
-	DriverOwedKobo    int64 `json:"driver_owed_kobo"`  // driver earnings not yet paid out
-	TopUpsTodayKobo   int64 `json:"topups_today_kobo"`
+	GrossTodayKobo     int64 `json:"gross_today_kobo"` // fares from completed bookings
+	Gross7dKobo        int64 `json:"gross_7d_kobo"`
+	Gross30dKobo       int64 `json:"gross_30d_kobo"`
+	Commission7dKobo   int64 `json:"commission_7d_kobo"`
+	Commission30dKobo  int64 `json:"commission_30d_kobo"`
+	CollectedTodayKobo int64 `json:"collected_today_kobo"` // booking payments that arrived today
+	HeldKobo           int64 `json:"held_kobo"`            // paid for trips that haven't happened yet
+	AwaitingKobo       int64 `json:"awaiting_kobo"`        // approved, passenger hasn't paid yet
+	PayoutsDueKobo     int64 `json:"payouts_due_kobo"`     // owed to drivers, not yet sent
+	RefundsDueKobo     int64 `json:"refunds_due_kobo"`     // owed to passengers, not yet sent
+	TransfersStuck     int   `json:"transfers_stuck"`      // failed, or waiting for a bank account
 }
 
 type People struct {
@@ -48,13 +50,17 @@ type Day struct {
 	Trips     int       `json:"trips"`
 }
 
-type LedgerRow struct {
-	ID         int64     `json:"id"`
+// Movement is money in (a booking payment) or out (a refund or payout).
+type Movement struct {
+	ID         string    `json:"id"` // "pay-12" or "tx-7"
+	TransferID *int64    `json:"transfer_id"`
+	Kind       string    `json:"kind"` // payment | refund | payout
 	Email      string    `json:"email"`
-	Kind       string    `json:"kind"`
+	FullName   string    `json:"full_name"`
 	AmountKobo int64     `json:"amount_kobo"`
-	Reference  string    `json:"reference"`
-	CreatedAt  time.Time `json:"created_at"`
+	Status     string    `json:"status"` // payment: paid | late. transfer: queued | sent | failed | needs_account
+	Error      *string   `json:"error"`
+	At         time.Time `json:"at"`
 }
 
 type UserRow struct {
@@ -65,7 +71,8 @@ type UserRow struct {
 	Role         string    `json:"role"`
 	DriverStatus *string   `json:"driver_status"`
 	Trips        int       `json:"trips"`
-	BalanceKobo  int64     `json:"balance_kobo"`
+	Verified     bool      `json:"verified"`
+	BankOnFile   bool      `json:"bank_on_file"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
@@ -88,14 +95,13 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 	m.Commission30dKobo = m.Gross30dKobo * commissionPct / 100
 	err = s.pool.QueryRow(ctx, `
 		SELECT
-			COALESCE(SUM(w.balance_kobo) FILTER (WHERE u.role <> 'driver'), 0),
-			COALESCE(SUM(w.balance_kobo) FILTER (WHERE u.role = 'driver'), 0)
-		FROM wallets w JOIN users u ON u.id = w.user_id`).Scan(&m.WalletFloatKobo, &m.DriverOwedKobo)
-	if err != nil {
-		return m, err
-	}
-	err = s.pool.QueryRow(ctx, `SELECT COALESCE(SUM(amount_kobo), 0) FROM ledger_entries
-		WHERE kind = 'topup' AND (created_at AT TIME ZONE 'Africa/Lagos')::date = `+today).Scan(&m.TopUpsTodayKobo)
+			(SELECT COALESCE(SUM(received_kobo), 0) FROM payments
+				WHERE status = 'paid' AND (paid_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`),
+			(SELECT COALESCE(SUM(amount_kobo), 0) FROM bookings WHERE status = 'approved'),
+			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'payout' AND status <> 'sent'), 0),
+			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'refund' AND status <> 'sent'), 0),
+			count(*) FILTER (WHERE status = 'needs_account' OR (status = 'failed' AND attempts >= 5))
+		FROM transfers`).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.TransfersStuck)
 	return m, err
 }
 
@@ -147,17 +153,23 @@ func (s *store) daily(ctx context.Context, n int) ([]Day, error) {
 	})
 }
 
-func (s *store) ledger(ctx context.Context, limit int) ([]LedgerRow, error) {
-	rows, err := s.pool.Query(ctx, `SELECT l.id, u.email, l.kind, l.amount_kobo, l.reference, l.created_at
-		FROM ledger_entries l JOIN users u ON u.id = l.user_id
-		ORDER BY l.created_at DESC LIMIT $1`, limit)
+func (s *store) movements(ctx context.Context, limit int) ([]Movement, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT * FROM (
+			SELECT 'pay-' || p.id, NULL::bigint, 'payment', u.email, u.full_name, p.received_kobo, p.status, NULL::text, p.paid_at
+			FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN users u ON u.id = b.passenger_id
+			WHERE p.status <> 'awaiting'
+			UNION ALL
+			SELECT 'tx-' || t.id, t.id, t.kind, u.email, u.full_name, t.amount_kobo, t.status, t.last_error, COALESCE(t.sent_at, t.created_at)
+			FROM transfers t JOIN users u ON u.id = t.user_id
+		) m ORDER BY 9 DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (LedgerRow, error) {
-		var l LedgerRow
-		err := row.Scan(&l.ID, &l.Email, &l.Kind, &l.AmountKobo, &l.Reference, &l.CreatedAt)
-		return l, err
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Movement, error) {
+		var m Movement
+		err := row.Scan(&m.ID, &m.TransferID, &m.Kind, &m.Email, &m.FullName, &m.AmountKobo, &m.Status, &m.Error, &m.At)
+		return m, err
 	})
 }
 
@@ -166,10 +178,9 @@ func (s *store) users(ctx context.Context, role string) ([]UserRow, error) {
 		SELECT u.id, u.email, u.full_name, u.phone, u.role, d.status,
 			(SELECT count(*) FROM bookings b WHERE b.passenger_id = u.id AND b.status = 'completed')
 				+ (SELECT count(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'completed'),
-			COALESCE(w.balance_kobo, 0), u.created_at
+			u.id_verified_at IS NOT NULL, EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.user_id = u.id), u.created_at
 		FROM users u
 		LEFT JOIN drivers d ON d.user_id = u.id
-		LEFT JOIN wallets w ON w.user_id = u.id
 		WHERE ($1 = '' OR u.role = $1)
 		ORDER BY u.created_at DESC LIMIT 500`, role)
 	if err != nil {
@@ -177,7 +188,7 @@ func (s *store) users(ctx context.Context, role string) ([]UserRow, error) {
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (UserRow, error) {
 		var u UserRow
-		err := row.Scan(&u.ID, &u.Email, &u.FullName, &u.Phone, &u.Role, &u.DriverStatus, &u.Trips, &u.BalanceKobo, &u.CreatedAt)
+		err := row.Scan(&u.ID, &u.Email, &u.FullName, &u.Phone, &u.Role, &u.DriverStatus, &u.Trips, &u.Verified, &u.BankOnFile, &u.CreatedAt)
 		return u, err
 	})
 }

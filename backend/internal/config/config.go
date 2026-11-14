@@ -40,6 +40,13 @@ type Config struct {
 
 	// Where verification uploads are stored (outside any web root)
 	UploadDir string
+	// Who checks identity: "manual" (admin review). A lookup provider
+	// (Dojah, Prembly, Ninja...) plugs in behind the same interface later.
+	IdentityProvider string
+
+	// 32-byte key (base64) that encrypts NINs and bank account numbers.
+	// Generate with: openssl rand -base64 32. Losing it loses that data.
+	DataKey string
 
 	// Comma-separated origins allowed to call the API from a browser
 	// (admin and web app). Empty means same-origin only.
@@ -57,40 +64,48 @@ type Config struct {
 
 func Load() (Config, error) {
 	c := Config{
-		Env:             get("APP_ENV", "dev"),
-		HTTPAddr:        get("HTTP_ADDR", ":8080"),
-		DatabaseURL:     get("DATABASE_URL", "postgres://transporter:transporter@localhost:5432/transporter?sslmode=disable"),
-		JWTSecret:       get("JWT_SECRET", ""),
-		AccessTTL:       dur("ACCESS_TTL", 15*time.Minute),
-		RefreshTTL:      dur("REFRESH_TTL", 30*24*time.Hour),
-		OTPTTL:          dur("OTP_TTL", 10*time.Minute),
-		OTPMaxAttempt:   num("OTP_MAX_ATTEMPTS", 5),
-		MailDriver:      get("MAIL_DRIVER", "log"),
-		MailFrom:        get("MAIL_FROM", "no-reply@example.com"),
-		SMTPHost:        get("SMTP_HOST", ""),
-		SMTPPort:        num("SMTP_PORT", 587),
-		SMTPUser:        get("SMTP_USER", ""),
-		SMTPPass:        get("SMTP_PASS", ""),
-		PaymentProvider: get("PAYMENT_PROVIDER", "mock"),
-		KudaBaseURL:     get("KUDA_BASE_URL", "http://kuda-openapi-uat.kudabank.com/v2.1"),
-		KudaEmail:       get("KUDA_EMAIL", ""),
-		KudaAPIKey:      get("KUDA_API_KEY", ""),
-		PayWindow:       dur("PAY_WINDOW", 30*time.Minute),
-		CommissionPct:   int64(num("COMMISSION_PCT", 15)),
-		MaxKoboPerKm:    int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
-		UploadDir:       get("UPLOAD_DIR", "./data/uploads"),
-		CORSOrigins:     get("CORS_ORIGINS", ""),
-		PasskeyRPID:     get("PASSKEY_RP_ID", "localhost"),
-		PasskeyRPName:   get("PASSKEY_RP_NAME", "Transporter"),
-		PasskeyOrigins:  get("PASSKEY_ORIGINS", "http://localhost:5173"),
-		SentryDSN:       get("SENTRY_DSN", ""),
-		Release:         get("RELEASE", "dev"),
+		Env:              get("APP_ENV", "dev"),
+		HTTPAddr:         get("HTTP_ADDR", ":8080"),
+		DatabaseURL:      get("DATABASE_URL", "postgres://transporter:transporter@localhost:5432/transporter?sslmode=disable"),
+		JWTSecret:        get("JWT_SECRET", ""),
+		AccessTTL:        dur("ACCESS_TTL", 15*time.Minute),
+		RefreshTTL:       dur("REFRESH_TTL", 30*24*time.Hour),
+		OTPTTL:           dur("OTP_TTL", 10*time.Minute),
+		OTPMaxAttempt:    num("OTP_MAX_ATTEMPTS", 5),
+		MailDriver:       get("MAIL_DRIVER", "log"),
+		MailFrom:         get("MAIL_FROM", "no-reply@example.com"),
+		SMTPHost:         get("SMTP_HOST", ""),
+		SMTPPort:         num("SMTP_PORT", 587),
+		SMTPUser:         get("SMTP_USER", ""),
+		SMTPPass:         get("SMTP_PASS", ""),
+		PaymentProvider:  get("PAYMENT_PROVIDER", "mock"),
+		KudaBaseURL:      get("KUDA_BASE_URL", "http://kuda-openapi-uat.kudabank.com/v2.1"),
+		KudaEmail:        get("KUDA_EMAIL", ""),
+		KudaAPIKey:       get("KUDA_API_KEY", ""),
+		PayWindow:        dur("PAY_WINDOW", 30*time.Minute),
+		CommissionPct:    int64(num("COMMISSION_PCT", 15)),
+		MaxKoboPerKm:     int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
+		UploadDir:        get("UPLOAD_DIR", "./data/uploads"),
+		IdentityProvider: get("IDENTITY_PROVIDER", "manual"),
+		DataKey:          get("DATA_KEY", ""),
+		CORSOrigins:      get("CORS_ORIGINS", ""),
+		PasskeyRPID:      get("PASSKEY_RP_ID", "localhost"),
+		PasskeyRPName:    get("PASSKEY_RP_NAME", "Transporter"),
+		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),
+		SentryDSN:        get("SENTRY_DSN", ""),
+		Release:          get("RELEASE", "dev"),
 	}
 	if c.JWTSecret == "" {
 		if c.Env == "prod" {
 			return c, fmt.Errorf("JWT_SECRET is required in prod")
 		}
 		c.JWTSecret = "dev-only-insecure-secret"
+	}
+	if c.DataKey == "" {
+		if c.Env == "prod" {
+			return c, fmt.Errorf("DATA_KEY is required in prod")
+		}
+		c.DataKey = "ZGV2LW9ubHktaW5zZWN1cmUtZGF0YS1rZXktMzJieSE=" // 32 bytes, dev only
 	}
 	return c, nil
 }

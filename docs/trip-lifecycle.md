@@ -47,7 +47,7 @@ pending when the car reaches the pickup stop -> expired
 | cancelled | Cancelled, refund on the way | No |
 | completed | Completed (rate your driver) | |
 
-- Booking needs: privacy notice accepted and identity verified.
+- Booking needs: privacy notice accepted, identity verified, and a bank account on file (for refunds).
 - The payment window is `PAY_WINDOW` (default 30 minutes), never past the pickup time.
 - Approvals lock the trip row, so two approvals can't take the last seat.
 - Every status change is conditional on the current status, so races resolve
@@ -55,18 +55,32 @@ pending when the car reaches the pickup stop -> expired
 
 ## Money
 
-1. **Pay:** the fare leaves the passenger's wallet and we hold it.
-2. **Trip completes:** the driver is credited the fare minus `COMMISSION_PCT`.
-3. **Cancelled (by either side, or the whole trip):** full refund to the wallet.
-   Late-cancellation rules are still to be decided.
+No wallets and no balances. Everyone adds a bank account during onboarding,
+checked by the bank's name enquiry against their own name.
+
+1. **Pay:** `POST /v1/bookings/{id}/pay` returns a one-off account number for
+   that booking and the exact amount, open until `pay_by`. The passenger
+   transfers from any bank app. The bank's webhook confirms the seat.
+2. **Too late or wrong amount:** the booking isn't confirmed and the money is
+   refunded automatically. A duplicate webhook is ignored.
+3. **Trip completes:** one payout to the driver for the whole trip: every
+   booking's fare minus `COMMISSION_PCT`.
+4. **Cancelled after payment (either side, or the whole trip):** full refund
+   to the passenger's bank account. Late-cancellation rules are still to be decided.
+
+Refunds and payouts are queued in the same transaction as the booking change
+and sent by a worker every 30 seconds with our own unique reference, so a
+bank outage delays money but never loses or doubles it. After 5 failed
+attempts a transfer waits for an admin to retry it.
 
 ## Running the trip
 
 - **Start** (from 2 hours before departure): unanswered requests expire,
   unpaid approvals are released, confirmed passengers get live tracking.
 - **Live tracking:** the driver app streams location over the WebSocket;
-  confirmed passengers receive `trip.location` events.
-- **Complete:** confirmed bookings complete and the driver is paid.
+  confirmed passengers receive `trip.location` events. Only the latest point
+  is held in memory; location is never written to the database.
+- **Complete:** confirmed bookings complete and the driver's payout is queued.
 - **Ratings:** after completion, passenger and driver rate each other (1 to 5).
 
 ## Background rules

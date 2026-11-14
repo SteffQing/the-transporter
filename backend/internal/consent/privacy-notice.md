@@ -14,17 +14,25 @@ The Transporter ("we", "us") is operated by [COMPANY NAME LTD], RC [NUMBER],
 ## What we collect
 
 - **Account details:** your name, email address and phone number.
-- **Identity check:** a photo of your NIN slip and a selfie, so we can confirm
-  you are who you say you are. We do not keep your NIN number in our records.
+- **Identity check:** your NIN, a photo of your NIN slip and a selfie, so we
+  can confirm you are who you say you are. We keep your NIN, encrypted, so we
+  can confirm it with NIMC or an identity verification provider and so one
+  NIN can't open several accounts. The photos are deleted after the check.
 - **Drivers only:** driver's licence number and photo, vehicle plate number,
   vehicle photos, motor insurance details, and proof of ownership or the
   owner's authorisation.
 - **Trips and bookings:** the trips you publish or book, stops, times, seats,
   amounts paid and ratings.
-- **Location:** drivers share their location while a trip is in progress, so
-  passengers on that trip can follow it. We don't track location at other times.
-- **Payments:** wallet top-ups, payments and refunds. Card or bank details are
-  handled by our payment provider, not stored by us.
+- **Location:** while a trip is in progress, the driver's app sends its
+  location so the confirmed passengers on that trip can follow it live. We pass
+  it straight through and **never store it**: there is no location history.
+  Location isn't collected before a trip starts or after it ends.
+- **Bank account:** the account you give us for refunds (passengers) and
+  payouts (drivers): bank, account number (encrypted) and the account name the
+  bank returns, which must match your name.
+- **Payments:** what you paid for each booking, and the refunds and payouts we
+  sent. We don't hold balances or wallets for anyone: you pay per booking by
+  bank transfer to an account number made for that booking.
 - **Device and security data:** sign-in records, passkey public keys, and error
   reports from the apps.
 
@@ -33,6 +41,7 @@ The Transporter ("we", "us") is operated by [COMPANY NAME LTD], RC [NUMBER],
 | Purpose | Legal basis |
 |---|---|
 | Running your account, trips, bookings and payments | Performance of our contract with you |
+| Sending refunds and driver payouts to your bank account | Performance of contract |
 | Identity, licence and vehicle checks | Your consent, and our legitimate interest in keeping travellers safe |
 | Sharing live location during a trip | Performance of contract, and passenger safety |
 | Preventing fraud and investigating reports | Legitimate interests and legal obligations |
@@ -53,7 +62,10 @@ We do not sell your personal data.
 ## How long we keep it
 
 - **NIN slip photo and selfie:** deleted as soon as the check is decided. We keep
-  only the result (verified or not, by whom, when).
+  the result (verified or not, by whom, when) and your NIN, encrypted, while
+  your account is open.
+- **Live trip location:** never stored.
+- **Bank account:** while your account is open; you can change it any time.
 - **Licence and document photos:** deleted once the check is decided. Vehicle
   photos are kept while you drive with us.
 - **Trips, bookings and payments:** kept for 6 years for financial and legal records.
@@ -70,7 +82,8 @@ Nigeria Data Protection Commission (ndpc.gov.ng).
 
 ## Security
 
-Data is encrypted in transit. Identity documents are visible only to the staff
+Data is encrypted in transit. Your NIN and bank account number are also
+encrypted in our database. Identity documents are visible only to the staff
 who review them and are deleted after review.
 
 ## Changes

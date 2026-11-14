@@ -22,15 +22,15 @@ func NewHandler(pool *pgxpool.Pool, commissionPct int64) *Handler {
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/admin/overview", g.Admin(httpx.Handler(h.overview)))
 	mux.Handle("GET /v1/admin/users", g.Admin(httpx.Handler(h.users)))
-	mux.Handle("GET /v1/admin/ledger", g.Admin(httpx.Handler(h.ledger)))
+	mux.Handle("GET /v1/admin/money", g.Admin(httpx.Handler(h.money)))
 }
 
 type overview struct {
-	Money  Money       `json:"money"`
-	People People      `json:"people"`
-	Trips  Trips       `json:"trips"`
-	Daily  []Day       `json:"daily"`
-	Ledger []LedgerRow `json:"ledger"`
+	Money  Money      `json:"money"`
+	People People     `json:"people"`
+	Trips  Trips      `json:"trips"`
+	Daily  []Day      `json:"daily"`
+	Recent []Movement `json:"recent"` // latest money in and out
 }
 
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
@@ -51,7 +51,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
 	if o.Daily, err = h.store.daily(ctx, 14); err != nil {
 		return err
 	}
-	if o.Ledger, err = h.store.ledger(ctx, 8); err != nil {
+	if o.Recent, err = h.store.movements(ctx, 8); err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, o)
@@ -65,10 +65,10 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusOK, map[string]any{"users": us})
 }
 
-func (h *Handler) ledger(w http.ResponseWriter, r *http.Request) error {
-	ls, err := h.store.ledger(r.Context(), 200)
+func (h *Handler) money(w http.ResponseWriter, r *http.Request) error {
+	ms, err := h.store.movements(r.Context(), 300)
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"entries": ls})
+	return httpx.JSON(w, http.StatusOK, map[string]any{"movements": ms})
 }

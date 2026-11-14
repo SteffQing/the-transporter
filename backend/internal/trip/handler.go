@@ -96,11 +96,11 @@ func (h *Handler) booking(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) pay(w http.ResponseWriter, r *http.Request) error {
-	b, err := h.svc.Pay(r.Context(), caller(r).UserID, r.PathValue("id"))
+	b, acct, err := h.svc.Pay(r.Context(), caller(r).UserID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, b)
+	return httpx.JSON(w, http.StatusOK, map[string]any{"booking": b, "pay_to": acct})
 }
 
 type reasonIn struct {

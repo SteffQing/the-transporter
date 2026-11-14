@@ -53,7 +53,7 @@ A 403 with code `consent_required:<document>` means show that document and ask a
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | `/v1/verification` | user | Latest check per kind: `submitted`, `approved`, `rejected` (+ `note`) |
-| POST | `/v1/verification/nin` | user | multipart: `nin_slip`, `selfie` |
+| POST | `/v1/verification/nin` | user | multipart: `nin` (11 digits), `nin_slip`, `selfie`. 409 if the NIN is on another account. The NIN is stored encrypted |
 | POST | `/v1/verification/licence` | driver | multipart: `licence_photo`, field `licence_number` |
 | POST | `/v1/verification/vehicle` | driver | multipart: `photo_front`, `photo_back`, `photo_side`, `photo_interior`, `insurance_certificate`, `ownership_proof`; fields `plate_number`, optional `insurance_policy` |
 
@@ -76,7 +76,7 @@ Images: JPG, PNG, WebP or PDF, 5MB each. A 403 with code
 | POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
-| POST | `/v1/bookings/{id}/pay` | From the wallet. 409 if the balance is too low or the window passed |
+| POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, exact amount and expiry. Same account on repeat calls. The seat confirms when the transfer lands (`booking.confirmed` event) |
 | POST | `/v1/bookings/{id}/cancel` | `{reason?}`. Paid bookings are refunded in full |
 | POST | `/v1/bookings/{id}/rating` | `{stars, comment?}` after completion (drivers use it too) |
 
@@ -108,9 +108,10 @@ A driver is approved automatically once their identity, licence and vehicle chec
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/v1/wallet` | user | `{balance_kobo}` |
-| GET | `/v1/wallet/entries` | user | Ledger, newest first |
-| POST | `/v1/wallet/virtual-account` | user | Your personal top-up account number (created on first call) |
+| GET | `/v1/banks` | user | Banks to choose from |
+| GET | `/v1/me/bank-account` | user | `{bank_account}` (masked: bank, last4, account name) or null |
+| PUT | `/v1/me/bank-account` | user | `{bank_code, account_number}`. Runs name enquiry; 422 `name_mismatch` if it isn't in your name |
+| GET | `/v1/me/transfers` | user | Your refunds and payouts with status (queued, sent, needs_account) |
 | POST | `/v1/webhooks/payments` | provider | Bank calls this when a transfer lands |
 
 ## Admin
@@ -129,9 +130,10 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | PUT | `/v1/admin/pickup-points/{id}` | Same body |
 | PUT | `/v1/admin/point-distances` | `{distances: [{from_point_id, to_point_id, distance_m, duration_s}]}` |
 | GET | `/v1/admin/trips?status=` | Latest 100 |
-| GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest ledger |
+| GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out |
 | GET | `/v1/admin/users?role=rider\|driver\|admin` | People list with trip count and balance |
-| GET | `/v1/admin/ledger` | Latest 200 money movements |
+| GET | `/v1/admin/money` | Latest 300 payments in and transfers out |
+| POST | `/v1/admin/transfers/{id}/retry` | Send a failed transfer again |
 
 To make yourself admin: `UPDATE users SET role = 'admin' WHERE email = '...';` then refresh your session.
 
