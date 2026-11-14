@@ -11,6 +11,8 @@ import ng.transporter.core.model.TripView
 import ng.transporter.core.model.User
 import ng.transporter.core.model.VirtualAccount
 import ng.transporter.core.model.Wallet
+import kotlinx.serialization.json.JsonObject
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.PATCH
@@ -25,6 +27,14 @@ interface TransporterApi {
     @POST("v1/auth/otp/verify") suspend fun verifyOtp(@Body body: VerifyBody): Session
     @POST("v1/auth/refresh") suspend fun refresh(@Body body: RefreshBody): Session
     @POST("v1/auth/logout") suspend fun logout(@Body body: RefreshBody)
+
+    // ---- passkeys: finish bodies are the platform's JSON, passed through untouched ----
+    @POST("v1/auth/passkeys/login/begin") suspend fun passkeyLoginBegin(): PasskeyLoginBegin
+    @POST("v1/auth/passkeys/login/finish")
+    suspend fun passkeyLoginFinish(@Query("ceremony_id") ceremonyId: String, @Body credential: RequestBody): Session
+    @POST("v1/auth/passkeys/register/begin") suspend fun passkeyRegisterBegin(): PasskeyRegisterBegin
+    @POST("v1/auth/passkeys/register/finish")
+    suspend fun passkeyRegisterFinish(@Query("name") name: String, @Body credential: RequestBody): PasskeyInfo
 
     // ---- profile ----
     @GET("v1/me") suspend fun me(): User
@@ -81,3 +91,7 @@ data class ApplyBody(
     @SerialName("plate_number") val plateNumber: String,
     val seats: Int,
 )
+
+@Serializable data class PasskeyLoginBegin(@SerialName("ceremony_id") val ceremonyId: String, val options: JsonObject)
+@Serializable data class PasskeyRegisterBegin(val options: JsonObject)
+@Serializable data class PasskeyInfo(val id: Long, val name: String)

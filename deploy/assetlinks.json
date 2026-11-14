@@ -1,0 +1,18 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ng.transporter.rider",
+      "sha256_cert_fingerprints": ["REPLACE:WITH:RIDER:SIGNING:CERT:SHA256"]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ng.transporter.driver",
+      "sha256_cert_fingerprints": ["REPLACE:WITH:DRIVER:SIGNING:CERT:SHA256"]
+    }
+  }
+]

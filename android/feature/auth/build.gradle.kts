@@ -24,6 +24,8 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.lifecycle.runtime)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play) // passkeys on Android 13 and below
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)

@@ -16,7 +16,16 @@ Errors look like `{"error": {"code": "conflict", "message": "..."}}`.
 | POST | `/v1/auth/otp/verify` | public | `{email, code}` -> session. Creates the account if new. |
 | POST | `/v1/auth/refresh` | public | `{refresh_token}` -> new session (old token revoked). |
 | POST | `/v1/auth/logout` | public | `{refresh_token}` |
-| POST | `/v1/auth/passkeys/...` | | Coming next (returns 501 for now). |
+| POST | `/v1/auth/passkeys/login/begin` | public | -> `{ceremony_id, options}` |
+| POST | `/v1/auth/passkeys/login/finish?ceremony_id=` | public | Body: the platform's credential JSON, untouched -> session |
+| POST | `/v1/auth/passkeys/register/begin` | user | -> `{options}` |
+| POST | `/v1/auth/passkeys/register/finish?name=` | user | Body: the platform's credential JSON, untouched |
+| GET | `/v1/auth/passkeys` | user | Your passkeys |
+| DELETE | `/v1/auth/passkeys/{id}` | user | |
+
+Passkey login is usernameless: the phone or browser lists the passkeys it has
+for our domain, so the user never types an email. `options` goes straight to
+Android's Credential Manager (`requestJson`) or the browser's WebAuthn API.
 
 Session: `{access_token, refresh_token, user_id, role}`.
 
@@ -85,6 +94,9 @@ See [trip-lifecycle.md](trip-lifecycle.md) for the state machine.
 | PUT | `/v1/admin/pickup-points/{id}` | Same body |
 | PUT | `/v1/admin/point-distances` | `{distances: [{from_point_id, to_point_id, distance_m, duration_s}]}` |
 | GET | `/v1/admin/trips?status=` | Latest 100 |
+| GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest ledger |
+| GET | `/v1/admin/users?role=rider\|driver\|admin` | People list with trip count and balance |
+| GET | `/v1/admin/ledger` | Latest 200 money movements |
 
 To make yourself admin: `UPDATE users SET role = 'admin' WHERE email = '...';` then refresh your session.
 

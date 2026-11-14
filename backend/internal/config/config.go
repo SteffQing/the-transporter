@@ -45,6 +45,11 @@ type Config struct {
 	// (admin and web app). Empty means same-origin only.
 	CORSOrigins string
 
+	// Passkeys (WebAuthn)
+	PasskeyRPID    string
+	PasskeyRPName  string
+	PasskeyOrigins string // comma-separated
+
 	// Error tracking. Empty DSN disables Sentry.
 	SentryDSN string
 	Release   string
@@ -77,6 +82,9 @@ func Load() (Config, error) {
 		PerKmKobo:       int64(num("PER_KM_KOBO", 10000)),    // N100 per km
 		CommissionPct:   int64(num("COMMISSION_PCT", 15)),
 		CORSOrigins:     get("CORS_ORIGINS", ""),
+		PasskeyRPID:     get("PASSKEY_RP_ID", "localhost"),
+		PasskeyRPName:   get("PASSKEY_RP_NAME", "Transporter"),
+		PasskeyOrigins:  get("PASSKEY_ORIGINS", "http://localhost:5173"),
 		SentryDSN:       get("SENTRY_DSN", ""),
 		Release:         get("RELEASE", "dev"),
 	}

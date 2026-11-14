@@ -29,3 +29,26 @@ No Node, no Redis, no routing server. Web apps are plain files.
 Migrations run automatically when the API starts.
 
 Back up Postgres daily (`pg_dump` to a free storage bucket); the server itself is disposable.
+
+## Passkeys
+
+Passkeys are tied to your domain. Two things make them work:
+
+1. **API settings** (`.env`):
+   ```
+   PASSKEY_RP_ID=yourdomain.ng
+   PASSKEY_ORIGINS=https://admin.yourdomain.ng,https://app.yourdomain.ng,android:apk-key-hash:<RIDER_HASH>,android:apk-key-hash:<DRIVER_HASH>
+   ```
+   Get each hash from the app's signing certificate SHA-256 (Play Console >
+   App integrity, or `keytool -list -v -keystore your.jks`), then convert the
+   hex fingerprint to base64url:
+   `echo <HEX_WITHOUT_COLONS> | xxd -r -p | base64 | tr '+/' '-_' | tr -d '='`
+
+2. **Digital Asset Links**: serve `deploy/assetlinks.json` (with your package
+   names and fingerprints filled in) at
+   `https://yourdomain.ng/.well-known/assetlinks.json`. Put it in the landing
+   site's `public/.well-known/` folder.
+
+Android won't offer passkeys for `localhost`, so test them on the real
+domain (or a tunnel like Cloudflare Tunnel pointed at your PC). Email codes
+work everywhere in the meantime.

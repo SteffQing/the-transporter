@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/steffqing/the-transporter/backend/internal/admin"
 	"github.com/steffqing/the-transporter/backend/internal/auth"
 	"github.com/steffqing/the-transporter/backend/internal/config"
 	"github.com/steffqing/the-transporter/backend/internal/dispatch"
@@ -80,6 +81,12 @@ func run() error {
 	authSvc := auth.NewService(auth.Config{
 		Secret: cfg.JWTSecret, OTPTTL: cfg.OTPTTL, MaxAttempts: cfg.OTPMaxAttempt, RefreshTTL: cfg.RefreshTTL,
 	}, pool, tokens, mailer)
+	passkeys, err := auth.NewPasskeys(auth.PasskeyConfig{
+		RPID: cfg.PasskeyRPID, RPDisplayName: cfg.PasskeyRPName, Origins: splitCSV(cfg.PasskeyOrigins),
+	}, authSvc)
+	if err != nil {
+		return err
+	}
 	placesSvc := places.NewService(places.NewStore(pool), rates)
 	walletSvc := wallet.NewService(pool, provider, rates)
 	index := dispatch.NewIndex(cfg.DriverStaleTime)
@@ -109,12 +116,13 @@ func run() error {
 		_ = httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
-	auth.NewHandler(authSvc).Routes(mux)
+	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool).Routes(mux, guards)
 	places.NewHandler(placesSvc).Routes(mux, guards)
 	drivers.NewHandler(drivers.NewStore(pool), index).Routes(mux, guards)
 	wallet.NewHandler(walletSvc).Routes(mux, guards)
 	trip.NewHandler(tripSvc).Routes(mux, guards)
+	admin.NewHandler(pool, index, cfg.CommissionPct).Routes(mux, guards)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

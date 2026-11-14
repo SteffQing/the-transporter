@@ -111,3 +111,10 @@ func (i *Index) Nearest(lat, lng, radiusM float64, exclude map[string]bool) []Ca
 	sort.Slice(out, func(a, b int) bool { return out[a].DistanceM < out[b].DistanceM })
 	return out
 }
+
+// OnlineCount is the number of drivers currently online (for the dashboard).
+func (i *Index) OnlineCount() int {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return len(i.drivers)
+}
