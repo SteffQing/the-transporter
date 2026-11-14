@@ -34,7 +34,7 @@ import (
 //   - Every other call is POST {base} with {serviceType, requestRef, data}
 //     and "Authorization: Bearer <token>". Amounts are kobo.
 //   - Collections: ADMIN_CREATE_DYNAMIC_COLLECTION_ACCOUNT with
-//     isFlexiblePayment=true, so a passenger can pay in parts up to the target;
+//     isFlexiblePayment=false: the passenger sends the full amount once;
 //     DYNAMIC_COLLECTION_ACCOUNT_TSQ reports what has arrived.
 //   - Webhooks carry "username" (plain) and "password" (base64) headers, no
 //     signature. Kuda reuses expired account numbers, so money/ matches a
@@ -181,8 +181,12 @@ func message(res map[string]any) string {
 func (k *Kuda) CreateCollection(ctx context.Context, ref, label string, amount int64, exp time.Time) (CollectionAccount, error) {
 	reqRef := shortRef(ref)
 	res, err := k.call(ctx, "ADMIN_CREATE_DYNAMIC_COLLECTION_ACCOUNT", reqRef, map[string]any{
-		"amount":            amount,
-		"isFlexiblePayment": true, // partial transfers add up; we refund anything over
+		"amount": amount,
+		// One transfer for the full amount. Kuda's guides don't say what it
+		// does with a wrong amount here, so money/ still copes with whatever
+		// gets through: a short payment is refunded when the window ends,
+		// anything over is refunded straight away.
+		"isFlexiblePayment": false,
 		"accountName":       label,
 	})
 	if err != nil {

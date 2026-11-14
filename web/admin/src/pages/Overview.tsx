@@ -170,8 +170,19 @@ function Row({ label, value }: { label: string; value: number }) {
   );
 }
 
+// Backups run nightly, so more than a day and a half without one means they stopped.
+const BACKUP_LATE_MS = 36 * 60 * 60 * 1000;
+
+function backupWarning(lastAt: string | null) {
+  if (!lastAt) return "Backups aren't set up yet (see docs/backups.md)";
+  if (Date.now() - new Date(lastAt).getTime() > BACKUP_LATE_MS) return `No backup since ${when(lastAt)}`;
+  return null;
+}
+
 function NeedsYou({ data }: { data: Data }) {
+  const backup = backupWarning(data.backup.last_at);
   const items = [
+    backup && <span key="backup">{backup}</span>,
     data.people.checks_waiting > 0 && (
       <Link key="checks" href="/checks">
         {plural(data.people.checks_waiting, "check")} waiting for review

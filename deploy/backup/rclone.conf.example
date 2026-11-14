@@ -1,0 +1,12 @@
+# Copy to /opt/transporter/rclone.conf (chmod 600) and fill in from
+# Cloudflare > R2 > Manage API tokens (an "Object Read & Write" token limited
+# to the backups bucket).
+[r2]
+type = s3
+provider = Cloudflare
+access_key_id =
+secret_access_key =
+endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+acl = private
+# The token can't list or create buckets, so don't try
+no_check_bucket = true

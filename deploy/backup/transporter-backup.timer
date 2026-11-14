@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the Transporter backup every night
+
+[Timer]
+# 03:00 in Lagos
+OnCalendar=*-*-* 02:00:00 UTC
+RandomizedDelaySec=10m
+# If the server was off at 03:00, run as soon as it's back
+Persistent=true
+
+[Install]
+WantedBy=timers.target
