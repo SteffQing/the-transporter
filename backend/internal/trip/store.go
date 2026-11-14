@@ -18,10 +18,14 @@ type store struct{ pool *pgxpool.Pool }
 
 const tripCols = `id, driver_id, status, departure_at, seats_total, contribution_kobo, total_distance_m, notes, cancel_reason`
 
+func tripDest(t *Trip) []any {
+	return []any{&t.ID, &t.DriverID, &t.Status, &t.DepartureAt, &t.SeatsTotal, &t.ContributionKobo,
+		&t.TotalDistanceM, &t.Notes, &t.CancelReason}
+}
+
 func scanTrip(row pgx.Row) (Trip, error) {
 	var t Trip
-	err := row.Scan(&t.ID, &t.DriverID, &t.Status, &t.DepartureAt, &t.SeatsTotal, &t.ContributionKobo,
-		&t.TotalDistanceM, &t.Notes, &t.CancelReason)
+	err := row.Scan(tripDest(&t)...)
 	return t, err
 }
 
@@ -279,18 +283,38 @@ func (s *store) insertRating(ctx context.Context, bookingID, from, to string, st
 
 // ---------- admin ----------
 
-func (s *store) recentTrips(ctx context.Context, status string) ([]Trip, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+tripCols+` FROM trips WHERE ($1 = '' OR status = $1)
+// AdminTrip is a trip with the numbers an admin scans for.
+type AdminTrip struct {
+	Trip
+	DriverName      string  `json:"driver_name"`
+	DriverPhone     *string `json:"driver_phone"`
+	SeatsConfirmed  int     `json:"seats_confirmed"`
+	PendingRequests int     `json:"pending_requests"`
+	PaidKobo        int64   `json:"paid_kobo"` // confirmed + completed bookings
+}
+
+func (s *store) recentTrips(ctx context.Context, status string) ([]AdminTrip, error) {
+	rows, err := s.pool.Query(ctx, `SELECT trips.id, driver_id, trips.status, departure_at, seats_total, contribution_kobo,
+			total_distance_m, notes, cancel_reason, u.full_name, u.phone,
+			COALESCE((SELECT SUM(seats) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed')), 0),
+			(SELECT count(*) FROM bookings b WHERE b.trip_id = trips.id AND b.status = 'pending'),
+			COALESCE((SELECT SUM(amount_kobo) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed')), 0)
+		FROM trips JOIN users u ON u.id = trips.driver_id
+		WHERE ($1 = '' OR trips.status = $1)
 		ORDER BY departure_at DESC LIMIT 100`, status)
 	if err != nil {
 		return nil, err
 	}
-	trips, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Trip, error) { return scanTrip(row) })
+	trips, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AdminTrip, error) {
+		var t AdminTrip
+		err := row.Scan(append(tripDest(&t.Trip), &t.DriverName, &t.DriverPhone, &t.SeatsConfirmed, &t.PendingRequests, &t.PaidKobo)...)
+		return t, err
+	})
 	if err != nil {
 		return nil, err
 	}
 	for i := range trips {
-		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
+		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i].Trip); err != nil {
 			return nil, err
 		}
 	}

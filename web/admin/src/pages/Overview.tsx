@@ -1,39 +1,74 @@
-// The one screen to open every morning: money first, then what needs a
-// decision, then the shape of the last two weeks.
+// The one screen to open every morning: today's money, what needs a
+// decision, the last two weeks, then every naira in and out.
+// There are no wallets: money arrives per booking and leaves as a refund or
+// a driver payout, so the movements list is the whole story.
+import { useState } from "react";
 import { Link } from "wouter";
-import type { LedgerEntry, Overview as Data } from "../api";
+import { api, type Movement, type Overview as Data } from "../api";
 import { DayStrip } from "../components/DayStrip";
 import { Table, type Column } from "../components/Table";
-import { ErrorNote } from "../components/ui";
-import { money, plural, signedMoney, when } from "../format";
+import { ErrorNote, Status, type Tone } from "../components/ui";
+import { money, plural, when } from "../format";
 import { useApi } from "../hooks";
 
 const today = new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Lagos" });
 
-const kindLabel: Record<LedgerEntry["kind"], string> = {
-  topup: "Wallet top-up",
-  ride_charge: "Ride paid",
-  driver_earning: "Driver earning",
-  payout: "Paid out to driver",
-  refund: "Refund",
+const kindLabel: Record<Movement["kind"], string> = {
+  payment: "Booking paid",
+  refund: "Refund to passenger",
+  payout: "Payout to driver",
 };
 
-const ledgerColumns: Column<LedgerEntry>[] = [
+const statusLabel: Record<Movement["status"], [string, Tone]> = {
+  paid: ["Received", "good"],
+  late: ["Too late, refunding", "wait"],
+  queued: ["Sending", "wait"],
+  sent: ["Sent", "good"],
+  failed: ["Failed", "bad"],
+  needs_account: ["No bank account", "bad"],
+};
+
+const movementColumns: Column<Movement>[] = [
   { key: "kind", header: "Movement", value: (r) => kindLabel[r.kind], phone: "title" },
-  { key: "who", header: "Account", value: (r) => r.email },
-  { key: "when", header: "When", value: (r) => r.created_at, cell: (r) => when(r.created_at) },
+  { key: "who", header: "Person", value: (r) => r.full_name || r.email },
+  { key: "when", header: "When", value: (r) => r.at, cell: (r) => when(r.at), sortable: true },
+  {
+    key: "status",
+    header: "Status",
+    value: (r) => statusLabel[r.status][0],
+    cell: (r) => <Status tone={statusLabel[r.status][1]}>{statusLabel[r.status][0]}</Status>,
+  },
   {
     key: "amount",
     header: "Amount",
     value: (r) => r.amount_kobo,
-    cell: (r) => <span className={r.amount_kobo < 0 ? "out" : "in"}>{signedMoney(r.amount_kobo)}</span>,
+    cell: (r) =>
+      r.kind === "payment" ? <span className="in">+{money(r.amount_kobo)}</span> : <span className="out">-{money(r.amount_kobo)}</span>,
     align: "end",
     phone: "aside",
   },
 ];
 
 export function Overview() {
-  const { data, error, loading, reload } = useApi<Data>("/v1/admin/overview");
+  const { data, error, reload } = useApi<Data>("/v1/admin/overview");
+  const moves = useApi<{ movements: Movement[] }>("/v1/admin/money");
+  const [retrying, setRetrying] = useState<number | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
+
+  async function retry(m: Movement) {
+    if (!m.transfer_id) return;
+    setRetrying(m.transfer_id);
+    setRetryError(null);
+    try {
+      await api(`/v1/admin/transfers/${m.transfer_id}/retry`, { method: "POST" });
+      moves.reload();
+      reload();
+    } catch (e) {
+      setRetryError(e instanceof Error ? e.message : "Couldn't retry that transfer.");
+    } finally {
+      setRetrying(null);
+    }
+  }
 
   return (
     <div className="overview">
@@ -50,92 +85,104 @@ export function Overview() {
         <div>
           <h2>People</h2>
           <dl>
-            <Fact n={data?.people.riders} label="riders" note={data && `${data.people.new_riders_7d} new this week`} />
-            <Fact n={data?.people.drivers_approved} label="approved drivers" note={data && `${data.people.drivers_online} online now`} />
+            <Fact n={data?.people.riders} label="passengers" note={data && `${data.people.new_riders_7d} new this week`} />
+            <Fact n={data?.people.verified} label="verified identities" note={data && `${plural(data.people.drivers_approved, "approved driver")}`} />
           </dl>
         </div>
         <div>
-          <h2>Trips this week</h2>
+          <h2>Trips</h2>
           <dl>
-            <Fact n={data?.trips.completed_7d} label="completed" note={data && `${data.money.cash_share_7d_pct}% of fares paid in cash`} />
-            <Fact n={data?.trips.cancelled_7d} label="cancelled" note={data && `${data.trips.no_drivers_7d} found no driver`} />
+            <Fact n={data?.trips.upcoming} label="published, not yet left" note={data && `${data.trips.departing_today} departing today`} />
+            <Fact
+              n={data?.trips.completed_7d}
+              label="completed this week"
+              note={data && `${data.trips.cancelled_7d} cancelled, ${plural(data.trips.seats_released_7d, "seat")} released unpaid`}
+            />
           </dl>
         </div>
       </section>
 
-      <section className="section">
-        <h2>Latest money movements</h2>
+      <section className="section" id="money">
+        <h2>Money in and out</h2>
+        <ErrorNote message={retryError ?? moves.error} onRetry={moves.error ? moves.reload : undefined} />
         <Table
-          label="Latest money movements"
-          rows={data?.ledger}
-          loading={loading}
-          columns={ledgerColumns}
-          rowKey={(r) => String(r.id)}
-          empty="No money has moved yet. Top-ups and ride payments show up here."
-          pageSize={8}
+          label="Money in and out"
+          rows={moves.data?.movements}
+          loading={moves.loading}
+          columns={movementColumns}
+          rowKey={(r) => r.id}
+          searchPlaceholder="Search by person"
+          initialSort={{ key: "when", desc: true }}
+          actions={(r) =>
+            r.status === "failed" ? (
+              <button className="secondary" onClick={() => retry(r)} disabled={retrying === r.transfer_id}>
+                Retry
+              </button>
+            ) : null
+          }
+          empty="No money has moved yet. Booking payments, refunds and driver payouts show up here."
+          pageSize={10}
         />
       </section>
     </div>
   );
 }
 
-/** The signature block: today's takings written out like a conductor's day sheet. */
+/** Today in one sentence, then where the money is sitting right now. */
 function DaySheet({ data }: { data: Data | null }) {
   const m = data?.money;
   return (
     <section className="daysheet" aria-label="Today">
-      <span className="stripes wide" aria-hidden />
       <p className="daysheet-date">{today.format(new Date())}</p>
       {m ? (
         <>
           <p className="daysheet-lead">
-            <span className="fig">{money(m.gross_today_kobo)}</span> in fares from{" "}
-            <span className="fig">{plural(data.daily.at(-1)?.trips ?? 0, "completed trip")}</span> so far.
+            <span className="fig">{money(m.collected_today_kobo)}</span> paid for bookings today, and{" "}
+            <span className="fig">{money(m.gross_today_kobo)}</span> in fares from trips completed.
           </p>
           <dl className="daysheet-rows">
-            <div>
-              <dt>Held for riders</dt>
-              <dd className="fig">{money(m.wallet_float_kobo)}</dd>
-            </div>
-            <div>
-              <dt>Owed to drivers</dt>
-              <dd className="fig">{money(m.driver_owed_kobo)}</dd>
-            </div>
-            <div>
-              <dt>Our cut, 7 days</dt>
-              <dd className="fig">{money(m.commission_7d_kobo)}</dd>
-            </div>
-            <div>
-              <dt>Topped up today</dt>
-              <dd className="fig">{money(m.topups_today_kobo)}</dd>
-            </div>
+            <Row label="Held for upcoming trips" value={m.held_kobo} />
+            <Row label="Approved, not paid yet" value={m.awaiting_kobo} />
+            <Row label="Owed to drivers" value={m.payouts_due_kobo} />
+            <Row label="Refunds on the way" value={m.refunds_due_kobo} />
+            <Row label="Our cut, 7 days" value={m.commission_7d_kobo} />
+            <Row label="Our cut, 30 days" value={m.commission_30d_kobo} />
           </dl>
         </>
       ) : (
         <div aria-busy="true">
-          <span className="skeleton on-yellow" style={{ width: "80%", height: 40 }} />
-          <span className="skeleton on-yellow" style={{ width: "60%", height: 18, marginTop: 16 }} />
+          <span className="skeleton" style={{ width: "80%", height: 40 }} />
+          <span className="skeleton" style={{ width: "60%", height: 18, marginTop: 16 }} />
         </div>
       )}
     </section>
   );
 }
 
+function Row({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd className="fig">{money(value)}</dd>
+    </div>
+  );
+}
+
 function NeedsYou({ data }: { data: Data }) {
   const items = [
-    data.people.drivers_pending > 0 && (
-      <Link key="drivers" href="/people">
-        {plural(data.people.drivers_pending, "driver")} waiting for approval
+    data.people.checks_waiting > 0 && (
+      <Link key="checks" href="/checks">
+        {plural(data.people.checks_waiting, "check")} waiting for review
       </Link>
     ),
-    data.trips.open_now > 0 && (
-      <Link key="open" href="/trips">
-        {plural(data.trips.open_now, "trip")} in progress right now
-      </Link>
+    data.money.transfers_stuck > 0 && (
+      <a key="stuck" href="#money">
+        {plural(data.money.transfers_stuck, "transfer")} stuck: failed or no bank account
+      </a>
     ),
-    data.trips.no_drivers_7d > 0 && (
-      <Link key="unmet" href="/people">
-        {plural(data.trips.no_drivers_7d, "request")} this week found no driver nearby
+    data.trips.on_the_road > 0 && (
+      <Link key="road" href="/trips">
+        {plural(data.trips.on_the_road, "trip")} on the road right now
       </Link>
     ),
   ].filter(Boolean);
@@ -143,7 +190,15 @@ function NeedsYou({ data }: { data: Data }) {
   return (
     <section className="section needs">
       <h2>Needs you</h2>
-      {items.length ? <ul>{items.map((it, i) => <li key={i}>{it}</li>)}</ul> : <p className="muted">Nothing needs you right now.</p>}
+      {items.length ? (
+        <ul>
+          {items.map((it, i) => (
+            <li key={i}>{it}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">Nothing needs you right now.</p>
+      )}
     </section>
   );
 }
@@ -154,7 +209,7 @@ function Fact({ n, label, note }: { n?: number; label: string; note?: string | n
       <dt>
         <span className="fig">{n === undefined ? "–" : n.toLocaleString("en-NG")}</span> {label}
       </dt>
-      <dd className="muted">{note ?? " "}</dd>
+      <dd className="muted">{note ?? " "}</dd>
     </div>
   );
 }

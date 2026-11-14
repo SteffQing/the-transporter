@@ -1,7 +1,8 @@
 // Small shared pieces. Anything used by more than one page lives here.
 import { useEffect, useRef, type ReactNode } from "react";
 
-type Tone = "good" | "wait" | "bad" | "plain";
+/** good = verified/confirmed (green), act = you can act (blue), wait = pending (slate), bad = problem (red). */
+export type Tone = "good" | "act" | "wait" | "bad" | "plain";
 
 /** Status word with a shape (dot, ring, square, dash), so it never relies on colour alone. */
 export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {

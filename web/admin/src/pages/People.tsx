@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Driver, type Person } from "../api";
 import { Table, type Column } from "../components/Table";
 import { ErrorNote, PageHead, Segmented, Status } from "../components/ui";
-import { money, when } from "../format";
+import { when } from "../format";
 import { useApi } from "../hooks";
 
 type View = "pending" | "drivers" | "riders";
@@ -19,6 +19,15 @@ const driverColumns: Column<Driver>[] = [
     value: (d) => `${d.vehicle_color} ${d.vehicle_make} ${d.vehicle_model}`.trim(),
   },
   { key: "plate", header: "Plate", value: (d) => d.plate_number, sortable: true },
+  {
+    key: "checks",
+    header: "Checks passed",
+    value: (d) => [d.id_verified, d.licence_verified, d.vehicle_verified].filter(Boolean).length,
+    cell: (d) => {
+      const missing = [!d.id_verified && "NIN", !d.licence_verified && "licence", !d.vehicle_verified && "vehicle"].filter(Boolean);
+      return missing.length ? `Waiting on ${missing.join(", ")}` : "All three";
+    },
+  },
   { key: "applied", header: "Applied", value: (d) => d.created_at, cell: (d) => when(d.created_at), sortable: true },
   {
     key: "status",
@@ -29,13 +38,24 @@ const driverColumns: Column<Driver>[] = [
   },
 ];
 
+// Ready to book = identity verified and a bank account on file for refunds.
+const readiness = (p: Person) =>
+  p.verified && p.bank_on_file ? (["Ready", "good"] as const) : !p.verified ? (["Not verified", "wait"] as const) : (["No bank account", "wait"] as const);
+
 const riderColumns: Column<Person>[] = [
-  { key: "name", header: "Rider", value: (p) => p.full_name || p.email, phone: "title", sortable: true },
+  { key: "name", header: "Passenger", value: (p) => p.full_name || p.email, phone: "title", sortable: true },
   { key: "email", header: "Email", value: (p) => p.email, phone: "hide" },
   { key: "phone", header: "Phone", value: (p) => p.phone ?? "" },
   { key: "trips", header: "Trips", value: (p) => p.trips, align: "end", sortable: true },
   { key: "joined", header: "Joined", value: (p) => p.created_at, cell: (p) => when(p.created_at), sortable: true },
-  { key: "balance", header: "Wallet", value: (p) => p.balance_kobo, cell: (p) => money(p.balance_kobo), align: "end", sortable: true, phone: "aside" },
+  {
+    key: "ready",
+    header: "Can book",
+    value: (p) => readiness(p)[0],
+    cell: (p) => <Status tone={readiness(p)[1]}>{readiness(p)[0]}</Status>,
+    sortable: true,
+    phone: "aside",
+  },
 ];
 
 export function People() {
@@ -86,7 +106,7 @@ export function People() {
           options={[
             { value: "pending", label: "Waiting", count: pending?.length },
             { value: "drivers", label: "Drivers", count: all?.length },
-            { value: "riders", label: "Riders", count: riders.data?.users.length },
+            { value: "riders", label: "Passengers", count: riders.data?.users.length },
           ]}
         />
       </PageHead>
@@ -94,14 +114,14 @@ export function People() {
 
       {view === "riders" ? (
         <Table
-          label="Riders"
+          label="Passengers"
           rows={riders.data?.users}
           loading={riders.loading}
           columns={riderColumns}
           rowKey={(p) => p.id}
-          searchPlaceholder="Search riders"
+          searchPlaceholder="Search passengers"
           initialSort={{ key: "joined", desc: true }}
-          empty="No riders yet. They appear here after their first sign-in."
+          empty="No passengers yet. They appear here after their first sign-in."
         />
       ) : (
         <Table
@@ -113,7 +133,7 @@ export function People() {
           searchPlaceholder="Search name, phone or plate"
           initialSort={{ key: "applied", desc: view !== "pending" }}
           actions={driverActions}
-          empty={view === "pending" ? "No one is waiting. New driver applications land here." : "No drivers yet."}
+          empty={view === "pending" ? "No one is waiting. Drivers are approved automatically once their three checks pass." : "No drivers yet."}
         />
       )}
     </>

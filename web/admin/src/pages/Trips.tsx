@@ -1,63 +1,77 @@
+// Trips drivers have published, newest departure first. Admins watch here;
+// drivers and passengers do the acting in the apps.
 import { useMemo, useState } from "react";
-import type { Point, Trip, TripStatus } from "../api";
+import type { AdminTrip, TripStatus } from "../api";
 import { Table, type Column } from "../components/Table";
-import { ErrorNote, PageHead, Segmented, Status } from "../components/ui";
+import { ErrorNote, PageHead, Segmented, Status, type Tone } from "../components/ui";
 import { money, when } from "../format";
 import { useApi } from "../hooks";
 
-type Filter = "open" | "completed" | "cancelled" | "all";
+type Filter = "upcoming" | "in_progress" | "completed" | "cancelled" | "all";
 
-const OPEN: TripStatus[] = ["requested", "matched", "driver_arrived", "in_progress"];
-
-const statusText: Record<TripStatus, string> = {
-  requested: "Finding driver",
-  matched: "Driver on the way",
-  driver_arrived: "At pickup",
-  in_progress: "On the road",
-  completed: "Completed",
-  cancelled: "Cancelled",
+const statusText: Record<TripStatus, [string, Tone]> = {
+  published: ["Upcoming", "act"],
+  in_progress: ["On the road", "act"],
+  completed: ["Completed", "good"],
+  cancelled: ["Cancelled", "bad"],
 };
 
-const tone = (s: TripStatus) => (s === "completed" ? "good" : s === "cancelled" ? "bad" : "wait");
+const timeFmt = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
+const departs = (iso: string) => `${when(iso).replace(/^Today, .*/, "Today")}, ${timeFmt.format(new Date(iso))}`;
+
+const route = (t: AdminTrip) => {
+  const first = t.stops[0], last = t.stops.at(-1);
+  if (!first || !last) return "No stops";
+  const n = t.stops.length - 2;
+  const via = n > 0 ? ` via ${n} ${n === 1 ? "stop" : "stops"}` : "";
+  return `${first.name} to ${last.name}${via}`;
+};
+
+const columns: Column<AdminTrip>[] = [
+  { key: "route", header: "Route", value: route, phone: "title" },
+  { key: "departs", header: "Departs", value: (t) => t.departure_at, cell: (t) => departs(t.departure_at), sortable: true },
+  { key: "driver", header: "Driver", value: (t) => t.driver_name || "No name" },
+  {
+    key: "seats",
+    header: "Seats",
+    value: (t) => t.seats_confirmed,
+    cell: (t) => `${t.seats_confirmed} of ${t.seats_total}`,
+    align: "end",
+    sortable: true,
+  },
+  {
+    key: "status",
+    header: "Status",
+    value: (t) => statusText[t.status][0],
+    cell: (t) => <Status tone={statusText[t.status][1]}>{statusText[t.status][0]}</Status>,
+  },
+  {
+    key: "paid",
+    header: "Paid",
+    value: (t) => t.paid_kobo,
+    cell: (t) => money(t.paid_kobo),
+    align: "end",
+    sortable: true,
+    phone: "aside",
+  },
+];
 
 export function Trips() {
-  const [filter, setFilter] = useState<Filter>("open");
-  const trips = useApi<{ trips: Trip[] }>("/v1/admin/trips");
-  const points = useApi<{ points: Point[] }>("/v1/admin/pickup-points");
-
-  const name = useMemo(() => {
-    const byId = new Map(points.data?.points.map((p) => [p.id, p.name]));
-    return (id: number) => byId.get(id) ?? `Point ${id}`;
-  }, [points.data]);
-
-  const columns = useMemo<Column<Trip>[]>(
-    () => [
-      {
-        key: "route",
-        header: "Route",
-        value: (t) => `${name(t.pickup_point_id)} to ${name(t.dropoff_point_id)}`,
-        phone: "title",
-      },
-      { key: "when", header: "Requested", value: (t) => t.requested_at, cell: (t) => when(t.requested_at), sortable: true },
-      { key: "seats", header: "Seats", value: (t) => t.seats, align: "end" },
-      { key: "pay", header: "Payment", value: (t) => t.payment_method },
-      {
-        key: "status",
-        header: "Status",
-        value: (t) => statusText[t.status],
-        cell: (t) => <Status tone={tone(t.status)}>{statusText[t.status]}</Status>,
-      },
-      { key: "reason", header: "Why cancelled", value: (t) => t.cancel_reason ?? "", phone: "hide" },
-      { key: "fare", header: "Fare", value: (t) => t.fare_kobo, cell: (t) => money(t.fare_kobo), align: "end", sortable: true, phone: "aside" },
-    ],
-    [name],
-  );
+  const [filter, setFilter] = useState<Filter>("upcoming");
+  const trips = useApi<{ trips: AdminTrip[] }>("/v1/admin/trips");
 
   const all = trips.data?.trips;
-  const rows = all?.filter((t) =>
-    filter === "all" ? true : filter === "open" ? OPEN.includes(t.status) : t.status === filter,
+  const match = (t: AdminTrip, f: Filter) => (f === "all" ? true : f === "upcoming" ? t.status === "published" : t.status === f);
+  const rows = useMemo(() => all?.filter((t) => match(t, filter)), [all, filter]);
+  // The reason only matters where cancelled trips are listed.
+  const cols = useMemo<Column<AdminTrip>[]>(
+    () =>
+      filter === "cancelled" || filter === "all"
+        ? [...columns.slice(0, -1), { key: "reason", header: "Why cancelled", value: (t) => t.cancel_reason ?? "", phone: "hide" }, columns.at(-1)!]
+        : columns,
+    [filter],
   );
-  const count = (f: Filter) => all?.filter((t) => (f === "open" ? OPEN.includes(t.status) : t.status === f)).length;
+  const count = (f: Filter) => all?.filter((t) => match(t, f)).length;
 
   return (
     <>
@@ -67,7 +81,8 @@ export function Trips() {
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "open", label: "Live", count: count("open") },
+            { value: "upcoming", label: "Upcoming", count: count("upcoming") },
+            { value: "in_progress", label: "On the road", count: count("in_progress") },
             { value: "completed", label: "Completed" },
             { value: "cancelled", label: "Cancelled" },
             { value: "all", label: "All" },
@@ -79,11 +94,17 @@ export function Trips() {
         label="Trips"
         rows={rows}
         loading={trips.loading}
-        columns={columns}
+        columns={cols}
         rowKey={(t) => t.id}
-        searchPlaceholder="Search by place"
-        initialSort={{ key: "when", desc: true }}
-        empty={filter === "open" ? "No trips on the road right now." : "No trips here yet."}
+        searchPlaceholder="Search by place or driver"
+        initialSort={{ key: "departs", desc: filter !== "upcoming" }}
+        empty={
+          filter === "upcoming"
+            ? "No upcoming trips. They appear here as soon as a driver publishes one."
+            : filter === "in_progress"
+              ? "No trips on the road right now."
+              : "No trips here yet."
+        }
       />
       <p className="muted small">Showing the latest 100 trips.</p>
     </>

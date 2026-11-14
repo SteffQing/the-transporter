@@ -6,6 +6,7 @@ import { addPasskey, signOut } from "../auth";
 
 const tabs = [
   { href: "/", label: "Overview" },
+  { href: "/checks", label: "Checks" },
   { href: "/people", label: "People" },
   { href: "/trips", label: "Trips" },
   { href: "/places", label: "Places" },
@@ -67,9 +68,6 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function Brand() {
   return (
-    <span className="brand">
-      Transporter
-      <span className="stripes" aria-hidden />
-    </span>
+    <span className="brand">Transporter admin</span>
   );
 }

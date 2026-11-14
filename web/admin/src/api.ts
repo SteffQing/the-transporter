@@ -9,29 +9,43 @@ export type Session = { access_token: string; refresh_token: string; user_id: st
 
 export type Overview = {
   money: {
-    gross_today_kobo: number;
+    gross_today_kobo: number; // fares from bookings completed today
     gross_7d_kobo: number;
     gross_30d_kobo: number;
     commission_7d_kobo: number;
     commission_30d_kobo: number;
-    cash_share_7d_pct: number;
-    wallet_float_kobo: number;
-    driver_owed_kobo: number;
-    topups_today_kobo: number;
+    collected_today_kobo: number; // booking payments that arrived today
+    held_kobo: number; // paid, trip not done yet
+    awaiting_kobo: number; // approved, passenger hasn't paid yet
+    payouts_due_kobo: number;
+    refunds_due_kobo: number;
+    transfers_stuck: number;
   };
-  people: { riders: number; new_riders_7d: number; drivers_approved: number; drivers_pending: number; drivers_online: number };
-  trips: { today: number; open_now: number; completed_7d: number; cancelled_7d: number; no_drivers_7d: number };
+  people: { riders: number; new_riders_7d: number; verified: number; drivers_approved: number; drivers_pending: number; checks_waiting: number };
+  trips: {
+    departing_today: number;
+    upcoming: number;
+    on_the_road: number;
+    requests_waiting: number;
+    completed_7d: number;
+    cancelled_7d: number;
+    seats_released_7d: number;
+  };
   daily: { day: string; gross_kobo: number; trips: number }[];
-  ledger: LedgerEntry[];
+  recent: Movement[];
 };
 
-export type LedgerEntry = {
-  id: number;
+/** Money in (a booking payment) or out (a refund or payout). No wallets exist. */
+export type Movement = {
+  id: string;
+  transfer_id: number | null;
+  kind: "payment" | "refund" | "payout";
   email: string;
-  kind: "topup" | "ride_charge" | "driver_earning" | "payout" | "refund";
+  full_name: string;
   amount_kobo: number;
-  reference: string;
-  created_at: string;
+  status: "paid" | "late" | "queued" | "sent" | "failed" | "needs_account";
+  error: string | null;
+  at: string;
 };
 
 export type Person = {
@@ -42,7 +56,8 @@ export type Person = {
   role: "rider" | "driver" | "admin";
   driver_status: "pending" | "approved" | "suspended" | null;
   trips: number;
-  balance_kobo: number;
+  verified: boolean;
+  bank_on_file: boolean;
   created_at: string;
 };
 
@@ -56,23 +71,51 @@ export type Driver = {
   vehicle_color: string;
   plate_number: string;
   seats: number;
+  id_verified: boolean;
+  licence_verified: boolean;
+  vehicle_verified: boolean;
   created_at: string;
 };
 
-export type TripStatus = "requested" | "matched" | "driver_arrived" | "in_progress" | "completed" | "cancelled";
+export type TripStatus = "published" | "in_progress" | "completed" | "cancelled";
+
+export type Stop = { seq: number; point_id: number; name: string; area: string; city: string; at: string; distance_from_start_m: number };
 
 export type Trip = {
   id: string;
-  rider_id: string;
-  driver_id: string | null;
-  pickup_point_id: number;
-  dropoff_point_id: number;
-  seats: number;
+  driver_id: string;
   status: TripStatus;
-  fare_kobo: number;
-  payment_method: "wallet" | "cash";
+  departure_at: string;
+  seats_total: number;
+  contribution_kobo: number;
+  total_distance_m: number;
+  notes: string;
   cancel_reason: string | null;
-  requested_at: string;
+  stops: Stop[];
+};
+
+export type AdminTrip = Trip & {
+  driver_name: string;
+  driver_phone: string | null;
+  seats_confirmed: number;
+  pending_requests: number;
+  paid_kobo: number;
+};
+
+export type CheckKind = "nin" | "licence" | "vehicle";
+
+export type Check = {
+  id: number;
+  user_id: string;
+  kind: CheckKind;
+  status: "submitted" | "approved" | "rejected";
+  details: Record<string, string>;
+  files: string[];
+  submitted_at: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  nin?: string; // nin checks only
 };
 
 export type Point = { id: number; name: string; area: string; city: string; lat: number; lng: number; active: boolean };
@@ -147,4 +190,13 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     throw new ApiError(res.status, body?.error?.message ?? `Request failed (${res.status})`);
   }
   return res.status === 204 ? (undefined as T) : res.json();
+}
+
+/** Fetch an uploaded check file with the admin's token and return a local object URL for <img>. */
+export async function fileUrl(checkId: number, name: string): Promise<string> {
+  const res = await fetch(`${API_URL}/v1/admin/checks/${checkId}/files/${encodeURIComponent(name)}`, {
+    headers: { Authorization: `Bearer ${session.get()?.access_token ?? ""}` },
+  });
+  if (!res.ok) throw new ApiError(res.status, "Couldn't load this file");
+  return URL.createObjectURL(await res.blob());
 }

@@ -306,7 +306,7 @@ func (s *Service) DriverTrips(ctx context.Context, driverID string) ([]DriverTri
 	return out, nil
 }
 
-func (s *Service) AdminTrips(ctx context.Context, status string) ([]Trip, error) {
+func (s *Service) AdminTrips(ctx context.Context, status string) ([]AdminTrip, error) {
 	return s.store.recentTrips(ctx, status)
 }
 

@@ -1,4 +1,5 @@
-import "@fontsource-variable/archivo/wdth.css";
+import "@fontsource-variable/inter";
+import "@transporter/tokens/tokens.css";
 import "./styles.css";
 import * as Sentry from "@sentry/react";
 import { StrictMode } from "react";
@@ -9,6 +10,7 @@ import { useSession } from "./hooks";
 import { Overview } from "./pages/Overview";
 import { People } from "./pages/People";
 import { Places } from "./pages/Places";
+import { Checks } from "./pages/Checks";
 import { SignIn } from "./pages/SignIn";
 import { Trips } from "./pages/Trips";
 
@@ -22,6 +24,7 @@ function App() {
     <Shell>
       <Switch>
         <Route path="/" component={Overview} />
+        <Route path="/checks" component={Checks} />
         <Route path="/people" component={People} />
         <Route path="/trips" component={Trips} />
         <Route path="/places" component={Places} />
