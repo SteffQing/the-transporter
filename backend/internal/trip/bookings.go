@@ -1,0 +1,324 @@
+package trip
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"math/big"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/pricing"
+)
+
+// Booking flow (the order is shown to passengers before they commit):
+//   request -> driver approves -> passenger pays within the window -> confirmed
+// Not paid in time: the seat is released. Driver doesn't answer before the
+// trip leaves: the request expires.
+
+type RequestInput struct {
+	BoardSeq  int `json:"board_seq"`
+	AlightSeq int `json:"alight_seq"`
+	Seats     int `json:"seats"`
+}
+
+func (s *Service) Request(ctx context.Context, passengerID, tripID string, in RequestInput) (Booking, error) {
+	if err := s.gate.CanBook(ctx, passengerID); err != nil {
+		return Booking{}, err
+	}
+	if in.Seats == 0 {
+		in.Seats = 1
+	}
+	if in.Seats < 1 || in.Seats > 4 {
+		return Booking{}, httpx.BadRequest("you can request 1 to 4 seats")
+	}
+	t, err := s.store.getTrip(ctx, s.pool, tripID, false)
+	if err != nil {
+		return Booking{}, err
+	}
+	switch {
+	case t.Status != Published:
+		return Booking{}, httpx.Conflict("this trip isn't taking requests")
+	case t.DriverID == passengerID:
+		return Booking{}, httpx.BadRequest("you can't book your own trip")
+	case in.BoardSeq < 0 || in.AlightSeq >= len(t.Stops) || in.BoardSeq >= in.AlightSeq:
+		return Booking{}, httpx.BadRequest("pick a pickup stop before your drop-off stop")
+	case !t.Stops[in.BoardSeq].At.After(time.Now()):
+		return Booking{}, httpx.Conflict("the driver has already passed that pickup stop")
+	}
+	holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
+	if err != nil {
+		return Booking{}, err
+	}
+	if seatsFree(t.SeatsTotal, holds, in.BoardSeq, in.AlightSeq) < in.Seats {
+		return Booking{}, httpx.Conflict("trip full on that stretch")
+	}
+	seg := t.Stops[in.AlightSeq].DistanceFromStart - t.Stops[in.BoardSeq].DistanceFromStart
+	b, err := s.store.insertBooking(ctx, Booking{
+		TripID: t.ID, PassengerID: passengerID, BoardSeq: in.BoardSeq, AlightSeq: in.AlightSeq, Seats: in.Seats,
+		AmountKobo:   pricing.SegmentFare(t.ContributionKobo, seg, t.TotalDistanceM, in.Seats),
+		BoardingCode: boardingCode(),
+	})
+	if err != nil {
+		return Booking{}, err
+	}
+	s.notify.Send(t.DriverID, "booking.requested", map[string]string{"trip_id": t.ID, "booking_id": b.ID})
+	return b, nil
+}
+
+// Approve holds the seat and starts the payment window. The trip row is
+// locked so two approvals can't both take the last seat.
+func (s *Service) Approve(ctx context.Context, driverID, bookingID string) (Booking, error) {
+	var b Booking
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		cur, err := s.store.getBooking(ctx, tx, bookingID, false)
+		if err != nil {
+			return err
+		}
+		t, err := s.ownTrip(ctx, tx, driverID, cur.TripID, true)
+		if err != nil {
+			return httpx.NotFound("booking not found")
+		}
+		if t.Status != Published {
+			return httpx.Conflict("this trip isn't taking requests")
+		}
+		holds, err := s.store.heldSeats(ctx, tx, t.ID)
+		if err != nil {
+			return err
+		}
+		if seatsFree(t.SeatsTotal, holds, cur.BoardSeq, cur.AlightSeq) < cur.Seats {
+			return httpx.Conflict("not enough seats left on that stretch")
+		}
+		payBy := time.Now().Add(s.cfg.PayWindow)
+		if boardAt := t.Stops[cur.BoardSeq].At; boardAt.Before(payBy) {
+			payBy = boardAt // can't pay after the car has left
+		}
+		b, err = s.store.moveBooking(ctx, tx, bookingID, Pending, bookingChange{to: Approved, payBy: &payBy})
+		return err
+	})
+	if err != nil {
+		return b, err
+	}
+	s.notify.Send(b.PassengerID, "booking.approved", map[string]any{"booking_id": b.ID, "pay_by": b.PayBy})
+	return b, nil
+}
+
+func (s *Service) Decline(ctx context.Context, driverID, bookingID string) (Booking, error) {
+	cur, err := s.store.getBooking(ctx, s.pool, bookingID, false)
+	if err != nil {
+		return cur, err
+	}
+	if _, err := s.ownTrip(ctx, s.pool, driverID, cur.TripID, false); err != nil {
+		return cur, httpx.NotFound("booking not found")
+	}
+	b, err := s.store.moveBooking(ctx, s.pool, bookingID, Pending, bookingChange{to: Declined})
+	if err == nil {
+		s.notify.Send(b.PassengerID, "booking.declined", map[string]string{"booking_id": b.ID})
+	}
+	return b, err
+}
+
+// Pay takes the money from the passenger's wallet and confirms the seat.
+// We hold it until the trip completes (then the driver is paid) or is cancelled (then it's refunded).
+func (s *Service) Pay(ctx context.Context, passengerID, bookingID string) (Booking, error) {
+	var b Booking
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
+		if err != nil {
+			return err
+		}
+		if cur.PassengerID != passengerID {
+			return httpx.NotFound("booking not found")
+		}
+		if cur.Status != Approved {
+			return httpx.Conflict("this booking isn't waiting for payment")
+		}
+		if cur.PayBy != nil && time.Now().After(*cur.PayBy) {
+			return httpx.Conflict("seat released: payment not completed in time")
+		}
+		if err := s.wallet.ChargeBooking(ctx, tx, cur.ID, passengerID, cur.AmountKobo); err != nil {
+			return err
+		}
+		b, err = s.store.moveBooking(ctx, tx, bookingID, Approved, bookingChange{to: Confirmed})
+		return err
+	})
+	if err != nil {
+		return b, err
+	}
+	if t, err := s.store.getTrip(ctx, s.pool, b.TripID, false); err == nil {
+		s.notify.Send(t.DriverID, "booking.confirmed", map[string]string{"trip_id": t.ID, "booking_id": b.ID})
+	}
+	return b, nil
+}
+
+// CancelBooking: a passenger cancels their own booking, or a driver removes a
+// passenger from their trip. Paid bookings are refunded in full.
+// TODO(policy): late-cancellation rules once they're agreed.
+func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, bookingID, reason string) (Booking, error) {
+	var b Booking
+	var t Trip
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
+		if err != nil {
+			return err
+		}
+		t, err = s.store.getTrip(ctx, tx, cur.TripID, false)
+		if err != nil {
+			return err
+		}
+		isPassenger, isDriver := cur.PassengerID == caller.UserID, t.DriverID == caller.UserID
+		if !isPassenger && !isDriver {
+			return httpx.NotFound("booking not found")
+		}
+		if !canMove(cur.Status, Cancelled) {
+			return httpx.Conflict("this booking can no longer be cancelled")
+		}
+		if t.Status != Published {
+			return httpx.Conflict("the trip has already started")
+		}
+		if reason == "" {
+			reason = map[bool]string{true: "cancelled by the passenger", false: "cancelled by the driver"}[isPassenger]
+		}
+		b, err = s.store.moveBooking(ctx, tx, bookingID, cur.Status, bookingChange{to: Cancelled, cancelledBy: &caller.UserID, reason: &reason})
+		if err != nil {
+			return err
+		}
+		if cur.Status == Confirmed {
+			return s.wallet.RefundBooking(ctx, tx, cur.ID, cur.PassengerID, cur.AmountKobo)
+		}
+		return nil
+	})
+	if err != nil {
+		return b, err
+	}
+	other := t.DriverID
+	if caller.UserID == t.DriverID {
+		other = b.PassengerID
+	}
+	s.notify.Send(other, "booking.cancelled", map[string]string{"booking_id": b.ID, "trip_id": t.ID})
+	return b, nil
+}
+
+// Rate: after a completed trip, the passenger rates the driver and the driver rates the passenger.
+func (s *Service) Rate(ctx context.Context, caller httpx.Identity, bookingID string, stars int, comment string) error {
+	if stars < 1 || stars > 5 {
+		return httpx.BadRequest("rating must be 1 to 5 stars")
+	}
+	b, err := s.store.getBooking(ctx, s.pool, bookingID, false)
+	if err != nil {
+		return err
+	}
+	t, err := s.store.getTrip(ctx, s.pool, b.TripID, false)
+	if err != nil {
+		return err
+	}
+	if b.Status != Completed {
+		return httpx.Conflict("you can rate once the trip is complete")
+	}
+	var to string
+	switch caller.UserID {
+	case b.PassengerID:
+		to = t.DriverID
+	case t.DriverID:
+		to = b.PassengerID
+	default:
+		return httpx.NotFound("booking not found")
+	}
+	return s.store.insertRating(ctx, b.ID, caller.UserID, to, stars, strings.TrimSpace(comment))
+}
+
+// ---------- views ----------
+
+// PassengerBooking is a row on the passenger's "My trips" screen.
+type PassengerBooking struct {
+	Booking
+	Board  Stop       `json:"board"`
+	Alight Stop       `json:"alight"`
+	Trip   TripStatus `json:"trip_status"`
+	Driver DriverCard `json:"driver"`
+}
+
+func (s *Service) MyBookings(ctx context.Context, passengerID string) ([]PassengerBooking, error) {
+	bs, err := s.store.passengerBookings(ctx, passengerID)
+	if err != nil {
+		return nil, err
+	}
+	return s.passengerViews(ctx, bs)
+}
+
+func (s *Service) BookingDetail(ctx context.Context, caller httpx.Identity, id string) (PassengerBooking, error) {
+	b, err := s.store.getBooking(ctx, s.pool, id, false)
+	if err != nil {
+		return PassengerBooking{}, err
+	}
+	t, err := s.store.getTrip(ctx, s.pool, b.TripID, false)
+	if err != nil {
+		return PassengerBooking{}, err
+	}
+	if b.PassengerID != caller.UserID && t.DriverID != caller.UserID && caller.Role != "admin" {
+		return PassengerBooking{}, httpx.NotFound("booking not found")
+	}
+	views, err := s.passengerViews(ctx, []Booking{b})
+	if err != nil {
+		return PassengerBooking{}, err
+	}
+	return views[0], nil
+}
+
+func (s *Service) passengerViews(ctx context.Context, bs []Booking) ([]PassengerBooking, error) {
+	out := make([]PassengerBooking, 0, len(bs))
+	for _, b := range bs {
+		t, err := s.store.getTrip(ctx, s.pool, b.TripID, false)
+		if err != nil {
+			return nil, err
+		}
+		card, err := s.store.driverCard(ctx, t.DriverID)
+		if err != nil {
+			return nil, err
+		}
+		if !b.Status.holdsSeat() && b.Status != Completed {
+			b.BoardingCode = "" // only useful while the seat is yours
+		}
+		out = append(out, PassengerBooking{Booking: b, Board: t.Stops[b.BoardSeq], Alight: t.Stops[b.AlightSeq], Trip: t.Status, Driver: card})
+	}
+	return out, nil
+}
+
+// Request is a row on the driver's booking-request screen.
+type RequestView struct {
+	Booking
+	PassengerName   string   `json:"passenger_name"`
+	PassengerRating *float64 `json:"passenger_rating"`
+	Board           Stop     `json:"board"`
+	Alight          Stop     `json:"alight"`
+}
+
+func (s *Service) TripRequests(ctx context.Context, driverID, tripID string) ([]RequestView, error) {
+	t, err := s.ownTrip(ctx, s.pool, driverID, tripID, false)
+	if err != nil {
+		return nil, err
+	}
+	bs, err := s.store.tripBookings(ctx, s.pool, tripID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RequestView, 0, len(bs))
+	for _, b := range bs {
+		name, rating, err := s.store.passengerName(ctx, b.PassengerID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, RequestView{Booking: b, PassengerName: name, PassengerRating: rating, Board: t.Stops[b.BoardSeq], Alight: t.Stops[b.AlightSeq]})
+	}
+	return out, nil
+}
+
+// boardingCode is the 4-digit code the passenger shows the driver at pickup.
+func boardingCode() string {
+	n, _ := rand.Int(rand.Reader, big.NewInt(10_000))
+	return fmt.Sprintf("%04d", n.Int64())
+}

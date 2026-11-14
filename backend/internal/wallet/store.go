@@ -13,7 +13,7 @@ import (
 
 type Entry struct {
 	ID         int64     `json:"id"`
-	TripID     *string   `json:"trip_id"`
+	BookingID  *string   `json:"booking_id"`
 	Kind       string    `json:"kind"`
 	AmountKobo int64     `json:"amount_kobo"`
 	Reference  string    `json:"reference"`
@@ -32,14 +32,14 @@ func (s *store) balance(ctx context.Context, q db.DBTX, userID string) (int64, e
 }
 
 func (s *store) entries(ctx context.Context, userID string, limit int) ([]Entry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, trip_id, kind, amount_kobo, reference, created_at
+	rows, err := s.pool.Query(ctx, `SELECT id, booking_id, kind, amount_kobo, reference, created_at
 		FROM ledger_entries WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`, userID, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) {
 		var e Entry
-		err := row.Scan(&e.ID, &e.TripID, &e.Kind, &e.AmountKobo, &e.Reference, &e.CreatedAt)
+		err := row.Scan(&e.ID, &e.BookingID, &e.Kind, &e.AmountKobo, &e.Reference, &e.CreatedAt)
 		return e, err
 	})
 }
@@ -47,9 +47,9 @@ func (s *store) entries(ctx context.Context, userID string, limit int) ([]Entry,
 // post writes one ledger entry and applies it to the balance. It returns
 // applied=false if the reference was already posted (duplicate webhook), and
 // ok=false if a debit would make the balance negative.
-func (s *store) post(ctx context.Context, q db.DBTX, userID, kind string, amount int64, ref string, tripID *string) (applied, ok bool, err error) {
-	tag, err := q.Exec(ctx, `INSERT INTO ledger_entries (user_id, trip_id, kind, amount_kobo, reference)
-		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (reference) DO NOTHING`, userID, tripID, kind, amount, ref)
+func (s *store) post(ctx context.Context, q db.DBTX, userID, kind string, amount int64, ref string, bookingID *string) (applied, ok bool, err error) {
+	tag, err := q.Exec(ctx, `INSERT INTO ledger_entries (user_id, booking_id, kind, amount_kobo, reference)
+		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (reference) DO NOTHING`, userID, bookingID, kind, amount, ref)
 	if err != nil {
 		return false, false, err
 	}

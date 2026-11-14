@@ -16,7 +16,6 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	// Public: the landing page and apps can show points before sign-in.
 	mux.Handle("GET /v1/pickup-points", httpx.Handler(h.list))
 	mux.Handle("GET /v1/pickup-points/nearby", httpx.Handler(h.nearby))
-	mux.Handle("GET /v1/quote", httpx.Handler(h.quote))
 
 	mux.Handle("GET /v1/admin/pickup-points", g.Admin(httpx.Handler(h.adminList)))
 	mux.Handle("POST /v1/admin/pickup-points", g.Admin(httpx.Handler(h.create)))
@@ -52,28 +51,6 @@ func (h *Handler) nearby(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"points": pts})
-}
-
-func (h *Handler) quote(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	from, err1 := strconv.ParseInt(q.Get("from"), 10, 64)
-	to, err2 := strconv.ParseInt(q.Get("to"), 10, 64)
-	if err1 != nil || err2 != nil {
-		return httpx.BadRequest("from and to point ids are required")
-	}
-	seats := 1
-	if s := q.Get("seats"); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil {
-			return httpx.BadRequest("seats must be a number")
-		}
-		seats = n
-	}
-	quote, err := h.svc.Quote(r.Context(), from, to, seats)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusOK, quote)
 }
 
 func decodePoint(r *http.Request) (Point, error) {

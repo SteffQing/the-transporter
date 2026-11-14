@@ -12,13 +12,13 @@ import (
 type store struct{ pool *pgxpool.Pool }
 
 type Money struct {
-	GrossTodayKobo    int64 `json:"gross_today_kobo"`
+	GrossTodayKobo    int64 `json:"gross_today_kobo"` // fares from completed bookings
 	Gross7dKobo       int64 `json:"gross_7d_kobo"`
 	Gross30dKobo      int64 `json:"gross_30d_kobo"`
 	Commission7dKobo  int64 `json:"commission_7d_kobo"`
 	Commission30dKobo int64 `json:"commission_30d_kobo"`
-	CashShare7dPct    int   `json:"cash_share_7d_pct"` // share of gross paid in cash
-	WalletFloatKobo   int64 `json:"wallet_float_kobo"` // riders' money we're holding
+	HeldKobo          int64 `json:"held_kobo"`         // paid for trips that haven't happened yet
+	WalletFloatKobo   int64 `json:"wallet_float_kobo"` // passengers' unspent balances
 	DriverOwedKobo    int64 `json:"driver_owed_kobo"`  // driver earnings not yet paid out
 	TopUpsTodayKobo   int64 `json:"topups_today_kobo"`
 }
@@ -26,17 +26,20 @@ type Money struct {
 type People struct {
 	Riders          int `json:"riders"`
 	NewRiders7d     int `json:"new_riders_7d"`
+	Verified        int `json:"verified"` // people with a verified identity
 	DriversApproved int `json:"drivers_approved"`
 	DriversPending  int `json:"drivers_pending"`
-	DriversOnline   int `json:"drivers_online"`
+	ChecksWaiting   int `json:"checks_waiting"`
 }
 
 type Trips struct {
-	Today       int `json:"today"`
-	OpenNow     int `json:"open_now"`
-	Completed7d int `json:"completed_7d"`
-	Cancelled7d int `json:"cancelled_7d"`
-	NoDrivers7d int `json:"no_drivers_7d"` // demand we couldn't serve
+	DepartingToday  int `json:"departing_today"`
+	Upcoming        int `json:"upcoming"`    // published, not yet departed
+	OnTheRoad       int `json:"on_the_road"` // in progress
+	RequestsWaiting int `json:"requests_waiting"`
+	Completed7d     int `json:"completed_7d"`
+	Cancelled7d     int `json:"cancelled_7d"`
+	SeatsReleased7d int `json:"seats_released_7d"` // approved but not paid in time
 }
 
 type Day struct {
@@ -71,22 +74,18 @@ const today = `(now() AT TIME ZONE 'Africa/Lagos')::date`
 
 func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 	var m Money
-	var cash7d int64
 	err := s.pool.QueryRow(ctx, `
 		SELECT
-			COALESCE(SUM(fare_kobo) FILTER (WHERE (completed_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`), 0),
-			COALESCE(SUM(fare_kobo) FILTER (WHERE completed_at > now() - interval '7 days'), 0),
-			COALESCE(SUM(fare_kobo) FILTER (WHERE completed_at > now() - interval '30 days'), 0),
-			COALESCE(SUM(fare_kobo) FILTER (WHERE completed_at > now() - interval '7 days' AND payment_method = 'cash'), 0)
-		FROM trips WHERE status = 'completed'`).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &cash7d)
+			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'completed' AND (ended_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`), 0),
+			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'completed' AND ended_at > now() - interval '7 days'), 0),
+			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'completed' AND ended_at > now() - interval '30 days'), 0),
+			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'confirmed'), 0)
+		FROM bookings`).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &m.HeldKobo)
 	if err != nil {
 		return m, err
 	}
 	m.Commission7dKobo = m.Gross7dKobo * commissionPct / 100
 	m.Commission30dKobo = m.Gross30dKobo * commissionPct / 100
-	if m.Gross7dKobo > 0 {
-		m.CashShare7dPct = int(cash7d * 100 / m.Gross7dKobo)
-	}
 	err = s.pool.QueryRow(ctx, `
 		SELECT
 			COALESCE(SUM(w.balance_kobo) FILTER (WHERE u.role <> 'driver'), 0),
@@ -106,9 +105,11 @@ func (s *store) people(ctx context.Context) (People, error) {
 		SELECT
 			(SELECT count(*) FROM users WHERE role = 'rider'),
 			(SELECT count(*) FROM users WHERE role = 'rider' AND created_at > now() - interval '7 days'),
+			(SELECT count(*) FROM users WHERE id_verified_at IS NOT NULL),
 			(SELECT count(*) FROM drivers WHERE status = 'approved'),
-			(SELECT count(*) FROM drivers WHERE status = 'pending')`).
-		Scan(&p.Riders, &p.NewRiders7d, &p.DriversApproved, &p.DriversPending)
+			(SELECT count(*) FROM drivers WHERE status = 'pending'),
+			(SELECT count(*) FROM checks WHERE status = 'submitted')`).
+		Scan(&p.Riders, &p.NewRiders7d, &p.Verified, &p.DriversApproved, &p.DriversPending, &p.ChecksWaiting)
 	return p, err
 }
 
@@ -116,22 +117,25 @@ func (s *store) trips(ctx context.Context) (Trips, error) {
 	var t Trips
 	err := s.pool.QueryRow(ctx, `
 		SELECT
-			count(*) FILTER (WHERE (requested_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`),
-			count(*) FILTER (WHERE status IN ('requested', 'matched', 'driver_arrived', 'in_progress')),
-			count(*) FILTER (WHERE status = 'completed' AND completed_at > now() - interval '7 days'),
-			count(*) FILTER (WHERE status = 'cancelled' AND cancelled_at > now() - interval '7 days'),
-			count(*) FILTER (WHERE status = 'cancelled' AND cancelled_by IS NULL AND cancelled_at > now() - interval '7 days')
-		FROM trips`).Scan(&t.Today, &t.OpenNow, &t.Completed7d, &t.Cancelled7d, &t.NoDrivers7d)
+			(SELECT count(*) FROM trips WHERE status IN ('published', 'in_progress', 'completed')
+				AND (departure_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`),
+			(SELECT count(*) FROM trips WHERE status = 'published' AND departure_at > now()),
+			(SELECT count(*) FROM trips WHERE status = 'in_progress'),
+			(SELECT count(*) FROM bookings WHERE status = 'pending'),
+			(SELECT count(*) FROM trips WHERE status = 'completed' AND completed_at > now() - interval '7 days'),
+			(SELECT count(*) FROM trips WHERE status = 'cancelled' AND cancelled_at > now() - interval '7 days'),
+			(SELECT COALESCE(SUM(seats), 0) FROM bookings WHERE status = 'released' AND ended_at > now() - interval '7 days')`).
+		Scan(&t.DepartingToday, &t.Upcoming, &t.OnTheRoad, &t.RequestsWaiting, &t.Completed7d, &t.Cancelled7d, &t.SeatsReleased7d)
 	return t, err
 }
 
 // daily returns the last n days (Lagos time), oldest first, with zero days filled in.
 func (s *store) daily(ctx context.Context, n int) ([]Day, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT d::date, COALESCE(SUM(t.fare_kobo), 0), count(t.id)
+		SELECT d::date, COALESCE(SUM(b.amount_kobo), 0), count(DISTINCT b.trip_id)
 		FROM generate_series(`+today+` - ($1::int - 1), `+today+`, interval '1 day') d
-		LEFT JOIN trips t ON t.status = 'completed'
-			AND (t.completed_at AT TIME ZONE 'Africa/Lagos')::date = d::date
+		LEFT JOIN bookings b ON b.status = 'completed'
+			AND (b.ended_at AT TIME ZONE 'Africa/Lagos')::date = d::date
 		GROUP BY d ORDER BY d`, n)
 	if err != nil {
 		return nil, err
@@ -160,7 +164,8 @@ func (s *store) ledger(ctx context.Context, limit int) ([]LedgerRow, error) {
 func (s *store) users(ctx context.Context, role string) ([]UserRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.email, u.full_name, u.phone, u.role, d.status,
-			(SELECT count(*) FROM trips t WHERE t.rider_id = u.id OR t.driver_id = u.id),
+			(SELECT count(*) FROM bookings b WHERE b.passenger_id = u.id AND b.status = 'completed')
+				+ (SELECT count(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'completed'),
 			COALESCE(w.balance_kobo, 0), u.created_at
 		FROM users u
 		LEFT JOIN drivers d ON d.user_id = u.id

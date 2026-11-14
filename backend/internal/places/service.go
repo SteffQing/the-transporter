@@ -1,70 +1,28 @@
-// Package places manages the curated pickup/drop-off points, the road
-// distances between them, and fare quotes.
+// Package places manages the curated pickup/drop-off points and the road
+// distances between them. Trips can only stop at these points.
 package places
 
 import (
 	"context"
 	"math"
-
-	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
-	"github.com/steffqing/the-transporter/backend/internal/pricing"
 )
 
 type Service struct {
 	Store *Store
-	rates pricing.Rates
 }
 
-func NewService(store *Store, rates pricing.Rates) *Service {
-	return &Service{Store: store, rates: rates}
-}
+func NewService(store *Store) *Service { return &Service{Store: store} }
 
-// Quote prices a trip between two active points.
-func (s *Service) Quote(ctx context.Context, from, to int64, seats int) (pricing.Quote, error) {
-	if from == to {
-		return pricing.Quote{}, httpx.BadRequest("pickup and drop-off must be different")
+// Distance returns the road distance between two points: the stored value
+// if one was loaded, otherwise an estimate (straight line x 1.3, since roads
+// wind, at an average 40 km/h).
+func (s *Service) Distance(ctx context.Context, a, b Point) (Distance, error) {
+	d, ok, err := s.Store.Route(ctx, a.ID, b.ID)
+	if err != nil || ok {
+		return d, err
 	}
-	if seats < 1 || seats > 4 {
-		return pricing.Quote{}, httpx.BadRequest("seats must be between 1 and 4")
-	}
-	a, err := s.Store.Get(ctx, from)
-	if err != nil {
-		return pricing.Quote{}, err
-	}
-	b, err := s.Store.Get(ctx, to)
-	if err != nil {
-		return pricing.Quote{}, err
-	}
-	if !a.Active || !b.Active {
-		return pricing.Quote{}, httpx.BadRequest("one of these points is not available")
-	}
-
-	route, ok, err := s.Store.Route(ctx, from, to)
-	if err != nil {
-		return pricing.Quote{}, err
-	}
-	if !ok {
-		route = estimateRoute(a, b)
-	}
-	return pricing.Quote{
-		FareKobo:  s.rates.Fare(route.DistanceM, seats),
-		DistanceM: route.DistanceM,
-		DurationS: route.DurationS,
-		Seats:     seats,
-		Estimated: !ok,
-	}, nil
-}
-
-// estimateRoute is the fallback when no road distance was loaded: straight
-// line x 1.3 (roads wind), at an average 25 km/h in town.
-func estimateRoute(a, b Point) Distance {
 	m := HaversineM(a.Lat, a.Lng, b.Lat, b.Lng) * 1.3
-	return Distance{
-		FromPointID: a.ID,
-		ToPointID:   b.ID,
-		DistanceM:   int(m),
-		DurationS:   int(m / (25_000.0 / 3600)),
-	}
+	return Distance{FromPointID: a.ID, ToPointID: b.ID, DistanceM: int(m), DurationS: int(m / (40_000.0 / 3600))}, nil
 }
 
 // HaversineM is the great-circle distance in metres.

@@ -1,39 +1,52 @@
-// Package pricing turns a route into a fare. Pure functions, no I/O.
+// Package pricing holds the money maths. Pure functions, no I/O.
+// All amounts are kobo (N1 = 100 kobo) to avoid floating-point money.
 package pricing
 
-// Rates are in kobo (N1 = 100 kobo) to avoid floating-point money.
-type Rates struct {
-	BaseKobo      int64
-	PerKmKobo     int64
-	CommissionPct int64
-}
-
-type Quote struct {
-	FareKobo  int64 `json:"fare_kobo"`
-	DistanceM int   `json:"distance_m"`
-	DurationS int   `json:"duration_s"`
-	Seats     int   `json:"seats"`
-	Estimated bool  `json:"estimated"` // true when no stored road distance exists
-}
-
-// roundTo is the step fares are rounded up to (N50), so riders see clean prices.
+// roundTo is the step prices are rounded up to (N50), so riders see clean numbers.
 const roundTo = 5000
 
-// Fare = (base + per-km x km) x seats, rounded up to the nearest N50.
-func (r Rates) Fare(distanceM, seats int) int64 {
+type Rates struct {
+	CommissionPct int64
+	// Guardrail that keeps driver-set prices at cost-sharing levels, not
+	// commercial fares: the full-route contribution per seat can't exceed
+	// this many kobo per km.
+	MaxKoboPerKm int64
+}
+
+// SegmentFare is what a passenger pays to ride part of a trip: the driver's
+// full-route contribution scaled by the share of the route they cover,
+// times seats, rounded up to N50. Riding the whole route costs exactly the
+// contribution (per seat).
+func SegmentFare(contributionKobo int64, segmentM, totalM, seats int) int64 {
+	if totalM <= 0 || segmentM <= 0 {
+		return 0
+	}
+	if segmentM > totalM {
+		segmentM = totalM
+	}
 	if seats < 1 {
 		seats = 1
 	}
-	perSeat := r.BaseKobo + r.PerKmKobo*int64(distanceM)/1000
-	total := perSeat * int64(seats)
-	if rem := total % roundTo; rem != 0 {
-		total += roundTo - rem
-	}
-	return total
+	perSeat := ceilDiv(contributionKobo*int64(segmentM), int64(totalM))
+	return roundUp(perSeat) * int64(seats)
 }
 
-// Split returns (driver earning, platform commission) for a fare.
-func (r Rates) Split(fareKobo int64) (driver, platform int64) {
-	platform = fareKobo * r.CommissionPct / 100
-	return fareKobo - platform, platform
+// MaxContribution is the most a driver may ask per seat for a route of this length.
+func (r Rates) MaxContribution(totalM int) int64 {
+	return roundUp(r.MaxKoboPerKm * int64(totalM) / 1000)
+}
+
+// Split returns (driver earning, platform commission) for an amount.
+func (r Rates) Split(amountKobo int64) (driver, platform int64) {
+	platform = amountKobo * r.CommissionPct / 100
+	return amountKobo - platform, platform
+}
+
+func ceilDiv(a, b int64) int64 { return (a + b - 1) / b }
+
+func roundUp(k int64) int64 {
+	if rem := k % roundTo; rem != 0 {
+		k += roundTo - rem
+	}
+	return k
 }

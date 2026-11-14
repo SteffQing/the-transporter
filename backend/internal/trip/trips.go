@@ -1,0 +1,446 @@
+package trip
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/steffqing/the-transporter/backend/internal/places"
+	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/pricing"
+	"github.com/steffqing/the-transporter/backend/internal/wallet"
+)
+
+// Notifier pushes realtime events to a user's apps (the realtime hub).
+type Notifier interface {
+	Send(userID, eventType string, data any)
+}
+
+// Gatekeeper answers "is this person allowed to do this yet?" (verification + consent).
+type Gatekeeper interface {
+	CanBook(ctx context.Context, userID string) error    // nil, or an httpx error saying what's missing
+	CanPublish(ctx context.Context, userID string) error // same, for drivers
+	VehicleSeats(ctx context.Context, driverID string) (int, error)
+}
+
+type Config struct {
+	PayWindow time.Duration
+	Rates     pricing.Rates
+}
+
+type Service struct {
+	cfg    Config
+	pool   *pgxpool.Pool
+	store  *store
+	places *places.Service
+	wallet *wallet.Service
+	notify Notifier
+	gate   Gatekeeper
+	track  *tracker
+}
+
+func NewService(cfg Config, pool *pgxpool.Pool, pl *places.Service, w *wallet.Service, n Notifier, g Gatekeeper) *Service {
+	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, places: pl, wallet: w, notify: n, gate: g}
+	s.track = newTracker(s)
+	return s
+}
+
+var lagos = mustLoad("Africa/Lagos")
+
+func mustLoad(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return time.FixedZone("WAT", 3600) // Nigeria has no daylight saving
+	}
+	return loc
+}
+
+// ---------- publishing ----------
+
+type PublishInput struct {
+	DepartureAt      time.Time `json:"departure_at"`
+	Seats            int       `json:"seats"`
+	ContributionKobo int64     `json:"contribution_kobo"` // per seat, whole route
+	Notes            string    `json:"notes"`
+	Stops            []struct {
+		PointID           int64 `json:"point_id"`
+		MinutesAfterStart int   `json:"minutes_after_start"`
+	} `json:"stops"`
+}
+
+// Publish creates a trip the driver is already planning to make.
+func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput) (Trip, error) {
+	if err := s.gate.CanPublish(ctx, driverID); err != nil {
+		return Trip{}, err
+	}
+	now := time.Now()
+	switch {
+	case in.DepartureAt.Before(now.Add(30 * time.Minute)):
+		return Trip{}, httpx.BadRequest("departure must be at least 30 minutes from now")
+	case in.DepartureAt.After(now.Add(30 * 24 * time.Hour)):
+		return Trip{}, httpx.BadRequest("you can publish trips up to 30 days ahead")
+	case len(in.Stops) < 2 || len(in.Stops) > 8:
+		return Trip{}, httpx.BadRequest("a trip needs a start, an end, and at most 6 stops in between")
+	case len(in.Notes) > 300:
+		return Trip{}, httpx.BadRequest("notes can be at most 300 characters")
+	}
+	maxSeats, err := s.gate.VehicleSeats(ctx, driverID)
+	if err != nil {
+		return Trip{}, err
+	}
+	if in.Seats < 1 || in.Seats > maxSeats {
+		return Trip{}, httpx.BadRequest("seats must be between 1 and your vehicle's passenger seats")
+	}
+
+	t := Trip{DriverID: driverID, DepartureAt: in.DepartureAt, SeatsTotal: in.Seats, ContributionKobo: in.ContributionKobo, Notes: in.Notes}
+	seen := map[int64]bool{}
+	var prev places.Point
+	for i, st := range in.Stops {
+		if seen[st.PointID] {
+			return Trip{}, httpx.BadRequest("each stop can appear only once")
+		}
+		seen[st.PointID] = true
+		if i == 0 && st.MinutesAfterStart != 0 {
+			return Trip{}, httpx.BadRequest("the first stop is the departure, so its time offset must be 0")
+		}
+		if i > 0 && st.MinutesAfterStart <= in.Stops[i-1].MinutesAfterStart {
+			return Trip{}, httpx.BadRequest("each stop must come later than the one before it")
+		}
+		p, err := s.places.Store.Get(ctx, st.PointID)
+		if err != nil {
+			return Trip{}, err
+		}
+		if !p.Active {
+			return Trip{}, httpx.BadRequest(p.Name + " isn't available as a stop right now")
+		}
+		dist := 0
+		if i > 0 {
+			d, err := s.places.Distance(ctx, prev, p)
+			if err != nil {
+				return Trip{}, err
+			}
+			dist = t.Stops[i-1].DistanceFromStart + d.DistanceM
+		}
+		t.Stops = append(t.Stops, Stop{Seq: i, PointID: p.ID, MinutesAfterStart: st.MinutesAfterStart, DistanceFromStart: dist})
+		prev = p
+	}
+	t.TotalDistanceM = t.Stops[len(t.Stops)-1].DistanceFromStart
+	if t.TotalDistanceM <= 0 {
+		return Trip{}, httpx.BadRequest("the stops are too close together")
+	}
+	if max := s.cfg.Rates.MaxContribution(t.TotalDistanceM); in.ContributionKobo <= 0 || in.ContributionKobo > max {
+		return Trip{}, httpx.BadRequest("contribution per seat must be above zero and at most the cost-sharing limit for this distance")
+	}
+
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		t.ID, err = s.store.insertTrip(ctx, tx, t)
+		return err
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	return s.store.getTrip(ctx, s.pool, t.ID, false)
+}
+
+// ---------- searching ----------
+
+type SearchQuery struct {
+	FromPointID int64  `json:"from_point_id"`
+	ToPointID   int64  `json:"to_point_id"`
+	FromCity    string `json:"from_city"`
+	ToCity      string `json:"to_city"`
+	Date        string `json:"date"` // YYYY-MM-DD, Lagos time
+	Seats       int    `json:"seats"`
+}
+
+// Result is one trip card in search results.
+type Result struct {
+	TripID    string     `json:"trip_id"`
+	Board     Stop       `json:"board"`
+	Alight    Stop       `json:"alight"`
+	Driver    DriverCard `json:"driver"`
+	SeatsLeft int        `json:"seats_left"` // on this segment
+	PriceKobo int64      `json:"price_kobo"` // per seat, for this segment
+}
+
+func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
+	if (q.FromPointID == 0 && q.FromCity == "") || (q.ToPointID == 0 && q.ToCity == "") {
+		return nil, httpx.BadRequest("choose where you're leaving from and where you're going")
+	}
+	day, err := time.ParseInLocation("2006-01-02", q.Date, lagos)
+	if err != nil {
+		return nil, httpx.BadRequest("date must look like 2026-11-20")
+	}
+	if q.Seats < 1 {
+		q.Seats = 1
+	}
+	matches, err := s.store.search(ctx, q, day, day.Add(24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Result, 0, len(matches))
+	cards := map[string]DriverCard{}
+	for _, m := range matches {
+		t, err := s.store.getTrip(ctx, s.pool, m.tripID, false)
+		if err != nil {
+			return nil, err
+		}
+		holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		card, ok := cards[t.DriverID]
+		if !ok {
+			if card, err = s.store.driverCard(ctx, t.DriverID); err != nil {
+				return nil, err
+			}
+			cards[t.DriverID] = card
+		}
+		board, alight := t.Stops[m.boardSeq], t.Stops[m.alightSeq]
+		out = append(out, Result{
+			TripID: t.ID, Board: board, Alight: alight, Driver: card,
+			SeatsLeft: seatsFree(t.SeatsTotal, holds, m.boardSeq, m.alightSeq),
+			PriceKobo: pricing.SegmentFare(t.ContributionKobo, alight.DistanceFromStart-board.DistanceFromStart, t.TotalDistanceM, 1),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Board.At.Before(out[j].Board.At) })
+	return out, nil
+}
+
+// ---------- viewing ----------
+
+// Detail is the trip details screen: route, driver, and (when the passenger
+// has picked stops) seats and price for their segment.
+type Detail struct {
+	Trip
+	Driver   DriverCard   `json:"driver"`
+	Segment  *SegmentInfo `json:"segment,omitempty"`
+	Location *Location    `json:"location,omitempty"` // live, only while in progress and only for people on the trip
+}
+
+type SegmentInfo struct {
+	BoardSeq  int   `json:"board_seq"`
+	AlightSeq int   `json:"alight_seq"`
+	SeatsLeft int   `json:"seats_left"`
+	PriceKobo int64 `json:"price_kobo"` // per seat
+}
+
+func (s *Service) Detail(ctx context.Context, caller httpx.Identity, tripID string, board, alight *int) (Detail, error) {
+	t, err := s.store.getTrip(ctx, s.pool, tripID, false)
+	if err != nil {
+		return Detail{}, err
+	}
+	d := Detail{Trip: t}
+	if d.Driver, err = s.store.driverCard(ctx, t.DriverID); err != nil {
+		return d, err
+	}
+	if board != nil && alight != nil {
+		if *board < 0 || *alight >= len(t.Stops) || *board >= *alight {
+			return d, httpx.BadRequest("pick a pickup stop before your drop-off stop")
+		}
+		holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
+		if err != nil {
+			return d, err
+		}
+		seg := t.Stops[*alight].DistanceFromStart - t.Stops[*board].DistanceFromStart
+		d.Segment = &SegmentInfo{
+			BoardSeq: *board, AlightSeq: *alight,
+			SeatsLeft: seatsFree(t.SeatsTotal, holds, *board, *alight),
+			PriceKobo: pricing.SegmentFare(t.ContributionKobo, seg, t.TotalDistanceM, 1),
+		}
+	}
+	if t.Status == InProgress && s.onTrip(ctx, caller, t) {
+		d.Location = s.track.last(t.ID)
+	}
+	return d, nil
+}
+
+func (s *Service) onTrip(ctx context.Context, caller httpx.Identity, t Trip) bool {
+	if caller.UserID == t.DriverID || caller.Role == "admin" {
+		return true
+	}
+	bs, err := s.store.tripBookings(ctx, s.pool, t.ID, Confirmed)
+	if err != nil {
+		return false
+	}
+	for _, b := range bs {
+		if b.PassengerID == caller.UserID {
+			return true
+		}
+	}
+	return false
+}
+
+// DriverTrip is a row on the driver's "My trips" screen.
+type DriverTrip struct {
+	Trip
+	Pending        int `json:"pending_requests"`
+	SeatsConfirmed int `json:"seats_confirmed"`
+}
+
+func (s *Service) DriverTrips(ctx context.Context, driverID string) ([]DriverTrip, error) {
+	trips, err := s.store.driverTrips(ctx, driverID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DriverTrip, len(trips))
+	for i, t := range trips {
+		out[i].Trip = t
+		bs, err := s.store.tripBookings(ctx, s.pool, t.ID, Pending, Confirmed)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range bs {
+			if b.Status == Pending {
+				out[i].Pending++
+			} else {
+				out[i].SeatsConfirmed += b.Seats
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) AdminTrips(ctx context.Context, status string) ([]Trip, error) {
+	return s.store.recentTrips(ctx, status)
+}
+
+// ---------- running the trip ----------
+
+func (s *Service) ownTrip(ctx context.Context, q db.DBTX, driverID, tripID string, lock bool) (Trip, error) {
+	t, err := s.store.getTrip(ctx, q, tripID, lock)
+	if err != nil {
+		return t, err
+	}
+	if t.DriverID != driverID {
+		return t, httpx.NotFound("trip not found")
+	}
+	return t, nil
+}
+
+// Start: the driver has set off. Unanswered requests expire and unpaid
+// approvals lose their seat; confirmed passengers get live tracking.
+func (s *Service) Start(ctx context.Context, driverID, tripID string) (Trip, error) {
+	var riders []string
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.ownTrip(ctx, tx, driverID, tripID, true)
+		if err != nil {
+			return err
+		}
+		if t.Status != Published {
+			return httpx.Conflict("only a published trip can be started")
+		}
+		if time.Until(t.DepartureAt) > 2*time.Hour {
+			return httpx.Conflict("you can start a trip up to 2 hours before departure")
+		}
+		if err := s.store.setTripStatus(ctx, tx, tripID, []TripStatus{Published}, InProgress, nil); err != nil {
+			return err
+		}
+		bs, err := s.store.tripBookings(ctx, tx, tripID, Pending, Approved, Confirmed)
+		if err != nil {
+			return err
+		}
+		for _, b := range bs {
+			switch b.Status {
+			case Pending:
+				_, err = s.store.moveBooking(ctx, tx, b.ID, Pending, bookingChange{to: Expired})
+			case Approved:
+				_, err = s.store.moveBooking(ctx, tx, b.ID, Approved, bookingChange{to: Released})
+			case Confirmed:
+				riders = append(riders, b.PassengerID)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	s.track.begin(driverID, tripID, riders)
+	for _, r := range riders {
+		s.notify.Send(r, "trip.started", map[string]string{"trip_id": tripID})
+	}
+	return s.store.getTrip(ctx, s.pool, tripID, false)
+}
+
+// Complete: everyone's been dropped off. Confirmed bookings complete and the
+// driver is credited, in one transaction.
+func (s *Service) Complete(ctx context.Context, driverID, tripID string) (Trip, error) {
+	var riders []string
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := s.ownTrip(ctx, tx, driverID, tripID, true); err != nil {
+			return err
+		}
+		if err := s.store.setTripStatus(ctx, tx, tripID, []TripStatus{InProgress}, TripDone, nil); err != nil {
+			return err
+		}
+		bs, err := s.store.tripBookings(ctx, tx, tripID, Confirmed)
+		if err != nil {
+			return err
+		}
+		for _, b := range bs {
+			if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: Completed}); err != nil {
+				return err
+			}
+			if err := s.wallet.CreditDriver(ctx, tx, b.ID, driverID, b.AmountKobo); err != nil {
+				return err
+			}
+			riders = append(riders, b.PassengerID)
+		}
+		return nil
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	s.track.end(driverID, tripID)
+	for _, r := range riders {
+		s.notify.Send(r, "trip.completed", map[string]string{"trip_id": tripID})
+	}
+	return s.store.getTrip(ctx, s.pool, tripID, false)
+}
+
+// CancelTrip: the driver isn't going. Every paid passenger is refunded in full.
+func (s *Service) CancelTrip(ctx context.Context, driverID, tripID, reason string) (Trip, error) {
+	if reason == "" {
+		reason = "the driver cancelled the trip"
+	}
+	var affected []string
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := s.ownTrip(ctx, tx, driverID, tripID, true); err != nil {
+			return err
+		}
+		if err := s.store.setTripStatus(ctx, tx, tripID, []TripStatus{Published}, TripOff, &reason); err != nil {
+			return err
+		}
+		bs, err := s.store.tripBookings(ctx, tx, tripID, Pending, Approved, Confirmed)
+		if err != nil {
+			return err
+		}
+		for _, b := range bs {
+			if _, err := s.store.moveBooking(ctx, tx, b.ID, b.Status, bookingChange{to: Cancelled, cancelledBy: &driverID, reason: &reason}); err != nil {
+				return err
+			}
+			if b.Status == Confirmed {
+				if err := s.wallet.RefundBooking(ctx, tx, b.ID, b.PassengerID, b.AmountKobo); err != nil {
+					return err
+				}
+			}
+			affected = append(affected, b.PassengerID)
+		}
+		return nil
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	for _, p := range affected {
+		s.notify.Send(p, "trip.cancelled", map[string]string{"trip_id": tripID, "reason": reason})
+	}
+	return s.store.getTrip(ctx, s.pool, tripID, false)
+}

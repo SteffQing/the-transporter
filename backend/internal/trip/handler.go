@@ -3,6 +3,7 @@ package trip
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
@@ -12,18 +13,58 @@ type Handler struct{ svc *Service }
 func NewHandler(svc *Service) *Handler { return &Handler{svc} }
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
-	mux.Handle("POST /v1/trips", g.User(httpx.Handler(h.request)))
-	mux.Handle("GET /v1/trips", g.User(httpx.Handler(h.history)))
-	mux.Handle("GET /v1/trips/{id}", g.User(httpx.Handler(h.get)))
-	mux.Handle("POST /v1/trips/{id}/cancel", g.User(httpx.Handler(h.cancel)))
+	// Passengers
+	mux.Handle("GET /v1/trips/search", g.User(httpx.Handler(h.search)))
+	mux.Handle("GET /v1/trips/{id}", g.User(httpx.Handler(h.detail)))
+	mux.Handle("POST /v1/trips/{id}/bookings", g.User(httpx.Handler(h.request)))
+	mux.Handle("GET /v1/bookings", g.User(httpx.Handler(h.myBookings)))
+	mux.Handle("GET /v1/bookings/{id}", g.User(httpx.Handler(h.booking)))
+	mux.Handle("POST /v1/bookings/{id}/pay", g.User(httpx.Handler(h.pay)))
+	mux.Handle("POST /v1/bookings/{id}/cancel", g.User(httpx.Handler(h.cancelBooking)))
+	mux.Handle("POST /v1/bookings/{id}/rating", g.User(httpx.Handler(h.rate)))
 
-	mux.Handle("POST /v1/trips/{id}/accept", g.Driver(httpx.Handler(h.accept)))
-	mux.Handle("POST /v1/trips/{id}/decline", g.Driver(httpx.Handler(h.decline)))
-	mux.Handle("POST /v1/trips/{id}/arrived", g.Driver(httpx.Handler(h.driverAction(h.svc.Arrive))))
-	mux.Handle("POST /v1/trips/{id}/start", g.Driver(httpx.Handler(h.driverAction(h.svc.Start))))
-	mux.Handle("POST /v1/trips/{id}/complete", g.Driver(httpx.Handler(h.driverAction(h.svc.Complete))))
+	// Drivers
+	mux.Handle("POST /v1/trips", g.Driver(httpx.Handler(h.publish)))
+	mux.Handle("GET /v1/driver/trips", g.Driver(httpx.Handler(h.driverTrips)))
+	mux.Handle("GET /v1/trips/{id}/bookings", g.Driver(httpx.Handler(h.requests)))
+	mux.Handle("POST /v1/bookings/{id}/approve", g.Driver(httpx.Handler(h.approve)))
+	mux.Handle("POST /v1/bookings/{id}/decline", g.Driver(httpx.Handler(h.decline)))
+	mux.Handle("POST /v1/trips/{id}/start", g.Driver(httpx.Handler(h.tripAction(h.svc.Start))))
+	mux.Handle("POST /v1/trips/{id}/complete", g.Driver(httpx.Handler(h.tripAction(h.svc.Complete))))
+	mux.Handle("POST /v1/trips/{id}/cancel", g.Driver(httpx.Handler(h.cancelTrip)))
 
-	mux.Handle("GET /v1/admin/trips", g.Admin(httpx.Handler(h.adminList)))
+	mux.Handle("GET /v1/admin/trips", g.Admin(httpx.Handler(h.adminTrips)))
+}
+
+func caller(r *http.Request) httpx.Identity { return httpx.Caller(r.Context()) }
+
+func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	num := func(k string) int64 { n, _ := strconv.ParseInt(q.Get(k), 10, 64); return n }
+	results, err := h.svc.Search(r.Context(), SearchQuery{
+		FromPointID: num("from_point_id"), ToPointID: num("to_point_id"),
+		FromCity: q.Get("from_city"), ToCity: q.Get("to_city"),
+		Date: q.Get("date"), Seats: int(num("seats")),
+	})
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func (h *Handler) detail(w http.ResponseWriter, r *http.Request) error {
+	var board, alight *int
+	if b, err := strconv.Atoi(r.URL.Query().Get("board")); err == nil {
+		board = &b
+	}
+	if a, err := strconv.Atoi(r.URL.Query().Get("alight")); err == nil {
+		alight = &a
+	}
+	d, err := h.svc.Detail(r.Context(), caller(r), r.PathValue("id"), board, alight)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, d)
 }
 
 func (h *Handler) request(w http.ResponseWriter, r *http.Request) error {
@@ -31,64 +72,131 @@ func (h *Handler) request(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	t, err := h.svc.Request(r.Context(), httpx.Caller(r.Context()).UserID, in)
+	b, err := h.svc.Request(r.Context(), caller(r).UserID, r.PathValue("id"), in)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusCreated, b)
+}
+
+func (h *Handler) myBookings(w http.ResponseWriter, r *http.Request) error {
+	bs, err := h.svc.MyBookings(r.Context(), caller(r).UserID)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"bookings": bs})
+}
+
+func (h *Handler) booking(w http.ResponseWriter, r *http.Request) error {
+	b, err := h.svc.BookingDetail(r.Context(), caller(r), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, b)
+}
+
+func (h *Handler) pay(w http.ResponseWriter, r *http.Request) error {
+	b, err := h.svc.Pay(r.Context(), caller(r).UserID, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, b)
+}
+
+type reasonIn struct {
+	Reason string `json:"reason"`
+}
+
+func decodeReason(r *http.Request) (string, error) {
+	var in reasonIn
+	if r.ContentLength > 0 {
+		if err := httpx.Decode(r, &in); err != nil {
+			return "", err
+		}
+	}
+	if len(in.Reason) > 300 {
+		return "", httpx.BadRequest("reason can be at most 300 characters")
+	}
+	return in.Reason, nil
+}
+
+func (h *Handler) cancelBooking(w http.ResponseWriter, r *http.Request) error {
+	reason, err := decodeReason(r)
+	if err != nil {
+		return err
+	}
+	b, err := h.svc.CancelBooking(r.Context(), caller(r), r.PathValue("id"), reason)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, b)
+}
+
+func (h *Handler) rate(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Stars   int    `json:"stars"`
+		Comment string `json:"comment"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if len(in.Comment) > 500 {
+		return httpx.BadRequest("comment can be at most 500 characters")
+	}
+	if err := h.svc.Rate(r.Context(), caller(r), r.PathValue("id"), in.Stars, in.Comment); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusCreated, map[string]string{"status": "thanks"})
+}
+
+func (h *Handler) publish(w http.ResponseWriter, r *http.Request) error {
+	var in PublishInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	t, err := h.svc.Publish(r.Context(), caller(r).UserID, in)
 	if err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusCreated, t)
 }
 
-func (h *Handler) history(w http.ResponseWriter, r *http.Request) error {
-	ts, err := h.svc.History(r.Context(), httpx.Caller(r.Context()))
+func (h *Handler) driverTrips(w http.ResponseWriter, r *http.Request) error {
+	ts, err := h.svc.DriverTrips(r.Context(), caller(r).UserID)
 	if err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"trips": ts})
 }
 
-func (h *Handler) get(w http.ResponseWriter, r *http.Request) error {
-	v, err := h.svc.Get(r.Context(), httpx.Caller(r.Context()), r.PathValue("id"))
+func (h *Handler) requests(w http.ResponseWriter, r *http.Request) error {
+	rs, err := h.svc.TripRequests(r.Context(), caller(r).UserID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, v)
+	return httpx.JSON(w, http.StatusOK, map[string]any{"bookings": rs})
 }
 
-func (h *Handler) cancel(w http.ResponseWriter, r *http.Request) error {
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if r.ContentLength > 0 {
-		if err := httpx.Decode(r, &in); err != nil {
-			return err
-		}
-	}
-	t, err := h.svc.Cancel(r.Context(), httpx.Caller(r.Context()), r.PathValue("id"), in.Reason)
+func (h *Handler) approve(w http.ResponseWriter, r *http.Request) error {
+	b, err := h.svc.Approve(r.Context(), caller(r).UserID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, t)
-}
-
-func (h *Handler) accept(w http.ResponseWriter, r *http.Request) error {
-	v, err := h.svc.Accept(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusOK, v)
+	return httpx.JSON(w, http.StatusOK, b)
 }
 
 func (h *Handler) decline(w http.ResponseWriter, r *http.Request) error {
-	if err := h.svc.Decline(httpx.Caller(r.Context()).UserID, r.PathValue("id")); err != nil {
+	b, err := h.svc.Decline(r.Context(), caller(r).UserID, r.PathValue("id"))
+	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusNoContent, nil)
+	return httpx.JSON(w, http.StatusOK, b)
 }
 
-// driverAction adapts Arrive/Start/Complete, which share one signature.
-func (h *Handler) driverAction(fn func(ctx context.Context, driverID, tripID string) (Trip, error)) httpx.Handler {
+// tripAction adapts Start and Complete, which share one signature.
+func (h *Handler) tripAction(fn func(ctx context.Context, driverID, tripID string) (Trip, error)) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		t, err := fn(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("id"))
+		t, err := fn(r.Context(), caller(r).UserID, r.PathValue("id"))
 		if err != nil {
 			return err
 		}
@@ -96,8 +204,20 @@ func (h *Handler) driverAction(fn func(ctx context.Context, driverID, tripID str
 	}
 }
 
-func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) error {
-	ts, err := h.svc.AdminList(r.Context(), r.URL.Query().Get("status"))
+func (h *Handler) cancelTrip(w http.ResponseWriter, r *http.Request) error {
+	reason, err := decodeReason(r)
+	if err != nil {
+		return err
+	}
+	t, err := h.svc.CancelTrip(r.Context(), caller(r).UserID, r.PathValue("id"), reason)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, t)
+}
+
+func (h *Handler) adminTrips(w http.ResponseWriter, r *http.Request) error {
+	ts, err := h.svc.AdminTrips(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		return err
 	}

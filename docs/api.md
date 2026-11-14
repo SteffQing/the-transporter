@@ -36,42 +36,73 @@ Session: `{access_token, refresh_token, user_id, role}`.
 | GET | `/v1/me` | user | |
 | PATCH | `/v1/me` | user | `{full_name?, phone?}`, phone as `+234...` |
 
-## Places and fares
+## Legal and consent
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/v1/legal/privacy_notice` | public | `{document, version, title, text}` (Markdown) |
+| GET | `/v1/legal/identity_check` | public | Short consent text shown before identity uploads |
+| GET | `/v1/me/consents` | user | Latest record per document, with `current` |
+| POST | `/v1/me/consents` | user | `{document, version}`. Send the version you displayed. |
+| POST | `/v1/me/consents/{document}/withdraw` | user | |
+
+A 403 with code `consent_required:<document>` means show that document and ask again.
+
+## Verification
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/v1/verification` | user | Latest check per kind: `submitted`, `approved`, `rejected` (+ `note`) |
+| POST | `/v1/verification/nin` | user | multipart: `nin_slip`, `selfie` |
+| POST | `/v1/verification/licence` | driver | multipart: `licence_photo`, field `licence_number` |
+| POST | `/v1/verification/vehicle` | driver | multipart: `photo_front`, `photo_back`, `photo_side`, `photo_interior`, `insurance_certificate`, `ownership_proof`; fields `plate_number`, optional `insurance_policy` |
+
+Images: JPG, PNG, WebP or PDF, 5MB each. A 403 with code
+`verification_required:<kinds>` means send the person to those checks.
+
+## Places
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | `/v1/pickup-points?city=Lokoja` | public | Active points |
 | GET | `/v1/pickup-points/nearby?lat=&lng=` | public | 5 closest |
-| GET | `/v1/quote?from=&to=&seats=` | public | `{fare_kobo, distance_m, duration_s, seats, estimated}` |
 
-`estimated: true` means no road distance is stored for that pair yet, so a
-straight-line estimate was used. Load real ones with `PUT /v1/admin/point-distances`.
+## Trips (passengers)
 
-## Trips
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD` | Or `from_point_id` / `to_point_id`. Results: board and alight stops, driver card, `seats_left`, `price_kobo` per seat |
+| GET | `/v1/trips/{id}?board=0&alight=2` | Stops, driver card, and for the chosen segment: seats left and price. `location` while in progress, for people on the trip |
+| POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking |
+| GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
+| GET | `/v1/bookings/{id}` | |
+| POST | `/v1/bookings/{id}/pay` | From the wallet. 409 if the balance is too low or the window passed |
+| POST | `/v1/bookings/{id}/cancel` | `{reason?}`. Paid bookings are refunded in full |
+| POST | `/v1/bookings/{id}/rating` | `{stars, comment?}` after completion (drivers use it too) |
 
-| Method | Path | Who | Notes |
-|---|---|---|---|
-| POST | `/v1/trips` | rider | `{pickup_point_id, dropoff_point_id, seats, payment_method: "wallet"\|"cash"}` |
-| GET | `/v1/trips` | user | Your history (as rider, or as driver) |
-| GET | `/v1/trips/{id}` | rider/driver of trip | Includes `driver` and `driver_location` once matched |
-| POST | `/v1/trips/{id}/cancel` | rider or driver | `{reason?}` |
-| POST | `/v1/trips/{id}/accept` | driver | Only the driver it's offered to |
-| POST | `/v1/trips/{id}/decline` | driver | Passes it to the next driver |
-| POST | `/v1/trips/{id}/arrived` | driver | |
-| POST | `/v1/trips/{id}/start` | driver | |
-| POST | `/v1/trips/{id}/complete` | driver | Wallet trips are charged here |
+## Trips (drivers)
 
-See [trip-lifecycle.md](trip-lifecycle.md) for the state machine.
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/v1/trips` | `{departure_at, seats, contribution_kobo, notes?, stops: [{point_id, minutes_after_start}]}` |
+| GET | `/v1/driver/trips` | My trips with pending requests and seats confirmed |
+| GET | `/v1/trips/{id}/bookings` | Requests and bookings on my trip |
+| POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window |
+| POST | `/v1/bookings/{id}/decline` | |
+| POST | `/v1/trips/{id}/start` | From 2 hours before departure |
+| POST | `/v1/trips/{id}/complete` | Pays the driver |
+| POST | `/v1/trips/{id}/cancel` | `{reason?}`. Refunds everyone |
+
+See [trip-lifecycle.md](trip-lifecycle.md) for the rules.
 
 ## Drivers
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | POST | `/v1/driver/apply` | user | Vehicle details. Then refresh your session (role becomes `driver`). |
-| GET | `/v1/driver/me` | driver | Profile, approval status, online flag |
-| POST | `/v1/driver/online` | approved driver | `{lat, lng}` |
-| POST | `/v1/driver/offline` | driver | |
-| POST | `/v1/driver/location` | driver | `{lat, lng}`. Fallback; prefer the WebSocket. |
+| GET | `/v1/driver/me` | driver | Profile, status, which checks are verified |
+
+A driver is approved automatically once their identity, licence and vehicle checks are approved.
 
 ## Wallet
 
@@ -86,6 +117,10 @@ See [trip-lifecycle.md](trip-lifecycle.md) for the state machine.
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/v1/admin/checks` | Checks waiting for review, with the person's details |
+| GET | `/v1/admin/checks/{id}/files/{name}` | An uploaded image (deleted after review) |
+| POST | `/v1/admin/checks/{id}/approve` | |
+| POST | `/v1/admin/checks/{id}/reject` | `{note}`, required: tells the person what to fix |
 | GET | `/v1/admin/drivers?status=pending` | |
 | POST | `/v1/admin/drivers/{id}/approve` | |
 | POST | `/v1/admin/drivers/{id}/suspend` | Also takes them offline |
@@ -108,14 +143,15 @@ Server -> app events, all shaped `{type, data}`:
 
 | type | to | data |
 |---|---|---|
-| `trip.offer` | driver | `{trip, pickup_name, dropoff_name, distance_to_pickup_m, expires_in_s}` |
-| `trip.offer_expired` | driver | `{trip_id}` |
-| `trip.matched` | rider | trip with `driver` details |
-| `trip.driver_arrived` / `trip.started` / `trip.completed` | rider | trip |
-| `trip.cancelled` | other party | trip |
-| `trip.no_drivers` | rider | trip (already cancelled) |
-| `driver.location` | rider on that trip | `{lat, lng}` |
+| `booking.requested` | driver | `{trip_id, booking_id}` |
+| `booking.approved` | passenger | `{booking_id, pay_by}` |
+| `booking.declined` / `booking.released` / `booking.expired` | passenger | `{booking_id}` |
+| `booking.confirmed` | driver | `{trip_id, booking_id}` |
+| `booking.cancelled` | the other side | `{booking_id, trip_id}` |
+| `trip.started` / `trip.completed` | confirmed passengers | `{trip_id}` |
+| `trip.cancelled` | passengers with bookings | `{trip_id, reason}` |
+| `trip.location` | confirmed passengers | `{trip_id, lat, lng}` |
 
-App -> server (drivers only): `{"type": "location", "lat": 7.80, "lng": 6.74}` every ~5 seconds while online.
+App -> server (drivers only): `{"type": "location", "lat": 7.80, "lng": 6.74}` every ~5 seconds while a trip is in progress.
 
 If the socket drops, reconnect and re-fetch the trip over REST. Events are not replayed.

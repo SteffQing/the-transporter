@@ -33,13 +33,13 @@ type Config struct {
 	KudaEmail       string
 	KudaAPIKey      string
 
-	// Dispatch and pricing
-	MatchRadiusKm   float64
-	DriverStaleTime time.Duration
-	OfferTimeout    time.Duration
-	BaseFareKobo    int64
-	PerKmKobo       int64
-	CommissionPct   int64
+	// Trips and money
+	PayWindow     time.Duration // how long a passenger has to pay after approval
+	CommissionPct int64
+	MaxKoboPerKm  int64 // cost-sharing guardrail on driver-set prices
+
+	// Where verification uploads are stored (outside any web root)
+	UploadDir string
 
 	// Comma-separated origins allowed to call the API from a browser
 	// (admin and web app). Empty means same-origin only.
@@ -75,12 +75,10 @@ func Load() (Config, error) {
 		KudaBaseURL:     get("KUDA_BASE_URL", "http://kuda-openapi-uat.kudabank.com/v2.1"),
 		KudaEmail:       get("KUDA_EMAIL", ""),
 		KudaAPIKey:      get("KUDA_API_KEY", ""),
-		MatchRadiusKm:   flt("MATCH_RADIUS_KM", 5),
-		DriverStaleTime: dur("DRIVER_STALE_AFTER", 2*time.Minute),
-		OfferTimeout:    dur("OFFER_TIMEOUT", 20*time.Second),
-		BaseFareKobo:    int64(num("BASE_FARE_KOBO", 30000)), // N300
-		PerKmKobo:       int64(num("PER_KM_KOBO", 10000)),    // N100 per km
+		PayWindow:       dur("PAY_WINDOW", 30*time.Minute),
 		CommissionPct:   int64(num("COMMISSION_PCT", 15)),
+		MaxKoboPerKm:    int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
+		UploadDir:       get("UPLOAD_DIR", "./data/uploads"),
 		CORSOrigins:     get("CORS_ORIGINS", ""),
 		PasskeyRPID:     get("PASSKEY_RP_ID", "localhost"),
 		PasskeyRPName:   get("PASSKEY_RP_NAME", "Transporter"),

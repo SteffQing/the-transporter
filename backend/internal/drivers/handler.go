@@ -1,32 +1,22 @@
-// Package drivers covers driver onboarding, going online/offline, location
-// pings over HTTP, and admin approval.
+// Package drivers covers driver onboarding (vehicle details) and admin
+// approval. Checks themselves live in the verification package.
 package drivers
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/steffqing/the-transporter/backend/internal/dispatch"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
 
-type Handler struct {
-	store *Store
-	index *dispatch.Index
-}
+type Handler struct{ store *Store }
 
-func NewHandler(store *Store, index *dispatch.Index) *Handler {
-	return &Handler{store: store, index: index}
-}
+func NewHandler(store *Store) *Handler { return &Handler{store: store} }
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	// Any signed-in user may apply; applying turns their account into a driver account.
 	mux.Handle("POST /v1/driver/apply", g.User(httpx.Handler(h.apply)))
 	mux.Handle("GET /v1/driver/me", g.Driver(httpx.Handler(h.me)))
-	mux.Handle("POST /v1/driver/online", g.Driver(httpx.Handler(h.online)))
-	mux.Handle("POST /v1/driver/offline", g.Driver(httpx.Handler(h.offline)))
-	// The app normally streams location over the WebSocket; this is the fallback.
-	mux.Handle("POST /v1/driver/location", g.Driver(httpx.Handler(h.location)))
 
 	mux.Handle("GET /v1/admin/drivers", g.Admin(httpx.Handler(h.adminList)))
 	mux.Handle("POST /v1/admin/drivers/{id}/approve", g.Admin(httpx.Handler(h.setStatus("approved"))))
@@ -70,45 +60,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"driver": d, "online": h.index.IsOnline(d.UserID)})
-}
-
-type latLng struct {
-	Lat float64 `json:"lat"`
-	Lng float64 `json:"lng"`
-}
-
-func (h *Handler) online(w http.ResponseWriter, r *http.Request) error {
-	var in latLng
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	id := httpx.Caller(r.Context()).UserID
-	d, err := h.store.Get(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	if d.Status != "approved" {
-		return httpx.Forbidden("your driver account is " + d.Status)
-	}
-	h.index.GoOnline(id, in.Lat, in.Lng)
-	return httpx.JSON(w, http.StatusOK, map[string]bool{"online": true})
-}
-
-func (h *Handler) offline(w http.ResponseWriter, r *http.Request) error {
-	h.index.GoOffline(httpx.Caller(r.Context()).UserID)
-	return httpx.JSON(w, http.StatusOK, map[string]bool{"online": false})
-}
-
-func (h *Handler) location(w http.ResponseWriter, r *http.Request) error {
-	var in latLng
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	if !h.index.Update(httpx.Caller(r.Context()).UserID, in.Lat, in.Lng) {
-		return httpx.Conflict("go online first")
-	}
-	return httpx.JSON(w, http.StatusNoContent, nil)
+	return httpx.JSON(w, http.StatusOK, map[string]any{"driver": d})
 }
 
 func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) error {
@@ -124,9 +76,6 @@ func (h *Handler) setStatus(status string) httpx.Handler {
 		id := r.PathValue("id")
 		if err := h.store.SetStatus(r.Context(), id, status); err != nil {
 			return err
-		}
-		if status == "suspended" {
-			h.index.GoOffline(id)
 		}
 		return httpx.JSON(w, http.StatusOK, map[string]string{"status": status})
 	}

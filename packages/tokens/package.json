@@ -1,0 +1,12 @@
+{
+  "name": "@transporter/tokens",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Design tokens for every Transporter app. Edit tokens.json, then npm run build.",
+  "exports": {
+    ".": "./dist/tokens.ts",
+    "./tokens.css": "./dist/tokens.css"
+  },
+  "scripts": { "build": "node build.mjs" }
+}

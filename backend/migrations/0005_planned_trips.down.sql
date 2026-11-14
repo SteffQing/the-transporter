@@ -1,0 +1,5 @@
+DROP TABLE IF EXISTS ratings;
+ALTER TABLE ledger_entries DROP COLUMN IF EXISTS booking_id;
+DROP TABLE IF EXISTS bookings;
+DROP TABLE IF EXISTS trip_stops;
+DROP TABLE IF EXISTS trips;

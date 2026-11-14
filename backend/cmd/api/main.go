@@ -16,7 +16,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/admin"
 	"github.com/steffqing/the-transporter/backend/internal/auth"
 	"github.com/steffqing/the-transporter/backend/internal/config"
-	"github.com/steffqing/the-transporter/backend/internal/dispatch"
+	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/drivers"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/places"
@@ -28,6 +28,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/realtime"
 	"github.com/steffqing/the-transporter/backend/internal/trip"
 	"github.com/steffqing/the-transporter/backend/internal/users"
+	"github.com/steffqing/the-transporter/backend/internal/verification"
 	"github.com/steffqing/the-transporter/backend/internal/wallet"
 	"github.com/steffqing/the-transporter/backend/migrations"
 )
@@ -74,7 +75,7 @@ func run() error {
 	}
 
 	origins := splitCSV(cfg.CORSOrigins)
-	rates := pricing.Rates{BaseKobo: cfg.BaseFareKobo, PerKmKobo: cfg.PerKmKobo, CommissionPct: cfg.CommissionPct}
+	rates := pricing.Rates{CommissionPct: cfg.CommissionPct, MaxKoboPerKm: cfg.MaxKoboPerKm}
 
 	// ---- services ----
 	tokens := auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL)
@@ -87,21 +88,22 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	placesSvc := places.NewService(places.NewStore(pool), rates)
+	placesSvc := places.NewService(places.NewStore(pool))
 	walletSvc := wallet.NewService(pool, provider, rates)
-	index := dispatch.NewIndex(cfg.DriverStaleTime)
+	consents := consent.NewService(pool)
+	checks, err := verification.NewService(pool, cfg.UploadDir, consents)
+	if err != nil {
+		return err
+	}
 	hub := realtime.NewHub(origins)
-	tripSvc := trip.NewService(trip.Config{
-		MatchRadiusM: cfg.MatchRadiusKm * 1000, OfferTimeout: cfg.OfferTimeout,
-	}, pool, placesSvc, walletSvc, index, hub)
+	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates},
+		pool, placesSvc, walletSvc, hub, verification.NewGate(pool, consents))
+	go tripSvc.RunWorker(ctx)
 
-	// Drivers stream their location up the WebSocket.
+	// Drivers stream their location up the WebSocket while a trip is in progress.
 	hub.OnInbound(func(ctx context.Context, from httpx.Identity, msg realtime.Inbound) {
-		if msg.Type != "location" || from.Role != "driver" {
-			return
-		}
-		if index.Update(from.UserID, msg.Lat, msg.Lng) {
-			tripSvc.ForwardDriverLocation(ctx, from.UserID, msg.Lat, msg.Lng)
+		if msg.Type == "location" && from.Role == "driver" {
+			tripSvc.DriverLocation(ctx, from.UserID, msg.Lat, msg.Lng)
 		}
 	})
 
@@ -119,10 +121,12 @@ func run() error {
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool).Routes(mux, guards)
 	places.NewHandler(placesSvc).Routes(mux, guards)
-	drivers.NewHandler(drivers.NewStore(pool), index).Routes(mux, guards)
+	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
+	consent.NewHandler(consents).Routes(mux, guards)
+	verification.NewHandler(checks).Routes(mux, guards)
 	wallet.NewHandler(walletSvc).Routes(mux, guards)
 	trip.NewHandler(tripSvc).Routes(mux, guards)
-	admin.NewHandler(pool, index, cfg.CommissionPct).Routes(mux, guards)
+	admin.NewHandler(pool, cfg.CommissionPct).Routes(mux, guards)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

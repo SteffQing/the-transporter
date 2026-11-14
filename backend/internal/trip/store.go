@@ -2,6 +2,7 @@ package trip
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,130 +12,287 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
 
-type Trip struct {
-	ID             string     `json:"id"`
-	RiderID        string     `json:"rider_id"`
-	DriverID       *string    `json:"driver_id"`
-	PickupPointID  int64      `json:"pickup_point_id"`
-	DropoffPointID int64      `json:"dropoff_point_id"`
-	Seats          int        `json:"seats"`
-	Status         Status     `json:"status"`
-	FareKobo       int64      `json:"fare_kobo"`
-	PaymentMethod  string     `json:"payment_method"`
-	CancelReason   *string    `json:"cancel_reason"`
-	RequestedAt    time.Time  `json:"requested_at"`
-	MatchedAt      *time.Time `json:"matched_at"`
-	ArrivedAt      *time.Time `json:"arrived_at"`
-	StartedAt      *time.Time `json:"started_at"`
-	CompletedAt    *time.Time `json:"completed_at"`
-	CancelledAt    *time.Time `json:"cancelled_at"`
-}
-
-// DriverInfo is what a rider sees about their driver.
-type DriverInfo struct {
-	UserID       string  `json:"user_id"`
-	FullName     string  `json:"full_name"`
-	Phone        *string `json:"phone"`
-	VehicleMake  string  `json:"vehicle_make"`
-	VehicleModel string  `json:"vehicle_model"`
-	VehicleColor string  `json:"vehicle_color"`
-	PlateNumber  string  `json:"plate_number"`
-}
-
 type store struct{ pool *pgxpool.Pool }
 
-const tripCols = `id, rider_id, driver_id, pickup_point_id, dropoff_point_id, seats, status, fare_kobo,
-	payment_method, cancel_reason, requested_at, matched_at, arrived_at, started_at, completed_at, cancelled_at`
+// ---------- trips ----------
+
+const tripCols = `id, driver_id, status, departure_at, seats_total, contribution_kobo, total_distance_m, notes, cancel_reason`
 
 func scanTrip(row pgx.Row) (Trip, error) {
 	var t Trip
-	err := row.Scan(&t.ID, &t.RiderID, &t.DriverID, &t.PickupPointID, &t.DropoffPointID, &t.Seats, &t.Status,
-		&t.FareKobo, &t.PaymentMethod, &t.CancelReason, &t.RequestedAt, &t.MatchedAt, &t.ArrivedAt,
-		&t.StartedAt, &t.CompletedAt, &t.CancelledAt)
+	err := row.Scan(&t.ID, &t.DriverID, &t.Status, &t.DepartureAt, &t.SeatsTotal, &t.ContributionKobo,
+		&t.TotalDistanceM, &t.Notes, &t.CancelReason)
 	return t, err
 }
 
-func (s *store) insert(ctx context.Context, t Trip) (Trip, error) {
-	out, err := scanTrip(s.pool.QueryRow(ctx, `
-		INSERT INTO trips (rider_id, pickup_point_id, dropoff_point_id, seats, status, fare_kobo, payment_method)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+tripCols,
-		t.RiderID, t.PickupPointID, t.DropoffPointID, t.Seats, Requested, t.FareKobo, t.PaymentMethod))
-	if db.IsUniqueViolation(err) {
-		return out, httpx.Conflict("you already have an active trip")
+func (s *store) insertTrip(ctx context.Context, tx pgx.Tx, t Trip) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO trips (driver_id, departure_at, seats_total, contribution_kobo, total_distance_m, notes)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		t.DriverID, t.DepartureAt, t.SeatsTotal, t.ContributionKobo, t.TotalDistanceM, t.Notes).Scan(&id)
+	if err != nil {
+		return "", err
 	}
-	return out, err
+	for _, st := range t.Stops {
+		_, err := tx.Exec(ctx, `INSERT INTO trip_stops (trip_id, seq, point_id, minutes_after_start, distance_from_start_m)
+			VALUES ($1, $2, $3, $4, $5)`, id, st.Seq, st.PointID, st.MinutesAfterStart, st.DistanceFromStart)
+		if err != nil {
+			return "", err
+		}
+	}
+	return id, nil
 }
 
-func (s *store) get(ctx context.Context, id string) (Trip, error) {
-	t, err := scanTrip(s.pool.QueryRow(ctx, `SELECT `+tripCols+` FROM trips WHERE id = $1`, id))
+// getTrip loads a trip and its stops. forUpdate locks the trip row so seat
+// counts can't change underneath us (used when approving bookings).
+func (s *store) getTrip(ctx context.Context, q db.DBTX, id string, forUpdate bool) (Trip, error) {
+	sql := `SELECT ` + tripCols + ` FROM trips WHERE id = $1`
+	if forUpdate {
+		sql += ` FOR UPDATE`
+	}
+	t, err := scanTrip(q.QueryRow(ctx, sql, id))
 	if db.IsNoRows(err) {
 		return t, httpx.NotFound("trip not found")
-	}
-	return t, err
-}
-
-// list returns a user's trips (as rider, or as driver), newest first. An
-// empty userID lists everyone's (admin), optionally filtered by status.
-func (s *store) list(ctx context.Context, userID string, asDriver bool, status string, limit int) ([]Trip, error) {
-	col := "rider_id"
-	if asDriver {
-		col = "driver_id"
-	}
-	rows, err := s.pool.Query(ctx, `SELECT `+tripCols+` FROM trips
-		WHERE ($1 = '' OR `+col+`::text = $1) AND ($2 = '' OR status = $2)
-		ORDER BY requested_at DESC LIMIT $3`, userID, status, limit)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Trip, error) { return scanTrip(row) })
-}
-
-// openForDriver returns the driver's active trip, if any.
-func (s *store) openForDriver(ctx context.Context, driverID string) (Trip, bool, error) {
-	t, err := scanTrip(s.pool.QueryRow(ctx, `SELECT `+tripCols+` FROM trips
-		WHERE driver_id = $1 AND status IN ('matched', 'driver_arrived', 'in_progress')
-		LIMIT 1`, driverID))
-	if db.IsNoRows(err) {
-		return t, false, nil
-	}
-	return t, err == nil, err
-}
-
-type change struct {
-	from, to     Status
-	actorID      *string // nil for system actions
-	driverID     *string // set on accept
-	cancelReason *string
-}
-
-// transition moves a trip from one status to the next, but only if it's still
-// in the expected status. That check makes races (rider cancels while the
-// driver accepts) safe: exactly one of them wins.
-func (s *store) transition(ctx context.Context, q db.DBTX, id string, c change) (Trip, error) {
-	t, err := scanTrip(q.QueryRow(ctx, `
-		UPDATE trips SET
-			status = $3,
-			`+timestampColumn(c.to)+` = now(),
-			driver_id = COALESCE($4, driver_id),
-			cancel_reason = COALESCE($5, cancel_reason),
-			cancelled_by = CASE WHEN $3 = 'cancelled' THEN $6::uuid ELSE cancelled_by END
-		WHERE id = $1 AND status = $2
-		RETURNING `+tripCols, id, c.from, c.to, c.driverID, c.cancelReason, c.actorID))
-	if db.IsNoRows(err) {
-		return t, httpx.Conflict("trip changed in the meantime; refresh and try again")
 	}
 	if err != nil {
 		return t, err
 	}
-	_, err = q.Exec(ctx, `INSERT INTO trip_events (trip_id, from_status, to_status, actor_id) VALUES ($1, $2, $3, $4)`,
-		id, c.from, c.to, c.actorID)
+	t.Stops, err = s.stops(ctx, q, t)
 	return t, err
 }
 
-func (s *store) driverInfo(ctx context.Context, driverID string) (DriverInfo, error) {
-	var d DriverInfo
-	err := s.pool.QueryRow(ctx, `SELECT u.id, u.full_name, u.phone, d.vehicle_make, d.vehicle_model,
-		d.vehicle_color, d.plate_number FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.user_id = $1`, driverID).
-		Scan(&d.UserID, &d.FullName, &d.Phone, &d.VehicleMake, &d.VehicleModel, &d.VehicleColor, &d.PlateNumber)
-	return d, err
+func (s *store) stops(ctx context.Context, q db.DBTX, t Trip) ([]Stop, error) {
+	rows, err := q.Query(ctx, `SELECT s.seq, s.point_id, p.name, p.area, p.city, ST_Y(p.location::geometry), ST_X(p.location::geometry),
+			s.minutes_after_start, s.distance_from_start_m
+		FROM trip_stops s JOIN pickup_points p ON p.id = s.point_id
+		WHERE s.trip_id = $1 ORDER BY s.seq`, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stop, error) {
+		var st Stop
+		err := row.Scan(&st.Seq, &st.PointID, &st.Name, &st.Area, &st.City, &st.Lat, &st.Lng, &st.MinutesAfterStart, &st.DistanceFromStart)
+		st.At = t.DepartureAt.Add(time.Duration(st.MinutesAfterStart) * time.Minute)
+		return st, err
+	})
+}
+
+// match is a trip that serves the searched-for segment.
+type match struct {
+	tripID              string
+	boardSeq, alightSeq int
+}
+
+// search finds published trips leaving within [from, to) that stop at the
+// origin before the destination. Places are point IDs, or city names.
+func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) ([]match, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (t.id) t.id, b.seq, a.seq
+		FROM trips t
+		JOIN trip_stops b ON b.trip_id = t.id
+		JOIN pickup_points bp ON bp.id = b.point_id
+		JOIN trip_stops a ON a.trip_id = t.id AND a.seq > b.seq
+		JOIN pickup_points ap ON ap.id = a.point_id
+		WHERE t.status = 'published'
+		  AND t.departure_at >= $5 AND t.departure_at < $6
+		  AND t.departure_at + b.minutes_after_start * interval '1 minute' > now()
+		  AND (CASE WHEN $1::bigint > 0 THEN b.point_id = $1 ELSE bp.city ILIKE $2 END)
+		  AND (CASE WHEN $3::bigint > 0 THEN a.point_id = $3 ELSE ap.city ILIKE $4 END)
+		ORDER BY t.id, b.seq, a.seq`,
+		q.FromPointID, strings.TrimSpace(q.FromCity), q.ToPointID, strings.TrimSpace(q.ToCity), from, to)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (match, error) {
+		var m match
+		err := row.Scan(&m.tripID, &m.boardSeq, &m.alightSeq)
+		return m, err
+	})
+}
+
+func (s *store) heldSeats(ctx context.Context, q db.DBTX, tripID string) ([]held, error) {
+	rows, err := q.Query(ctx, `SELECT board_seq, alight_seq, seats FROM bookings
+		WHERE trip_id = $1 AND status IN ('approved', 'confirmed')`, tripID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (held, error) {
+		var h held
+		err := row.Scan(&h.board, &h.alight, &h.seats)
+		return h, err
+	})
+}
+
+func (s *store) driverCard(ctx context.Context, driverID string) (DriverCard, error) {
+	var c DriverCard
+	var full string
+	err := s.pool.QueryRow(ctx, `
+		SELECT u.id, u.full_name, u.id_verified_at IS NOT NULL,
+			d.vehicle_verified_at IS NOT NULL AND d.licence_verified_at IS NOT NULL,
+			d.vehicle_make, d.vehicle_model, d.vehicle_color, d.plate_number,
+			(SELECT avg(stars)::float8 FROM ratings WHERE to_user = u.id),
+			(SELECT count(*) FROM trips WHERE driver_id = u.id AND status = 'completed')
+		FROM users u JOIN drivers d ON d.user_id = u.id WHERE u.id = $1`, driverID).
+		Scan(&c.UserID, &full, &c.IDVerified, &c.VehicleChecked, &c.VehicleMake, &c.VehicleModel,
+			&c.VehicleColor, &c.PlateNumber, &c.Rating, &c.Trips)
+	c.Name, c.Initials = shortName(full)
+	return c, err
+}
+
+// shortName turns "Adebayo Okafor" into ("Adebayo O.", "AO") so passengers
+// see a real name without the full surname.
+func shortName(full string) (string, string) {
+	parts := strings.Fields(full)
+	switch len(parts) {
+	case 0:
+		return "Driver", "D"
+	case 1:
+		return parts[0], strings.ToUpper(parts[0][:1])
+	}
+	first, last := parts[0], parts[len(parts)-1]
+	return first + " " + strings.ToUpper(last[:1]) + ".", strings.ToUpper(first[:1] + last[:1])
+}
+
+func (s *store) driverTrips(ctx context.Context, driverID string) ([]Trip, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+tripCols+` FROM trips WHERE driver_id = $1
+		ORDER BY (status IN ('published', 'in_progress')) DESC, departure_at DESC LIMIT 50`, driverID)
+	if err != nil {
+		return nil, err
+	}
+	trips, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Trip, error) { return scanTrip(row) })
+	if err != nil {
+		return nil, err
+	}
+	for i := range trips {
+		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
+			return nil, err
+		}
+	}
+	return trips, nil
+}
+
+func (s *store) setTripStatus(ctx context.Context, q db.DBTX, id string, from []TripStatus, to TripStatus, reason *string) error {
+	col := map[TripStatus]string{InProgress: "started_at", TripDone: "completed_at", TripOff: "cancelled_at"}[to]
+	tag, err := q.Exec(ctx, `UPDATE trips SET status = $2, `+col+` = now(), cancel_reason = COALESCE($4, cancel_reason)
+		WHERE id = $1 AND status = ANY($3)`, id, to, from, reason)
+	if err == nil && tag.RowsAffected() == 0 {
+		return httpx.Conflict("the trip changed in the meantime; refresh and try again")
+	}
+	return err
+}
+
+// ---------- bookings ----------
+
+const bookingCols = `id, trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, status, pay_by, boarding_code, cancel_reason, created_at`
+
+func scanBooking(row pgx.Row) (Booking, error) {
+	var b Booking
+	err := row.Scan(&b.ID, &b.TripID, &b.PassengerID, &b.BoardSeq, &b.AlightSeq, &b.Seats, &b.AmountKobo,
+		&b.Status, &b.PayBy, &b.BoardingCode, &b.CancelReason, &b.CreatedAt)
+	return b, err
+}
+
+func collectBookings(rows pgx.Rows, err error) ([]Booking, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Booking, error) { return scanBooking(row) })
+}
+
+func (s *store) insertBooking(ctx context.Context, b Booking) (Booking, error) {
+	out, err := scanBooking(s.pool.QueryRow(ctx, `
+		INSERT INTO bookings (trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, boarding_code)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+bookingCols,
+		b.TripID, b.PassengerID, b.BoardSeq, b.AlightSeq, b.Seats, b.AmountKobo, b.BoardingCode))
+	if db.IsUniqueViolation(err) {
+		return out, httpx.Conflict("you already have a request on this trip")
+	}
+	return out, err
+}
+
+func (s *store) getBooking(ctx context.Context, q db.DBTX, id string, forUpdate bool) (Booking, error) {
+	sql := `SELECT ` + bookingCols + ` FROM bookings WHERE id = $1`
+	if forUpdate {
+		sql += ` FOR UPDATE`
+	}
+	b, err := scanBooking(q.QueryRow(ctx, sql, id))
+	if db.IsNoRows(err) {
+		return b, httpx.NotFound("booking not found")
+	}
+	return b, err
+}
+
+func (s *store) passengerBookings(ctx context.Context, passengerID string) ([]Booking, error) {
+	return collectBookings(s.pool.Query(ctx, `SELECT `+bookingCols+` FROM bookings
+		WHERE passenger_id = $1 ORDER BY created_at DESC LIMIT 50`, passengerID))
+}
+
+func (s *store) tripBookings(ctx context.Context, q db.DBTX, tripID string, statuses ...BookingStatus) ([]Booking, error) {
+	if len(statuses) == 0 {
+		return collectBookings(q.Query(ctx, `SELECT `+bookingCols+` FROM bookings WHERE trip_id = $1 ORDER BY created_at`, tripID))
+	}
+	return collectBookings(q.Query(ctx, `SELECT `+bookingCols+` FROM bookings
+		WHERE trip_id = $1 AND status = ANY($2) ORDER BY created_at`, tripID, statuses))
+}
+
+type bookingChange struct {
+	to          BookingStatus
+	payBy       *time.Time
+	cancelledBy *string
+	reason      *string
+}
+
+// moveBooking changes status only if the booking is still in `from`, so two
+// things happening at once (driver approves as the passenger cancels) can't both win.
+func (s *store) moveBooking(ctx context.Context, q db.DBTX, id string, from BookingStatus, c bookingChange) (Booking, error) {
+	stamp := map[BookingStatus]string{
+		Approved: "decided_at", Declined: "decided_at", Confirmed: "paid_at",
+		Released: "ended_at", Expired: "ended_at", Cancelled: "ended_at", Completed: "ended_at",
+	}[c.to]
+	b, err := scanBooking(q.QueryRow(ctx, `
+		UPDATE bookings SET status = $3, `+stamp+` = now(),
+			pay_by = COALESCE($4, pay_by), cancelled_by = COALESCE($5, cancelled_by), cancel_reason = COALESCE($6, cancel_reason)
+		WHERE id = $1 AND status = $2 RETURNING `+bookingCols,
+		id, from, c.to, c.payBy, c.cancelledBy, c.reason))
+	if db.IsNoRows(err) {
+		return b, httpx.Conflict("this booking changed in the meantime; refresh and try again")
+	}
+	return b, err
+}
+
+func (s *store) passengerName(ctx context.Context, id string) (name string, rating *float64, err error) {
+	var full string
+	err = s.pool.QueryRow(ctx, `SELECT u.full_name, (SELECT avg(stars)::float8 FROM ratings WHERE to_user = u.id)
+		FROM users u WHERE u.id = $1`, id).Scan(&full, &rating)
+	name, _ = shortName(full)
+	return
+}
+
+func (s *store) insertRating(ctx context.Context, bookingID, from, to string, stars int, comment string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO ratings (booking_id, from_user, to_user, stars, comment) VALUES ($1, $2, $3, $4, $5)`,
+		bookingID, from, to, stars, comment)
+	if db.IsUniqueViolation(err) {
+		return httpx.Conflict("you've already rated this trip")
+	}
+	return err
+}
+
+// ---------- admin ----------
+
+func (s *store) recentTrips(ctx context.Context, status string) ([]Trip, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+tripCols+` FROM trips WHERE ($1 = '' OR status = $1)
+		ORDER BY departure_at DESC LIMIT 100`, status)
+	if err != nil {
+		return nil, err
+	}
+	trips, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Trip, error) { return scanTrip(row) })
+	if err != nil {
+		return nil, err
+	}
+	for i := range trips {
+		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
+			return nil, err
+		}
+	}
+	return trips, nil
 }

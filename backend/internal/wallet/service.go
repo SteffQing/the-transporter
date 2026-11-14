@@ -1,11 +1,10 @@
-// Package wallet holds rider and driver balances. Riders top up by bank
-// transfer into their own virtual account; rides are deducted automatically
-// when they complete. Every change is an append-only ledger entry.
+// Package wallet holds balances. Passengers top up by bank transfer into their
+// own virtual account and pay for bookings from the wallet; drivers are
+// credited when a trip completes. Every change is an append-only ledger entry.
 package wallet
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -83,33 +82,40 @@ func (s *Service) HandleWebhook(r *http.Request) error {
 	return nil
 }
 
-// ErrInsufficientFunds is returned when a ride can't be paid from the wallet.
-var ErrInsufficientFunds = httpx.Conflict("wallet balance is too low; top up or pay cash")
+// ErrInsufficientFunds is returned when the wallet can't cover a payment.
+var ErrInsufficientFunds = httpx.Conflict("wallet balance is too low; top up by bank transfer and try again")
 
-// SettleTrip moves a completed wallet trip's fare: the rider is debited, the
-// driver credited with their share. Run it in the same transaction that marks
-// the trip completed (q is that transaction).
-func (s *Service) SettleTrip(ctx context.Context, q db.DBTX, tripID, riderID, driverID string, fare int64) error {
-	driverShare, _ := s.rates.Split(fare)
-	bal, err := s.store.balance(ctx, q, riderID)
+// Money for a booking moves in up to three steps, each idempotent by reference:
+//   ChargeBooking  passenger -> held by us, when they pay
+//   CreditDriver   held -> driver (minus commission), when the trip completes
+//   RefundBooking  held -> passenger, when the booking is cancelled
+// Run them inside the same transaction that changes the booking's status.
+
+func (s *Service) ChargeBooking(ctx context.Context, q db.DBTX, bookingID, passengerID string, amount int64) error {
+	bal, err := s.store.balance(ctx, q, passengerID)
 	if err != nil {
 		return err
 	}
-	if bal < fare {
+	if bal < amount {
 		return ErrInsufficientFunds
 	}
-	applied, ok, err := s.store.post(ctx, q, riderID, "ride_charge", -fare, "trip:"+tripID+":charge", &tripID)
+	applied, ok, err := s.store.post(ctx, q, passengerID, "ride_charge", -amount, "booking:"+bookingID+":charge", &bookingID)
 	if err != nil {
 		return err
 	}
-	if !applied {
-		return nil // already settled
-	}
-	if !ok {
+	if applied && !ok {
 		return ErrInsufficientFunds
-	}
-	if _, _, err := s.store.post(ctx, q, driverID, "driver_earning", driverShare, "trip:"+tripID+":earning", &tripID); err != nil {
-		return fmt.Errorf("credit driver: %w", err)
 	}
 	return nil
+}
+
+func (s *Service) RefundBooking(ctx context.Context, q db.DBTX, bookingID, passengerID string, amount int64) error {
+	_, _, err := s.store.post(ctx, q, passengerID, "refund", amount, "booking:"+bookingID+":refund", &bookingID)
+	return err
+}
+
+func (s *Service) CreditDriver(ctx context.Context, q db.DBTX, bookingID, driverID string, amount int64) error {
+	share, _ := s.rates.Split(amount)
+	_, _, err := s.store.post(ctx, q, driverID, "driver_earning", share, "booking:"+bookingID+":earning", &bookingID)
+	return err
 }

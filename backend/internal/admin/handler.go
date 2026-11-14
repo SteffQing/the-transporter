@@ -10,17 +10,13 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
 
-// OnlineCounter reports how many drivers are online right now (dispatch.Index).
-type OnlineCounter interface{ OnlineCount() int }
-
 type Handler struct {
 	store         *store
-	online        OnlineCounter
 	commissionPct int64
 }
 
-func NewHandler(pool *pgxpool.Pool, online OnlineCounter, commissionPct int64) *Handler {
-	return &Handler{store: &store{pool}, online: online, commissionPct: commissionPct}
+func NewHandler(pool *pgxpool.Pool, commissionPct int64) *Handler {
+	return &Handler{store: &store{pool}, commissionPct: commissionPct}
 }
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
@@ -49,7 +45,6 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
 	if o.People, err = h.store.people(ctx); err != nil {
 		return err
 	}
-	o.People.DriversOnline = h.online.OnlineCount()
 	if o.Trips, err = h.store.trips(ctx); err != nil {
 		return err
 	}

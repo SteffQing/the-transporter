@@ -12,16 +12,19 @@ import (
 )
 
 type Driver struct {
-	UserID       string    `json:"user_id"`
-	FullName     string    `json:"full_name"`
-	Phone        *string   `json:"phone"`
-	Status       string    `json:"status"`
-	VehicleMake  string    `json:"vehicle_make"`
-	VehicleModel string    `json:"vehicle_model"`
-	VehicleColor string    `json:"vehicle_color"`
-	PlateNumber  string    `json:"plate_number"`
-	Seats        int       `json:"seats"`
-	CreatedAt    time.Time `json:"created_at"`
+	UserID          string    `json:"user_id"`
+	FullName        string    `json:"full_name"`
+	Phone           *string   `json:"phone"`
+	Status          string    `json:"status"`
+	VehicleMake     string    `json:"vehicle_make"`
+	VehicleModel    string    `json:"vehicle_model"`
+	VehicleColor    string    `json:"vehicle_color"`
+	PlateNumber     string    `json:"plate_number"`
+	Seats           int       `json:"seats"`
+	IDVerified      bool      `json:"id_verified"`
+	LicenceVerified bool      `json:"licence_verified"`
+	VehicleVerified bool      `json:"vehicle_verified"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type Store struct{ pool *pgxpool.Pool }
@@ -29,13 +32,14 @@ type Store struct{ pool *pgxpool.Pool }
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool} }
 
 const driverSelect = `SELECT d.user_id, u.full_name, u.phone, d.status, d.vehicle_make, d.vehicle_model,
-	d.vehicle_color, d.plate_number, d.seats, d.created_at
+	d.vehicle_color, d.plate_number, d.seats, u.id_verified_at IS NOT NULL,
+	d.licence_verified_at IS NOT NULL, d.vehicle_verified_at IS NOT NULL, d.created_at
 	FROM drivers d JOIN users u ON u.id = d.user_id`
 
 func scanDriver(row pgx.Row) (Driver, error) {
 	var d Driver
 	err := row.Scan(&d.UserID, &d.FullName, &d.Phone, &d.Status, &d.VehicleMake, &d.VehicleModel,
-		&d.VehicleColor, &d.PlateNumber, &d.Seats, &d.CreatedAt)
+		&d.VehicleColor, &d.PlateNumber, &d.Seats, &d.IDVerified, &d.LicenceVerified, &d.VehicleVerified, &d.CreatedAt)
 	return d, err
 }
 
