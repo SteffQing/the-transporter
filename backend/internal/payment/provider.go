@@ -12,14 +12,16 @@ import (
 	"time"
 )
 
-// CollectionAccount is a one-off account number for one booking. It accepts
-// exactly Amount, once, until it expires.
+// CollectionAccount is a one-off account number for one booking. Transfers
+// into it add up towards Amount (several partial transfers are fine); we
+// close it when the booking is paid or its payment window ends.
 type CollectionAccount struct {
 	Provider      string    `json:"provider"`
 	AccountNumber string    `json:"account_number"`
 	AccountName   string    `json:"account_name"`
 	BankName      string    `json:"bank_name"`
 	AmountKobo    int64     `json:"amount_kobo"`
+	ReceivedKobo  int64     `json:"received_kobo"` // so far; partial transfers add up
 	ExpiresAt     time.Time `json:"expires_at"`
 	ProviderRef   string    `json:"-"`
 }
@@ -54,11 +56,28 @@ type Provider interface {
 	Banks(ctx context.Context) ([]Bank, error)
 	// ResolveAccount is the bank's name enquiry: whose account is this?
 	ResolveAccount(ctx context.Context, bankCode, accountNumber string) (string, error)
-	// Transfer sends money out. Safe to retry with the same Reference.
+	// CollectionReceived asks the bank how much a collection account has
+	// received in total, or -1 if it can't tell. Used to catch payments
+	// whose webhook never arrived.
+	CollectionReceived(ctx context.Context, providerRef, accountNumber string) (int64, error)
+	// Transfer sends money out. It returns ErrTransferPending when the bank
+	// accepted it but the outcome isn't final; ask TransferStatus later and
+	// never resend with a new reference.
 	Transfer(ctx context.Context, t TransferRequest) (providerRef string, err error)
+	TransferStatus(ctx context.Context, reference string) (TransferState, error)
 }
+
+type TransferState int
+
+const (
+	TransferPending TransferState = iota
+	TransferSent
+	TransferFailed
+)
 
 var (
 	ErrNotConfigured   = errors.New("payment provider is not configured")
 	ErrAccountNotFound = errors.New("account not found at that bank")
+	ErrTransferPending = errors.New("transfer accepted, outcome not final yet")
+	ErrBadWebhook      = errors.New("webhook failed authentication")
 )

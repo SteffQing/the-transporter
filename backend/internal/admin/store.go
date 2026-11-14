@@ -22,7 +22,7 @@ type Money struct {
 	AwaitingKobo       int64 `json:"awaiting_kobo"`        // approved, passenger hasn't paid yet
 	PayoutsDueKobo     int64 `json:"payouts_due_kobo"`     // owed to drivers, not yet sent
 	RefundsDueKobo     int64 `json:"refunds_due_kobo"`     // owed to passengers, not yet sent
-	TransfersStuck     int   `json:"transfers_stuck"`      // failed, or waiting for a bank account
+	TransfersStuck     int   `json:"transfers_stuck"`      // failed 5 times, needs an admin retry
 }
 
 type People struct {
@@ -58,7 +58,7 @@ type Movement struct {
 	Email      string    `json:"email"`
 	FullName   string    `json:"full_name"`
 	AmountKobo int64     `json:"amount_kobo"`
-	Status     string    `json:"status"` // payment: paid | late. transfer: queued | sent | failed | needs_account
+	Status     string    `json:"status"` // payment: paid | part_paid | closed. transfer: queued | pending | sent | failed | needs_account
 	Error      *string   `json:"error"`
 	At         time.Time `json:"at"`
 }
@@ -100,7 +100,7 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 			(SELECT COALESCE(SUM(amount_kobo), 0) FROM bookings WHERE status = 'approved'),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'payout' AND status <> 'sent'), 0),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'refund' AND status <> 'sent'), 0),
-			count(*) FILTER (WHERE status = 'needs_account' OR (status = 'failed' AND attempts >= 5))
+			count(*) FILTER (WHERE status = 'failed' AND attempts >= 5)
 		FROM transfers`).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.TransfersStuck)
 	return m, err
 }
@@ -156,9 +156,11 @@ func (s *store) daily(ctx context.Context, n int) ([]Day, error) {
 func (s *store) movements(ctx context.Context, limit int) ([]Movement, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT * FROM (
-			SELECT 'pay-' || p.id, NULL::bigint, 'payment', u.email, u.full_name, p.received_kobo, p.status, NULL::text, p.paid_at
+			SELECT 'pay-' || p.id, NULL::bigint, 'payment', u.email, u.full_name, p.received_kobo,
+				CASE p.status WHEN 'awaiting' THEN 'part_paid' ELSE p.status END, NULL::text,
+				COALESCE(p.paid_at, p.closed_at, (SELECT max(received_at) FROM payment_receipts r WHERE r.payment_id = p.id))
 			FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN users u ON u.id = b.passenger_id
-			WHERE p.status <> 'awaiting'
+			WHERE p.received_kobo > 0
 			UNION ALL
 			SELECT 'tx-' || t.id, t.id, t.kind, u.email, u.full_name, t.amount_kobo, t.status, t.last_error, COALESCE(t.sent_at, t.created_at)
 			FROM transfers t JOIN users u ON u.id = t.user_id

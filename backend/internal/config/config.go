@@ -32,6 +32,10 @@ type Config struct {
 	KudaBaseURL     string
 	KudaEmail       string
 	KudaAPIKey      string
+	KudaAccount     string // business account transfers are sent from
+	KudaHookUser    string // webhook username/password set in Kuda's dashboard
+	KudaHookPass    string
+	KudaDebug       bool // log raw Kuda responses (sandbox only)
 
 	// Trips and money
 	PayWindow     time.Duration // how long a passenger has to pay after approval

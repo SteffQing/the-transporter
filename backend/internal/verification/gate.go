@@ -36,19 +36,6 @@ func (g *Gate) CanBook(ctx context.Context, userID string) error {
 	if !verified {
 		return notReady("verification_required:nin", "verify your identity before booking")
 	}
-	return g.bankAccount(ctx, userID)
-}
-
-// Everyone needs a bank account on file before money can move: passengers
-// for refunds, drivers for payouts.
-func (g *Gate) bankAccount(ctx context.Context, userID string) error {
-	var ok bool
-	if err := g.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bank_accounts WHERE user_id = $1)`, userID).Scan(&ok); err != nil {
-		return err
-	}
-	if !ok {
-		return notReady("bank_account_required", "add the bank account for refunds and payouts first")
-	}
 	return nil
 }
 
@@ -82,7 +69,7 @@ func (g *Gate) CanPublish(ctx context.Context, userID string) error {
 	if status != "approved" {
 		return notReady("driver_"+status, "your driver account is "+status)
 	}
-	return g.bankAccount(ctx, userID)
+	return nil
 }
 
 func (g *Gate) VehicleSeats(ctx context.Context, driverID string) (int, error) {

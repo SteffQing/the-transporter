@@ -76,7 +76,7 @@ Images: JPG, PNG, WebP or PDF, 5MB each. A 403 with code
 | POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
-| POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, exact amount and expiry. Same account on repeat calls. The seat confirms when the transfer lands (`booking.confirmed` event) |
+| POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Partial transfers add up; the seat confirms when the total is reached (`booking.confirmed` event), and any excess is refunded |
 | POST | `/v1/bookings/{id}/cancel` | `{reason?}`. Paid bookings are refunded in full |
 | POST | `/v1/bookings/{id}/rating` | `{stars, comment?}` after completion (drivers use it too) |
 
@@ -111,7 +111,7 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/banks` | user | Banks to choose from |
 | GET | `/v1/me/bank-account` | user | `{bank_account}` (masked: bank, last4, account name) or null |
 | PUT | `/v1/me/bank-account` | user | `{bank_code, account_number}`. Runs name enquiry; 422 `name_mismatch` if it isn't in your name |
-| GET | `/v1/me/transfers` | user | Your refunds and payouts with status (queued, sent, needs_account) |
+| GET | `/v1/me/transfers` | user | Your refunds and payouts with status (queued, sent, needs_account = add bank details in settings to receive it) |
 | POST | `/v1/webhooks/payments` | provider | Bank calls this when a transfer lands |
 
 ## Admin

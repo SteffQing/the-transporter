@@ -38,9 +38,8 @@ const driverColumns: Column<Driver>[] = [
   },
 ];
 
-// Ready to book = identity verified and a bank account on file for refunds.
-const readiness = (p: Person) =>
-  p.verified && p.bank_on_file ? (["Ready", "good"] as const) : !p.verified ? (["Not verified", "wait"] as const) : (["No bank account", "wait"] as const);
+// Ready to book = identity verified. Bank details are optional (refunds wait for them).
+const readiness = (p: Person) => (p.verified ? (["Verified", "good"] as const) : (["Not verified", "wait"] as const));
 
 const riderColumns: Column<Person>[] = [
   { key: "name", header: "Passenger", value: (p) => p.full_name || p.email, phone: "title", sortable: true },
@@ -48,9 +47,10 @@ const riderColumns: Column<Person>[] = [
   { key: "phone", header: "Phone", value: (p) => p.phone ?? "" },
   { key: "trips", header: "Trips", value: (p) => p.trips, align: "end", sortable: true },
   { key: "joined", header: "Joined", value: (p) => p.created_at, cell: (p) => when(p.created_at), sortable: true },
+  { key: "bank", header: "Bank details", value: (p) => (p.bank_on_file ? "Added" : "Not added"), phone: "hide" },
   {
     key: "ready",
-    header: "Can book",
+    header: "Identity",
     value: (p) => readiness(p)[0],
     cell: (p) => <Status tone={readiness(p)[1]}>{readiness(p)[0]}</Status>,
     sortable: true,

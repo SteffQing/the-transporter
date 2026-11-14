@@ -21,11 +21,13 @@ const kindLabel: Record<Movement["kind"], string> = {
 
 const statusLabel: Record<Movement["status"], [string, Tone]> = {
   paid: ["Received", "good"],
-  late: ["Too late, refunding", "wait"],
+  part_paid: ["Part paid", "wait"],
+  closed: ["Closed, refunded", "plain"],
   queued: ["Sending", "wait"],
+  pending: ["Bank processing", "wait"],
   sent: ["Sent", "good"],
   failed: ["Failed", "bad"],
-  needs_account: ["No bank account", "bad"],
+  needs_account: ["Waiting for bank details", "wait"],
 };
 
 const movementColumns: Column<Movement>[] = [
@@ -177,7 +179,7 @@ function NeedsYou({ data }: { data: Data }) {
     ),
     data.money.transfers_stuck > 0 && (
       <a key="stuck" href="#money">
-        {plural(data.money.transfers_stuck, "transfer")} stuck: failed or no bank account
+        {plural(data.money.transfers_stuck, "transfer")} failed 5 times and need a retry
       </a>
     ),
     data.trips.on_the_road > 0 && (

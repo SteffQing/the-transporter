@@ -74,7 +74,14 @@ func run() error {
 		return name, err == nil
 	}}
 	if cfg.PaymentProvider == "kuda" {
-		provider = &payment.Kuda{BaseURL: cfg.KudaBaseURL, Email: cfg.KudaEmail, APIKey: cfg.KudaAPIKey, Client: &http.Client{Timeout: 15 * time.Second}}
+		if cfg.KudaEmail == "" || cfg.KudaAPIKey == "" || cfg.KudaHookUser == "" || cfg.KudaHookPass == "" {
+			return errors.New("PAYMENT_PROVIDER=kuda needs KUDA_EMAIL, KUDA_API_KEY, KUDA_WEBHOOK_USERNAME and KUDA_WEBHOOK_PASSWORD")
+		}
+		provider = &payment.Kuda{
+			BaseURL: cfg.KudaBaseURL, Email: cfg.KudaEmail, APIKey: cfg.KudaAPIKey, AccountNumber: cfg.KudaAccount,
+			WebhookUsername: cfg.KudaHookUser, WebhookPassword: cfg.KudaHookPass,
+			Debug: cfg.KudaDebug && cfg.Env != "prod", Client: &http.Client{Timeout: 20 * time.Second},
+		}
 	} else if cfg.Env == "prod" {
 		return errors.New("PAYMENT_PROVIDER=mock is not allowed in prod")
 	}

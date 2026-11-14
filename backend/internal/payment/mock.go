@@ -18,11 +18,13 @@ import (
 // Name enquiry: Lookup gets first say (main.go resolves a user's phone
 // number without the leading 0 to their own name, the way OPay and
 // Moniepoint accounts work); anything else is "TEST ACCOUNT HOLDER".
-// Transfers always succeed, except to an account starting with "000".
+// Transfers always succeed, except to an account starting with "000"
+// (fails) or "111" (stays pending until TransferStatus is asked twice).
 type Mock struct {
-	Lookup func(ctx context.Context, acct string) (string, bool)
-	mu     sync.Mutex
-	Sent   []TransferRequest
+	Lookup  func(ctx context.Context, acct string) (string, bool)
+	mu      sync.Mutex
+	Sent    []TransferRequest
+	pending map[string]int
 }
 
 func (*Mock) Name() string { return "mock" }
@@ -87,5 +89,35 @@ func (m *Mock) Transfer(_ context.Context, t TransferRequest) (string, error) {
 		}
 	}
 	m.Sent = append(m.Sent, t)
+	if strings.HasPrefix(t.AccountNumber, "111") {
+		if m.pending == nil {
+			m.pending = map[string]int{}
+		}
+		m.pending[t.Reference] = 0
+		return "", ErrTransferPending
+	}
 	return "mock-" + t.Reference, nil
 }
+
+func (m *Mock) TransferStatus(_ context.Context, ref string) (TransferState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if n, ok := m.pending[ref]; ok {
+		if n < 1 {
+			m.pending[ref] = n + 1
+			return TransferPending, nil
+		}
+		delete(m.pending, ref)
+		return TransferSent, nil
+	}
+	for _, s := range m.Sent {
+		if s.Reference == ref {
+			return TransferSent, nil
+		}
+	}
+	return TransferFailed, nil
+}
+
+// CollectionReceived: the mock can't see transfers that never reached our
+// webhook, so it reports nothing extra.
+func (*Mock) CollectionReceived(context.Context, string, string) (int64, error) { return -1, nil }

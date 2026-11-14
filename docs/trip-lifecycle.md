@@ -47,7 +47,7 @@ pending when the car reaches the pickup stop -> expired
 | cancelled | Cancelled, refund on the way | No |
 | completed | Completed (rate your driver) | |
 
-- Booking needs: privacy notice accepted, identity verified, and a bank account on file (for refunds).
+- Booking needs: privacy notice accepted and identity verified.
 - The payment window is `PAY_WINDOW` (default 30 minutes), never past the pickup time.
 - Approvals lock the trip row, so two approvals can't take the last seat.
 - Every status change is conditional on the current status, so races resolve
@@ -55,23 +55,33 @@ pending when the car reaches the pickup stop -> expired
 
 ## Money
 
-No wallets and no balances. Everyone adds a bank account during onboarding,
-checked by the bank's name enquiry against their own name.
+No wallets and no balances. Bank details are optional and live in settings:
+a refund or payout for someone without them waits ("waiting for bank
+details") and goes out as soon as they add an account in their own name
+(checked by the bank's name enquiry).
 
-1. **Pay:** `POST /v1/bookings/{id}/pay` returns a one-off account number for
-   that booking and the exact amount, open until `pay_by`. The passenger
-   transfers from any bank app. The bank's webhook confirms the seat.
-2. **Too late or wrong amount:** the booking isn't confirmed and the money is
-   refunded automatically. A duplicate webhook is ignored.
-3. **Trip completes:** one payout to the driver for the whole trip: every
+1. **Pay:** `POST /v1/bookings/{id}/pay` returns a Kuda account number made
+   for that booking, the amount, what has arrived so far, and the deadline
+   (`pay_by`). The passenger transfers from any bank app.
+2. **Partial transfers add up.** The account stays open until the total
+   reaches the amount; then the seat is confirmed. Anything over is refunded
+   straight away. Duplicate webhooks are ignored.
+3. **Not fully paid by the deadline (or cancelled first):** the account is
+   closed and whatever arrived is refunded. Money that lands after that is
+   refunded too.
+4. **Trip completes:** one payout to the driver for the whole trip: every
    booking's fare minus `COMMISSION_PCT`.
-4. **Cancelled after payment (either side, or the whole trip):** full refund
-   to the passenger's bank account. Late-cancellation rules are still to be decided.
+5. **Paid booking cancelled (either side, or the whole trip):** the fare is
+   refunded. Late-cancellation rules are still to be decided.
+
+Every 2 minutes the API also asks Kuda what each open account has received,
+so a payment whose webhook never arrived is still caught.
 
 Refunds and payouts are queued in the same transaction as the booking change
 and sent by a worker every 30 seconds with our own unique reference, so a
-bank outage delays money but never loses or doubles it. After 5 failed
-attempts a transfer waits for an admin to retry it.
+bank outage delays money but never loses or doubles it. A transfer the bank
+accepted but hasn't finished is checked with a status query, never resent
+under a new reference. After 5 failed attempts it waits for an admin retry.
 
 ## Running the trip
 
