@@ -426,6 +426,23 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, bookingID, passengerID 
 	return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, amount, "refund:booking:"+bookingID)
 }
 
+// RefundPart queues part of a paid booking's fare back to the passenger
+// (a no-show's refund, or the no-show fee returned after a dispute). why
+// names the occasion and keeps the transfer's reference unique per booking.
+func (s *Service) RefundPart(ctx context.Context, tx pgx.Tx, bookingID, passengerID, why string, amountKobo int64) error {
+	if amountKobo <= 0 {
+		return nil
+	}
+	var paid bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM payments WHERE booking_id = $1 AND status = 'paid')`, bookingID).Scan(&paid); err != nil {
+		return err
+	}
+	if !paid {
+		return nil
+	}
+	return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, amountKobo, "refund:"+why+":"+bookingID)
+}
+
 // Payout queues the driver's share of every given booking amount as one transfer.
 func (s *Service) Payout(ctx context.Context, tx pgx.Tx, tripID, driverID string, amounts []int64) error {
 	var total int64

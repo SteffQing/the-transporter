@@ -3,7 +3,7 @@
 // action is calling a trip off (a breakdown, a dispute), which refunds
 // every paid passenger.
 import { useMemo, useState, type FormEvent } from "react";
-import { api, type AdminTrip, type TripStatus } from "../api";
+import { api, type AdminTrip, type BookingStatus, type TripBooking, type TripStatus } from "../api";
 import { Table, type Column } from "../components/Table";
 import { ErrorNote, PageHead, Segmented, Sheet, Status, type Tone } from "../components/ui";
 import { money, when } from "../format";
@@ -75,6 +75,7 @@ export function Trips() {
   );
   const count = (f: Filter) => all?.filter((t) => match(t, f)).length;
   const [cancelling, setCancelling] = useState<AdminTrip | null>(null);
+  const [viewing, setViewing] = useState<AdminTrip | null>(null);
 
   return (
     <>
@@ -101,13 +102,18 @@ export function Trips() {
         rowKey={(t) => t.id}
         searchPlaceholder="Search by place or driver"
         initialSort={{ key: "departs", desc: filter !== "upcoming" }}
-        actions={(t) =>
-          (t.status === "published" || t.status === "in_progress") && (
-            <button className="ghost danger" onClick={() => setCancelling(t)}>
-              Cancel trip
+        actions={(t) => (
+          <>
+            <button className="ghost" onClick={() => setViewing(t)}>
+              Bookings
             </button>
-          )
-        }
+            {(t.status === "published" || t.status === "in_progress") && (
+              <button className="ghost danger" onClick={() => setCancelling(t)}>
+                Cancel trip
+              </button>
+            )}
+          </>
+        )}
         empty={
           filter === "upcoming"
             ? "No upcoming trips. They appear here as soon as a driver publishes one."
@@ -117,6 +123,9 @@ export function Trips() {
         }
       />
       <p className="muted small">Showing the latest 100 trips.</p>
+      <Sheet open={viewing !== null} title="Bookings" onClose={() => setViewing(null)}>
+        {viewing && <Bookings key={viewing.id} trip={viewing} />}
+      </Sheet>
       <Sheet open={cancelling !== null} title="Cancel this trip?" onClose={() => setCancelling(null)}>
         {cancelling && (
           <CancelForm
@@ -176,5 +185,87 @@ function CancelForm({ trip, onDone }: { trip: AdminTrip; onDone: () => void }) {
         Cancel trip and refund passengers
       </button>
     </form>
+  );
+}
+
+const bookingText: Record<BookingStatus, [string, Tone]> = {
+  pending: ["Waiting for driver", "wait"],
+  approved: ["Approved, not paid", "wait"],
+  confirmed: ["Paid", "act"],
+  completed: ["Completed", "good"],
+  no_show: ["Didn't show up", "bad"],
+  cancelled: ["Cancelled", "bad"],
+  declined: ["Declined", "plain"],
+  released: ["Not paid in time", "plain"],
+  expired: ["Expired", "plain"],
+};
+
+function bookingNote(b: TripBooking) {
+  if (b.status === "no_show") {
+    return b.no_show_fee_kobo > 0
+      ? `${money(b.no_show_fee_kobo)} of ${money(b.amount_kobo)} kept, the rest refunded`
+      : "Fee refunded by support";
+  }
+  if (b.status === "confirmed") return b.boarded_at ? "On board" : b.no_show_at ? "Driver reported a no-show" : "Not on board yet";
+  if (b.status === "cancelled") return b.cancel_reason ?? "";
+  return "";
+}
+
+/** Everyone on a trip. The one action: give a no-show their fee back after a dispute. */
+function Bookings({ trip }: { trip: AdminTrip }) {
+  const bookings = useApi<{ bookings: TripBooking[] }>(`/v1/admin/trips/${trip.id}/bookings`);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function refundFee(b: TripBooking) {
+    setBusy(b.id);
+    setError(null);
+    try {
+      await api(`/v1/admin/bookings/${b.id}/refund-no-show-fee`, { method: "POST" });
+      bookings.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That didn't work.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <>
+      <p className="muted small">
+        {route(trip)}, {departs(trip.departure_at)}
+      </p>
+      <ErrorNote message={error ?? bookings.error} onRetry={bookings.reload} />
+      <Table
+        label="Bookings"
+        rows={bookings.data?.bookings}
+        loading={bookings.loading}
+        rowKey={(b) => b.id}
+        columns={[
+          { key: "who", header: "Passenger", value: (b) => b.passenger_name, phone: "title" },
+          { key: "stops", header: "From and to", value: (b) => `${b.board.name} to ${b.alight.name}`, phone: "detail" },
+          {
+            key: "status",
+            header: "Status",
+            value: (b) => bookingText[b.status][0],
+            cell: (b) => <Status tone={bookingText[b.status][1]}>{bookingText[b.status][0]}</Status>,
+          },
+          { key: "note", header: "", value: bookingNote, phone: "detail" },
+          { key: "fare", header: "Fare", value: (b) => b.amount_kobo, cell: (b) => money(b.amount_kobo), align: "end", phone: "aside" },
+        ]}
+        actions={(b) =>
+          b.status === "no_show" &&
+          b.no_show_fee_kobo > 0 && (
+            <button className="ghost" onClick={() => refundFee(b)} disabled={busy === b.id}>
+              Refund the {money(b.no_show_fee_kobo)} fee
+            </button>
+          )
+        }
+        empty="Nobody has asked to join this trip."
+      />
+      <p className="muted small">
+        Refunding a no-show fee is for when the passenger was there after all. The driver keeps what they were paid.
+      </p>
+    </>
   );
 }

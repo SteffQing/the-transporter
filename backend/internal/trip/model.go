@@ -30,13 +30,14 @@ const (
 	Expired   BookingStatus = "expired"  // trip left before the driver answered
 	Cancelled BookingStatus = "cancelled"
 	Completed BookingStatus = "completed"
+	NoShow    BookingStatus = "no_show" // paid, wasn't at the pickup stop; part refunded
 )
 
 // bookingTransitions is the whole booking state machine.
 var bookingTransitions = map[BookingStatus][]BookingStatus{
 	Pending:   {Approved, Declined, Expired, Cancelled},
 	Approved:  {Confirmed, Released, Cancelled},
-	Confirmed: {Completed, Cancelled},
+	Confirmed: {Completed, Cancelled, NoShow},
 }
 
 func canMove(from, to BookingStatus) bool {
@@ -105,6 +106,11 @@ type Booking struct {
 	PayBy        *time.Time    `json:"pay_by"`
 	BoardingCode string        `json:"boarding_code,omitempty"` // passenger's eyes only
 	BoardedAt    *time.Time    `json:"boarded_at"`              // set when the driver entered the code at pickup
-	CancelReason *string       `json:"cancel_reason"`
-	CreatedAt    time.Time     `json:"created_at"`
+	// The driver waited at the pickup stop and reported the passenger
+	// missing. Boarding later clears it. NoShowFeeKobo is what was kept
+	// when the trip ended (the rest was refunded).
+	NoShowAt      *time.Time `json:"no_show_at"`
+	NoShowFeeKobo int64      `json:"no_show_fee_kobo"`
+	CancelReason  *string    `json:"cancel_reason"`
+	CreatedAt     time.Time  `json:"created_at"`
 }

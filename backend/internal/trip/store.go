@@ -187,12 +187,12 @@ func (s *store) setTripStatus(ctx context.Context, q db.DBTX, id string, from []
 
 // ---------- bookings ----------
 
-const bookingCols = `id, trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, status, pay_by, boarding_code, boarded_at, cancel_reason, created_at`
+const bookingCols = `id, trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, status, pay_by, boarding_code, boarded_at, no_show_at, no_show_fee_kobo, cancel_reason, created_at`
 
 func scanBooking(row pgx.Row) (Booking, error) {
 	var b Booking
 	err := row.Scan(&b.ID, &b.TripID, &b.PassengerID, &b.BoardSeq, &b.AlightSeq, &b.Seats, &b.AmountKobo,
-		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.CancelReason, &b.CreatedAt)
+		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.NoShowAt, &b.NoShowFeeKobo, &b.CancelReason, &b.CreatedAt)
 	return b, err
 }
 
@@ -251,7 +251,7 @@ type bookingChange struct {
 func (s *store) moveBooking(ctx context.Context, q db.DBTX, id string, from BookingStatus, c bookingChange) (Booking, error) {
 	stamp := map[BookingStatus]string{
 		Approved: "decided_at", Declined: "decided_at", Confirmed: "paid_at",
-		Released: "ended_at", Expired: "ended_at", Cancelled: "ended_at", Completed: "ended_at",
+		Released: "ended_at", Expired: "ended_at", Cancelled: "ended_at", Completed: "ended_at", NoShow: "ended_at",
 	}[c.to]
 	b, err := scanBooking(q.QueryRow(ctx, `
 		UPDATE bookings SET status = $3, `+stamp+` = now(),
@@ -277,12 +277,27 @@ func (s *store) addBoardAttempt(ctx context.Context, q db.DBTX, id string) error
 }
 
 func (s *store) markBoarded(ctx context.Context, q db.DBTX, id string) (Booking, error) {
-	b, err := scanBooking(q.QueryRow(ctx, `UPDATE bookings SET boarded_at = now()
+	// Boarding wins over an earlier "didn't show": the passenger turned up after all.
+	b, err := scanBooking(q.QueryRow(ctx, `UPDATE bookings SET boarded_at = now(), no_show_at = NULL
 		WHERE id = $1 AND status = 'confirmed' AND boarded_at IS NULL RETURNING `+bookingCols, id))
 	if db.IsNoRows(err) {
 		return b, httpx.Conflict("this booking changed in the meantime; refresh and try again")
 	}
 	return b, err
+}
+
+func (s *store) markNoShow(ctx context.Context, q db.DBTX, id string) (Booking, error) {
+	b, err := scanBooking(q.QueryRow(ctx, `UPDATE bookings SET no_show_at = now()
+		WHERE id = $1 AND status = 'confirmed' AND boarded_at IS NULL RETURNING `+bookingCols, id))
+	if db.IsNoRows(err) {
+		return b, httpx.Conflict("this booking changed in the meantime; refresh and try again")
+	}
+	return b, err
+}
+
+func (s *store) setNoShowFee(ctx context.Context, q db.DBTX, id string, feeKobo int64, note *string) error {
+	_, err := q.Exec(ctx, `UPDATE bookings SET no_show_fee_kobo = $2, cancel_reason = COALESCE($3, cancel_reason) WHERE id = $1`, id, feeKobo, note)
+	return err
 }
 
 // overdueTrips lists trips the worker has to end: published ones nobody
@@ -332,15 +347,16 @@ type AdminTrip struct {
 	DriverPhone     *string `json:"driver_phone"`
 	SeatsConfirmed  int     `json:"seats_confirmed"`
 	PendingRequests int     `json:"pending_requests"`
-	PaidKobo        int64   `json:"paid_kobo"` // confirmed + completed bookings
+	PaidKobo        int64   `json:"paid_kobo"` // confirmed + completed bookings, plus no-show fees
 }
 
 func (s *store) recentTrips(ctx context.Context, status string) ([]AdminTrip, error) {
 	rows, err := s.pool.Query(ctx, `SELECT trips.id, driver_id, trips.status, departure_at, seats_total, contribution_kobo,
 			total_distance_m, notes, cancel_reason, u.full_name, u.phone,
-			COALESCE((SELECT SUM(seats) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed')), 0),
+			COALESCE((SELECT SUM(seats) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show')), 0),
 			(SELECT count(*) FROM bookings b WHERE b.trip_id = trips.id AND b.status = 'pending'),
-			COALESCE((SELECT SUM(amount_kobo) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed')), 0)
+			COALESCE((SELECT SUM(CASE WHEN b.status = 'no_show' THEN b.no_show_fee_kobo ELSE b.amount_kobo END) FROM bookings b
+				WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show')), 0)
 		FROM trips JOIN users u ON u.id = trips.driver_id
 		WHERE ($1 = '' OR trips.status = $1)
 		ORDER BY departure_at DESC LIMIT 100`, status)

@@ -38,9 +38,11 @@ type Config struct {
 	KudaDebug       bool // log raw Kuda responses (sandbox only)
 
 	// Trips and money
-	PayWindow     time.Duration // how long a passenger has to pay after approval
-	CommissionPct int64
-	MaxKoboPerKm  int64 // cost-sharing guardrail on driver-set prices
+	PayWindow time.Duration // how long a passenger has to pay after approval
+	// Percent of the fare a passenger who didn't show up gets back.
+	NoShowRefundPct int64
+	CommissionPct   int64
+	MaxKoboPerKm    int64 // cost-sharing guardrail on driver-set prices
 
 	// Where verification uploads are stored (outside any web root)
 	UploadDir string
@@ -87,10 +89,11 @@ func Load() (Config, error) {
 		SMTPUser:         get("SMTP_USER", ""),
 		SMTPPass:         get("SMTP_PASS", ""),
 		PaymentProvider:  get("PAYMENT_PROVIDER", "mock"),
-		KudaBaseURL:      get("KUDA_BASE_URL", "http://kuda-openapi-uat.kudabank.com/v2.1"),
+		KudaBaseURL:      get("KUDA_BASE_URL", "https://kuda-openapi-uat.kudabank.com/v2.1"),
 		KudaEmail:        get("KUDA_EMAIL", ""),
 		KudaAPIKey:       get("KUDA_API_KEY", ""),
 		PayWindow:        dur("PAY_WINDOW", 30*time.Minute),
+		NoShowRefundPct:  int64(num("NO_SHOW_REFUND_PCT", 50)),
 		CommissionPct:    int64(num("COMMISSION_PCT", 15)),
 		MaxKoboPerKm:     int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
 		UploadDir:        get("UPLOAD_DIR", "./data/uploads"),
@@ -106,6 +109,9 @@ func Load() (Config, error) {
 		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),
 		SentryDSN:        get("SENTRY_DSN", ""),
 		Release:          get("RELEASE", "dev"),
+	}
+	if c.NoShowRefundPct < 0 || c.NoShowRefundPct > 100 {
+		return c, fmt.Errorf("NO_SHOW_REFUND_PCT must be between 0 and 100")
 	}
 	if c.JWTSecret == "" {
 		if c.Env == "prod" {

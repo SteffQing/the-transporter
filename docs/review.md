@@ -97,14 +97,41 @@ Five wrong codes lock that booking until support steps in.
 (`completeTx`). Columns `bookings.boarded_at`, `board_attempts`.
 
 **Decide:**
-- **A passenger who doesn't show up costs the driver the seat** and still
-  gets a full refund. This is the choice most worth a second look; it
-  belongs with the late-cancellation policy, which is also undecided.
+- A passenger who doesn't show up is covered in section 5.
 - A passenger could ride and refuse to give the code. The driver's only
   defence is not to move until it's entered; the driver app must make that
   obvious and warn before completing with unboarded passengers.
 - There is no admin button to board someone or clear a lock; it needs a
   database edit for now.
+
+## 5. No-show passengers
+
+**Was:** a paid passenger who didn't turn up got a full refund and the
+driver lost the seat.
+
+**Now:** the driver reports the no-show from the stop
+(`POST /v1/bookings/{id}/no-show`). When the trip ends that passenger gets
+50% back and the other 50% is shared like a fare (driver 85%, platform 15%).
+To stop drivers skipping people for the fee, a report is only accepted 10
+minutes after the planned pickup time and with the driver's live location
+within 300 m of the stop. The passenger is told immediately and can still
+board, which cancels the report. Not boarded and not reported is still a
+full refund. Support can return the fee after a dispute from
+admin > Trips > Bookings.
+
+**Where:** `backend/internal/trip/bookings.go` (`NoShow`, `noShowWait`,
+`noShowRadiusM`, `AdminRefundNoShowFee`), `trips.go` (`completeTx`),
+`pricing.go` (`NoShowSplit`). Setting: `NO_SHOW_REFUND_PCT`.
+
+**Decide:**
+- The split (50%), the wait (10 minutes) and the distance (300 m).
+- When support refunds a fee, the driver keeps their share, so the platform
+  pays it. Fine while disputes are rare; revisit if drivers abuse reports.
+- The location check uses the last point the driver's app sent, which lives
+  in memory only. Right after an API restart a report is refused until the
+  app sends its next point (a few seconds).
+- A late driver can report a passenger who waited and left. The 10 minutes
+  count from the planned time, not from when the driver arrived.
 
 ## Backups
 
