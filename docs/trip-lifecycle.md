@@ -63,9 +63,15 @@ details") and goes out as soon as they add an account in their own name
 1. **Pay:** `POST /v1/bookings/{id}/pay` returns a Kuda account number made
    for that booking, the amount, what has arrived so far, and the deadline
    (`pay_by`). The passenger transfers from any bank app.
-2. **Partial transfers add up.** The account stays open until the total
-   reaches the amount; then the seat is confirmed. Anything over is refunded
-   straight away. Duplicate webhooks are ignored.
+2. **One transfer, the full amount.** The account is created as
+   non-flexible (`isFlexiblePayment: false`), and the app should say "send
+   exactly this amount, once". When the amount arrives the seat is
+   confirmed. Kuda's guides don't say what it does with a wrong amount on
+   such an account, so nothing depends on it: if a short transfer gets
+   through it is held and refunded automatically when the payment window
+   ends (or counted, if the rest arrives in time), and anything over is
+   refunded straight away. Nobody refunds by hand. Duplicate webhooks are
+   ignored.
 3. **Not fully paid by the deadline (or cancelled first):** the account is
    closed and whatever arrived is refunded. Money that lands after that is
    refunded too.

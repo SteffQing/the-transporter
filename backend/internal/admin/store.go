@@ -24,7 +24,18 @@ type Money struct {
 	AwaitingKobo       int64 `json:"awaiting_kobo"`        // approved, passenger hasn't paid yet
 	PayoutsDueKobo     int64 `json:"payouts_due_kobo"`     // owed to drivers, not yet sent
 	RefundsDueKobo     int64 `json:"refunds_due_kobo"`     // owed to passengers, not yet sent
-	TransfersStuck     int   `json:"transfers_stuck"`      // failed 5 times, needs an admin retry
+	TransfersStuck     int   `json:"transfers_stuck"`      // out of automatic retries, needs an admin retry
+}
+
+// Backup is when the nightly backup last succeeded (nil: never).
+type Backup struct {
+	LastAt *time.Time `json:"last_at"`
+}
+
+func (s *store) backup(ctx context.Context) (Backup, error) {
+	var b Backup
+	err := s.pool.QueryRow(ctx, `SELECT max(finished_at) FROM backup_runs`).Scan(&b.LastAt)
+	return b, err
 }
 
 type People struct {

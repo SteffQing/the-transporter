@@ -28,7 +28,7 @@ No Node, no Redis, no routing server. Web apps are plain files.
 
 Migrations run automatically when the API starts.
 
-Back up Postgres daily; the server itself is disposable. The plan is in `docs/backups.md` (not built yet).
+Back up Postgres nightly; the server itself is disposable. Setup is in `docs/backups.md` (scripts in `deploy/backup/`).
 
 ## Passkeys
 

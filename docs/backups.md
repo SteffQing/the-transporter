@@ -1,61 +1,96 @@
 # Backups
 
-**Status: a plan, not built yet.** Nothing in the repo takes backups today;
-`deploy/README.md` only says to do it. This is what needs protecting and
-the setup proposed for it.
+Every night the server dumps the database, encrypts it, and uploads it to
+Cloudflare R2 (free up to 10 GB). Scripts are in `deploy/backup/`.
 
-## What must not be lost
+## What is protected, and what isn't
 
-| What | Where | If lost |
+| What | Where | Backed up by |
 |---|---|---|
-| Database | Postgres on the server | Everything: accounts, trips, bookings, who is owed a refund or payout |
-| `DATA_KEY` | the server's `.env` | Saved NINs and bank account numbers become unreadable for good, even with a database backup |
-| Rest of `.env` | the server | Recoverable (reissue Kuda, Ninja, SMTP keys) but slow |
-| Uploads | `UPLOAD_DIR` | Only checks still waiting for review; people can upload again |
+| Database: accounts, trips, bookings, who is owed money | Postgres | the nightly job |
+| Uploads waiting for review | `UPLOAD_DIR` | the nightly job |
+| `DATA_KEY` | the server's `.env` | **you, by hand** |
+| The rest of `.env`, and the backup private key | the server / your PC | **you, by hand** |
 
-The server itself is disposable: binary, Caddyfile and web apps all rebuild
-from this repo.
+**Without `DATA_KEY`, saved NINs and bank account numbers can't be read,
+even from a perfect database backup.** Keep `DATA_KEY`, the `.env` and the
+backup private key in a password manager plus one offline copy. Never in
+this repo, never in the backups bucket.
 
-## Proposed setup
+The server itself is disposable: everything else rebuilds from this repo.
 
-1. **Nightly database dump**, by a systemd timer on the server:
-   `pg_dump --format=custom`, around 03:00 Lagos time.
-2. **Encrypt before it leaves the server** with `age`, using a public key.
-   The dump holds personal data, so the storage provider should never see
-   it in the clear. The private key stays off the server.
-3. **Upload with `rclone`** to free object storage. Cloudflare R2 and
-   Backblaze B2 both give 10 GB free, which is years of dumps at our size.
-   R2 is the suggestion (no download fees when restoring).
-4. **Keep** 7 daily and 4 weekly copies; delete the rest.
-5. **Uploads folder** goes in the same nightly run as a tar archive.
-6. **Know when it breaks:** the script reports failure to Sentry, and the
-   admin overview shows the age of the last good backup.
+## How it works
 
-## Secrets are backed up by hand, once
+`backup.sh`, run by a systemd timer at 03:00 Lagos time:
 
-`DATA_KEY`, the rest of `.env` and the `age` private key go in a password
-manager and one offline copy. Never in the repo, never in the same bucket
-as the dumps.
+1. `pg_dump` the database and tar the uploads folder.
+2. Encrypt both with [age](https://age-encryption.org) using a public key.
+   The private key isn't on the server, so neither Cloudflare nor someone
+   who breaks into the server can read old backups.
+3. Upload to `daily/` in the bucket (and to `weekly/` on Sundays), then
+   check the upload arrived intact.
+4. Delete daily copies older than 7 days and weekly ones older than 28.
+   Only after a successful upload, so failures never eat existing backups.
+5. Record the run. The admin overview warns under "Needs you" when there
+   has been no backup for 36 hours; a failed run also goes to Sentry.
 
-## Restoring
+One limit to know: the R2 token on the server can delete backups (it has
+to, for step 4), so someone with full control of the server could wipe the
+bucket. They still couldn't read anything in it.
 
-1. New server, follow `deploy/README.md`.
-2. Download the latest dump, decrypt with the `age` private key.
-3. `pg_restore --clean --if-exists -d transporter <file>`.
-4. Put back `.env` with the same `DATA_KEY`, start the API.
+Worst case otherwise, you lose 24 hours of data. Money in that window can be rebuilt
+by hand from Kuda's own records.
 
-**A backup that was never restored is a guess.** Do a test restore on your
-PC once after setup, then every few months.
+## Set up (once)
 
-## What you'd lose at worst
+**On your PC**
 
-Up to 24 hours of data. For money that is recoverable by hand, because
-Kuda's own records show every transfer in and out. If a day is too much
-later on, the next step is Postgres WAL archiving (continuous backup);
-not worth the complexity before launch.
+1. Install age, then `age-keygen -o transporter-backup.key`. It prints a
+   public key (`age1...`). Save the file in your password manager.
 
-## To decide before building
+**In Cloudflare**
 
-- R2 or B2 (both may ask for a card at sign-up even on the free tier).
-- Where the `age` private key and `DATA_KEY` copies will live.
-- Whether nightly is enough for launch.
+2. R2 > create a bucket named `transporter-backups` (private).
+3. R2 > Manage API tokens > create one with "Object Read & Write", limited
+   to that bucket. Note the access key, secret and your account ID.
+
+**On the server**
+
+4. `apt install age rclone postgresql-client`
+5. Copy `deploy/backup/backup.sh` to `/opt/transporter/backup.sh`.
+6. Copy `backup.env.example` to `/opt/transporter/backup.env` and
+   `rclone.conf.example` to `/opt/transporter/rclone.conf`; fill both in
+   (the `age1...` public key, the R2 keys and account ID). Then
+   `chown transporter: /opt/transporter/{backup.env,rclone.conf} && chmod 600` them.
+7. Copy `transporter-backup.service` and `transporter-backup.timer` to
+   `/etc/systemd/system/`, then:
+   ```
+   systemctl daemon-reload
+   systemctl enable --now transporter-backup.timer
+   systemctl start transporter-backup.service    # run one now
+   journalctl -u transporter-backup -n 20        # should end with "backup ok"
+   ```
+8. Check the bucket has a `daily/db-....dump.age` file, and that the
+   backup warning is gone from the admin overview.
+
+## Restore
+
+On a new server, after following `deploy/README.md` up to creating the
+empty database:
+
+```
+rclone copy r2:transporter-backups/daily/db-<date>.dump.age .
+deploy/backup/restore.sh db-<date>.dump.age transporter-backup.key "$DATABASE_URL"
+```
+
+Then put back `.env` with the **same `DATA_KEY`** and start the API.
+Uploads, if needed: `age -d -i transporter-backup.key uploads-<date>.tar.gz.age | tar -xzf - -C "$UPLOAD_DIR"`.
+
+**Do one test restore on your PC right after setup** (into the dev
+database from `make db`), and again every few months. A backup nobody has
+restored is a guess.
+
+## Later, if a day of loss becomes too much
+
+Postgres WAL archiving gives continuous backup. Not worth the complexity
+before launch.

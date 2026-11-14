@@ -77,7 +77,7 @@ Images: JPG, PNG, WebP or PDF, 5MB each. A 403 with code
 | POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
-| POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Partial transfers add up; the seat confirms when the total is reached (`booking.confirmed` event), and any excess is refunded |
+| POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
 | POST | `/v1/bookings/{id}/cancel` | `{reason?}`. Paid bookings are refunded in full |
 | POST | `/v1/bookings/{id}/rating` | `{stars, comment?}` after completion (drivers use it too) |
 
@@ -136,7 +136,7 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | PUT | `/v1/admin/point-distances` | `{distances: [{from_point_id, to_point_id, distance_m, duration_s}]}` |
 | GET | `/v1/admin/trips?status=` | Latest 100 |
 | POST | `/v1/admin/trips/{id}/cancel` | `{reason?}`. Works on upcoming trips and trips on the road. Refunds every paid passenger; the driver is not paid |
-| GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out |
+| GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out, `backup.last_at` (last good nightly backup) |
 | GET | `/v1/admin/users?role=rider\|driver\|admin` | People list with trip count and balance |
 | GET | `/v1/admin/money` | Latest 300 payments in and transfers out |
 | POST | `/v1/admin/transfers/{id}/retry` | Send a failed transfer again now (failed transfers also retry on their own, see trip-lifecycle.md) |

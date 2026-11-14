@@ -31,6 +31,7 @@ type overview struct {
 	Trips  Trips      `json:"trips"`
 	Daily  []Day      `json:"daily"`
 	Recent []Movement `json:"recent"` // latest money in and out
+	Backup Backup     `json:"backup"`
 }
 
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
@@ -52,6 +53,9 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if o.Recent, err = h.store.movements(ctx, 8); err != nil {
+		return err
+	}
+	if o.Backup, err = h.store.backup(ctx); err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, o)

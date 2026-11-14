@@ -33,6 +33,7 @@ export type Overview = {
   };
   daily: { day: string; gross_kobo: number; trips: number }[];
   recent: Movement[];
+  backup: { last_at: string | null }; // last successful nightly backup
 };
 
 /** Money in (a booking payment) or out (a refund or payout). No wallets exist. */

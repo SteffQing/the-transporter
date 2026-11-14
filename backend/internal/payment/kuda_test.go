@@ -91,7 +91,7 @@ func TestKudaCollection(t *testing.T) {
 			t.Fatalf("create (pascal=%v): %+v %v", pascal, acct, err)
 		}
 		d := f.got[0]["data"].(map[string]any)
-		if d["isFlexiblePayment"] != true || d["amount"].(float64) != 1300000 {
+		if d["isFlexiblePayment"] != false || d["amount"].(float64) != 1300000 {
 			t.Fatalf("create request: %v", d)
 		}
 		got, err := k.CollectionReceived(ctx, acct.ProviderRef, acct.AccountNumber)

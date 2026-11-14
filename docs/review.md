@@ -27,11 +27,13 @@ header only, with no signature. So the status check stays as the safety net.
 `settle`, `reconcile`). Tests: `money_db_test.go`.
 
 **Decide:**
-- `isFlexiblePayment` is `true` (in `payment/kuda.go`), so a passenger can
-  pay in parts. `false` means Kuda expects the full amount in one transfer.
-  Kuda's guide doesn't say what it does with a wrong amount in that mode, so
-  try both in the sandbox before choosing. Our side is safe either way:
-  short payments wait, extra money is refunded.
+- `isFlexiblePayment` is now `false` (in `payment/kuda.go`): the passenger
+  sends the full amount once. Kuda's guides don't say what happens to a
+  wrong amount on such an account (bounced back to the sender, or accepted).
+  **Find out in the sandbox:** send less than the amount and watch the
+  `KUDA_DEBUG=1` logs. Either way no one refunds by hand: if Kuda bounces
+  it we never see it; if it gets through we hold it and refund it when the
+  payment window ends.
 - Only open payments are status-checked. Money that lands on a closed
   account is refunded when its webhook arrives; if that webhook never comes
   it shows up only in the Kuda dashboard.
@@ -103,6 +105,12 @@ Five wrong codes lock that booking until support steps in.
   obvious and warn before completing with unboarded passengers.
 - There is no admin button to board someone or clear a lock; it needs a
   database edit for now.
+
+## Backups
+
+Built: `deploy/backup/`, guide in `docs/backups.md`. Tested here against a
+local folder (dump, encrypt, upload, prune, restore), not against a real R2
+bucket. The first run on the server is the real test.
 
 ## Not verified yet
 

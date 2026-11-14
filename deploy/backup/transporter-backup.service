@@ -1,0 +1,11 @@
+[Unit]
+Description=Transporter nightly backup
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=transporter
+EnvironmentFile=/opt/transporter/.env
+EnvironmentFile=/opt/transporter/backup.env
+ExecStart=/opt/transporter/backup.sh
