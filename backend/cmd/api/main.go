@@ -1,0 +1,153 @@
+// Command api is the backend HTTP server: REST API, WebSocket and webhooks.
+// This file only wires the pieces together; logic lives in internal/.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/steffqing/the-transporter/backend/internal/auth"
+	"github.com/steffqing/the-transporter/backend/internal/config"
+	"github.com/steffqing/the-transporter/backend/internal/dispatch"
+	"github.com/steffqing/the-transporter/backend/internal/drivers"
+	"github.com/steffqing/the-transporter/backend/internal/payment"
+	"github.com/steffqing/the-transporter/backend/internal/places"
+	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/mail"
+	"github.com/steffqing/the-transporter/backend/internal/platform/observe"
+	"github.com/steffqing/the-transporter/backend/internal/pricing"
+	"github.com/steffqing/the-transporter/backend/internal/realtime"
+	"github.com/steffqing/the-transporter/backend/internal/trip"
+	"github.com/steffqing/the-transporter/backend/internal/users"
+	"github.com/steffqing/the-transporter/backend/internal/wallet"
+	"github.com/steffqing/the-transporter/backend/migrations"
+)
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if err := run(); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	sentryMW, flushSentry := observe.Init(cfg.SentryDSN, cfg.Env, cfg.Release)
+	defer flushSentry()
+
+	// ---- infrastructure ----
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool, migrations.FS); err != nil {
+		return err
+	}
+
+	var mailer mail.Sender = mail.LogSender{}
+	if cfg.MailDriver == "smtp" {
+		mailer = mail.SMTPSender{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.MailFrom}
+	}
+
+	var provider payment.Provider = payment.Mock{}
+	if cfg.PaymentProvider == "kuda" {
+		provider = &payment.Kuda{BaseURL: cfg.KudaBaseURL, Email: cfg.KudaEmail, APIKey: cfg.KudaAPIKey, Client: &http.Client{Timeout: 15 * time.Second}}
+	} else if cfg.Env == "prod" {
+		return errors.New("PAYMENT_PROVIDER=mock is not allowed in prod")
+	}
+
+	origins := splitCSV(cfg.CORSOrigins)
+	rates := pricing.Rates{BaseKobo: cfg.BaseFareKobo, PerKmKobo: cfg.PerKmKobo, CommissionPct: cfg.CommissionPct}
+
+	// ---- services ----
+	tokens := auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL)
+	authSvc := auth.NewService(auth.Config{
+		Secret: cfg.JWTSecret, OTPTTL: cfg.OTPTTL, MaxAttempts: cfg.OTPMaxAttempt, RefreshTTL: cfg.RefreshTTL,
+	}, pool, tokens, mailer)
+	placesSvc := places.NewService(places.NewStore(pool), rates)
+	walletSvc := wallet.NewService(pool, provider, rates)
+	index := dispatch.NewIndex(cfg.DriverStaleTime)
+	hub := realtime.NewHub(origins)
+	tripSvc := trip.NewService(trip.Config{
+		MatchRadiusM: cfg.MatchRadiusKm * 1000, OfferTimeout: cfg.OfferTimeout,
+	}, pool, placesSvc, walletSvc, index, hub)
+
+	// Drivers stream their location up the WebSocket.
+	hub.OnInbound(func(ctx context.Context, from httpx.Identity, msg realtime.Inbound) {
+		if msg.Type != "location" || from.Role != "driver" {
+			return
+		}
+		if index.Update(from.UserID, msg.Lat, msg.Lng) {
+			tripSvc.ForwardDriverLocation(ctx, from.UserID, msg.Lat, msg.Lng)
+		}
+	})
+
+	// ---- routes ----
+	guards := httpx.Guards{
+		User:   tokens.Require(),
+		Driver: tokens.Require("driver"),
+		Admin:  tokens.Require("admin"),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		_ = httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
+	auth.NewHandler(authSvc).Routes(mux)
+	users.NewHandler(pool).Routes(mux, guards)
+	places.NewHandler(placesSvc).Routes(mux, guards)
+	drivers.NewHandler(drivers.NewStore(pool), index).Routes(mux, guards)
+	wallet.NewHandler(walletSvc).Routes(mux, guards)
+	trip.NewHandler(tripSvc).Routes(mux, guards)
+
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           httpx.Chain(mux, httpx.Recover, sentryMW, httpx.Logger, httpx.CORS(cfg.CORSOrigins)),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("listening", "addr", cfg.HTTPAddr, "env", cfg.Env)
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		slog.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdownCtx)
+	}
+	return nil
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

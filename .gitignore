@@ -1,0 +1,29 @@
+# Env and secrets
+.env
+*.keystore
+*.jks
+local.properties
+google-services.json
+
+# Go
+backend/bin/
+backend/go.work
+backend/go.work.sum
+
+# Android / Gradle
+.gradle/
+build/
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Web
+node_modules/
+dist/
+.astro/
+
+# OS
+.DS_Store
+Thumbs.db

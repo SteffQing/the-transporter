@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS virtual_accounts;
+DROP TABLE IF EXISTS ledger_entries;
+DROP TABLE IF EXISTS wallets;
+DROP TABLE IF EXISTS trip_events;
+DROP TABLE IF EXISTS trips;
+DROP TABLE IF EXISTS pickup_points;
+DROP TABLE IF EXISTS drivers;
+DROP TABLE IF EXISTS passkeys;
+DROP TABLE IF EXISTS refresh_tokens;
+DROP TABLE IF EXISTS otp_codes;
+DROP TABLE IF EXISTS users;

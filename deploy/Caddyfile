@@ -1,0 +1,27 @@
+# One small VPS serves everything. Caddy handles HTTPS certificates for free.
+# Replace yourdomain.ng with the real domain once the name is settled.
+
+yourdomain.ng, www.yourdomain.ng {
+	root * /srv/landing        # Astro build output
+	file_server
+	encode zstd gzip
+}
+
+app.yourdomain.ng {
+	root * /srv/webapp         # Vite build output
+	try_files {path} /index.html
+	file_server
+	encode zstd gzip
+}
+
+admin.yourdomain.ng {
+	root * /srv/admin          # Vite build output
+	try_files {path} /index.html
+	file_server
+	encode zstd gzip
+}
+
+api.yourdomain.ng {
+	reverse_proxy localhost:8080   # Go API, including the /v1/ws WebSocket
+	encode zstd gzip
+}

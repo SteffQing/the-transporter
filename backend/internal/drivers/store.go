@@ -1,0 +1,83 @@
+package drivers
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+)
+
+type Driver struct {
+	UserID       string    `json:"user_id"`
+	FullName     string    `json:"full_name"`
+	Phone        *string   `json:"phone"`
+	Status       string    `json:"status"`
+	VehicleMake  string    `json:"vehicle_make"`
+	VehicleModel string    `json:"vehicle_model"`
+	VehicleColor string    `json:"vehicle_color"`
+	PlateNumber  string    `json:"plate_number"`
+	Seats        int       `json:"seats"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type Store struct{ pool *pgxpool.Pool }
+
+func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool} }
+
+const driverSelect = `SELECT d.user_id, u.full_name, u.phone, d.status, d.vehicle_make, d.vehicle_model,
+	d.vehicle_color, d.plate_number, d.seats, d.created_at
+	FROM drivers d JOIN users u ON u.id = d.user_id`
+
+func scanDriver(row pgx.Row) (Driver, error) {
+	var d Driver
+	err := row.Scan(&d.UserID, &d.FullName, &d.Phone, &d.Status, &d.VehicleMake, &d.VehicleModel,
+		&d.VehicleColor, &d.PlateNumber, &d.Seats, &d.CreatedAt)
+	return d, err
+}
+
+func (s *Store) Get(ctx context.Context, userID string) (Driver, error) {
+	d, err := scanDriver(s.pool.QueryRow(ctx, driverSelect+` WHERE d.user_id = $1`, userID))
+	if db.IsNoRows(err) {
+		return d, httpx.NotFound("no driver profile; apply first")
+	}
+	return d, err
+}
+
+// Apply creates or updates a pending driver profile and marks the user a driver.
+func (s *Store) Apply(ctx context.Context, d Driver) error {
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO drivers (user_id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats)
+			VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (user_id) DO UPDATE SET
+				vehicle_make = EXCLUDED.vehicle_make, vehicle_model = EXCLUDED.vehicle_model,
+				vehicle_color = EXCLUDED.vehicle_color, plate_number = EXCLUDED.plate_number,
+				seats = EXCLUDED.seats`,
+			d.UserID, d.VehicleMake, d.VehicleModel, d.VehicleColor, d.PlateNumber, d.Seats)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE users SET role = 'driver' WHERE id = $1 AND role = 'rider'`, d.UserID)
+		return err
+	})
+}
+
+func (s *Store) ListByStatus(ctx context.Context, status string) ([]Driver, error) {
+	rows, err := s.pool.Query(ctx, driverSelect+` WHERE ($1 = '' OR d.status = $1) ORDER BY d.created_at`, status)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Driver, error) { return scanDriver(row) })
+}
+
+func (s *Store) SetStatus(ctx context.Context, userID, status string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE drivers SET status = $2 WHERE user_id = $1`, userID, status)
+	if err == nil && tag.RowsAffected() == 0 {
+		return httpx.NotFound("driver not found")
+	}
+	return err
+}

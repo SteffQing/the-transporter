@@ -1,0 +1,17 @@
+[Unit]
+Description=Transporter API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=transporter
+WorkingDirectory=/opt/transporter
+EnvironmentFile=/opt/transporter/.env
+ExecStart=/opt/transporter/api
+Restart=always
+RestartSec=3
+# Cap memory so a bug can't take the whole VPS down
+MemoryMax=150M
+
+[Install]
+WantedBy=multi-user.target

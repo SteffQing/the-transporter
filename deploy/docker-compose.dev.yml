@@ -1,0 +1,16 @@
+# Local development database. Production runs Postgres directly on the VPS
+# (see deploy/README.md), not in Docker, to save RAM.
+services:
+  db:
+    image: postgis/postgis:16-3.4-alpine
+    environment:
+      POSTGRES_USER: transporter
+      POSTGRES_PASSWORD: transporter
+      POSTGRES_DB: transporter
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
