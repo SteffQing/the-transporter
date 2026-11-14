@@ -25,18 +25,12 @@ func notReady(code, msg string) error {
 	return &httpx.Error{Status: http.StatusForbidden, Code: code, Message: msg}
 }
 
+// CanBook: passengers only need to have accepted the privacy notice. The
+// identity check is optional for them; doing it earns a "verified" badge
+// that drivers see when deciding whether to approve a request. Drivers are
+// the ones who must be checked (CanPublish).
 func (g *Gate) CanBook(ctx context.Context, userID string) error {
-	if err := g.consents.Require(ctx, userID, consent.PrivacyNotice); err != nil {
-		return err
-	}
-	var verified bool
-	if err := g.pool.QueryRow(ctx, `SELECT id_verified_at IS NOT NULL FROM users WHERE id = $1`, userID).Scan(&verified); err != nil {
-		return err
-	}
-	if !verified {
-		return notReady("verification_required:nin", "verify your identity before booking")
-	}
-	return nil
+	return g.consents.Require(ctx, userID, consent.PrivacyNotice)
 }
 
 func (g *Gate) CanPublish(ctx context.Context, userID string) error {

@@ -61,6 +61,10 @@ A 403 with code `consent_required:<document>` means show that document and ask a
 Images: JPG, PNG, WebP or PDF, 5MB each. A 403 with code
 `verification_required:<kinds>` means send the person to those checks.
 
+Passengers don't need any check to book; the NIN check is optional for them
+and shows as `passenger_verified` on the requests a driver reviews. Drivers
+need `nin`, `licence` and `vehicle` approved before they can publish.
+
 ## Places
 
 | Method | Path | Who | Notes |

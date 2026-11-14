@@ -459,8 +459,11 @@ type RequestView struct {
 	Booking
 	PassengerName   string   `json:"passenger_name"`
 	PassengerRating *float64 `json:"passenger_rating"`
-	Board           Stop     `json:"board"`
-	Alight          Stop     `json:"alight"`
+	// The passenger passed the identity check. It's optional for passengers,
+	// so show it as a badge and let the driver decide.
+	PassengerVerified bool `json:"passenger_verified"`
+	Board             Stop `json:"board"`
+	Alight            Stop `json:"alight"`
 }
 
 func (s *Service) TripRequests(ctx context.Context, driverID, tripID string) ([]RequestView, error) {
@@ -487,12 +490,12 @@ func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, erro
 	}
 	out := make([]RequestView, 0, len(bs))
 	for _, b := range bs {
-		name, rating, err := s.store.passengerName(ctx, b.PassengerID)
+		name, rating, verified, err := s.store.passengerCard(ctx, b.PassengerID)
 		if err != nil {
 			return nil, err
 		}
 		b.BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
-		out = append(out, RequestView{Booking: b, PassengerName: name, PassengerRating: rating, Board: t.Stops[b.BoardSeq], Alight: t.Stops[b.AlightSeq]})
+		out = append(out, RequestView{Booking: b, PassengerName: name, PassengerRating: rating, PassengerVerified: verified, Board: t.Stops[b.BoardSeq], Alight: t.Stops[b.AlightSeq]})
 	}
 	return out, nil
 }

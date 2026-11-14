@@ -49,7 +49,10 @@ pending when the car reaches the pickup stop -> expired
 | cancelled | Cancelled, refund on the way | No |
 | completed | Completed (rate your driver) | |
 
-- Booking needs: privacy notice accepted and identity verified.
+- Booking needs only the privacy notice accepted. The identity check is
+  optional for passengers: doing it shows a "verified" badge to drivers
+  (`passenger_verified` on each request), who decide whom to approve.
+  Drivers must pass every check (NIN, licence, vehicle) before publishing.
 - The payment window is `PAY_WINDOW` (default 30 minutes), never past the pickup time.
 - Approvals lock the trip row, so two approvals can't take the last seat.
 - Every status change is conditional on the current status, so races resolve

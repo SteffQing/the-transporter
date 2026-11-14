@@ -58,6 +58,9 @@ type Service struct{ pool *pgxpool.Pool }
 
 func NewService(pool *pgxpool.Pool) *Service { return &Service{pool} }
 
+// CurrentVersion is the version of a document people are asked to accept today.
+func CurrentVersion(doc string) string { return current[doc].Version }
+
 // Has reports whether the user accepted the current version and hasn't withdrawn.
 func (s *Service) Has(ctx context.Context, userID, doc string) (bool, error) {
 	var ok bool

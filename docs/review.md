@@ -133,6 +133,25 @@ admin > Trips > Bookings.
 - A late driver can report a passenger who waited and left. The 10 minutes
   count from the planned time, not from when the driver arrived.
 
+## 6. Identity checks: optional for passengers
+
+**Was:** nobody could book without a verified NIN.
+
+**Now:** passengers book with no identity check (the BlaBlaCar approach).
+Verifying is optional and shows a badge to drivers, who approve every
+request by hand anyway. Drivers still need NIN, licence and vehicle checks
+before they can publish.
+
+**Where:** `backend/internal/verification/gate.go` (`CanBook`),
+`trip/bookings.go` (`passenger_verified`).
+
+**Decide:**
+- Whether drivers get a per-trip "verified passengers only" switch.
+- An unverified passenger is only an email address and a bank transfer. If
+  something happens on a trip, the bank account that paid is the lead.
+- Whether insurers (MyCover.ai, Curacel) require verified passengers for
+  cover; if so, make it required for insured trips only.
+
 ## Backups
 
 Built: `deploy/backup/`, guide in `docs/backups.md`. Tested here against a

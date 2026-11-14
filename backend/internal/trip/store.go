@@ -321,10 +321,12 @@ func (s *store) overdueTrips(ctx context.Context, startGrace, completeGrace time
 	return unstarted, unfinished, err
 }
 
-func (s *store) passengerName(ctx context.Context, id string) (name string, rating *float64, err error) {
+// passengerCard is what a driver sees of a passenger: short name, rating,
+// and whether they chose to verify their identity.
+func (s *store) passengerCard(ctx context.Context, id string) (name string, rating *float64, verified bool, err error) {
 	var full string
-	err = s.pool.QueryRow(ctx, `SELECT u.full_name, (SELECT avg(stars)::float8 FROM ratings WHERE to_user = u.id)
-		FROM users u WHERE u.id = $1`, id).Scan(&full, &rating)
+	err = s.pool.QueryRow(ctx, `SELECT u.full_name, (SELECT avg(stars)::float8 FROM ratings WHERE to_user = u.id), u.id_verified_at IS NOT NULL
+		FROM users u WHERE u.id = $1`, id).Scan(&full, &rating, &verified)
 	name, _ = shortName(full)
 	return
 }

@@ -444,3 +444,25 @@ func TestBoardingAfterANoShowReportPaysInFull(t *testing.T) {
 		t.Fatalf("driver payout = %d, want 85000", got)
 	}
 }
+
+func TestDriverSeesWhichPassengersAreVerified(t *testing.T) {
+	s, pool, _ := setup(t)
+	ctx := context.Background()
+	tripID, driver := dbtest.Trip(t, pool, "published", time.Now().Add(24*time.Hour))
+	checked := dbtest.AddBooking(t, pool, tripID, "pending")
+	unchecked := dbtest.AddBooking(t, pool, tripID, "pending")
+	if _, err := pool.Exec(ctx, `UPDATE users SET id_verified_at = now() WHERE id = $1`, checked.PassengerID); err != nil {
+		t.Fatal(err)
+	}
+	reqs, err := s.TripRequests(ctx, driver, tripID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, r := range reqs {
+		seen[r.ID] = r.PassengerVerified
+	}
+	if len(reqs) != 2 || !seen[checked.ID] || seen[unchecked.ID] {
+		t.Fatalf("verified flags = %v, want only %s true", seen, checked.ID)
+	}
+}
