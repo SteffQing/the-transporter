@@ -7,7 +7,7 @@ busy, well-known points; drivers fill seats along the way.
 
 ```
 backend/     Go API (REST + WebSocket + payment webhooks)
-android/     Kotlin apps: rider and driver (coming in the next commit)
+android/     Kotlin apps: rider and driver (see android/README.md)
 web/         admin, webapp (Vite + React) and landing (Astro), later
 deploy/      Caddyfile, systemd unit, dev database, server notes
 docs/        API reference and trip lifecycle
