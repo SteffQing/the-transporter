@@ -1,4 +1,4 @@
-.PHONY: run test build tidy db
+.PHONY: run test test-db build tidy db
 
 # Load .env if present
 ifneq (,$(wildcard .env))
@@ -9,8 +9,14 @@ endif
 run:
 	go run ./cmd/api
 
+# Fast tests only; the database tests skip themselves.
 test:
 	go test ./...
+
+# Everything, including the money and trip tests that need Postgres
+# (run `make db` first). Each test creates and drops its own database.
+test-db:
+	TEST_DATABASE_URL=$${TEST_DATABASE_URL:-postgres://transporter:transporter@localhost:5432/transporter?sslmode=disable} go test ./...
 
 # Static Linux binary for the VPS (no Go needed on the server)
 build:

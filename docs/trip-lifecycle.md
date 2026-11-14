@@ -28,11 +28,11 @@ at stop 2. "Seats left" is the smallest count across the passenger's segments.
 ## Booking states
 
 ```
-pending --approve--> approved --pay--> confirmed --trip completes--> completed
+pending --approve--> approved --pay--> confirmed --boarded, trip completes--> completed
    |                    |                  |
-   | decline            | not paid in      | cancel (passenger or driver)
-   v                    v time             v   -> full refund
-declined             released          cancelled
+   | decline            | not paid in      | cancel (passenger, driver, support),
+   v                    v time             v trip never started, or not picked up
+declined             released          cancelled -> full refund
 
 pending when the car reaches the pickup stop -> expired
 ```
@@ -41,7 +41,7 @@ pending when the car reaches the pickup stop -> expired
 |---|---|---|
 | pending | Pending approval | No |
 | approved | Approved: pay to confirm (by `pay_by`) | Yes |
-| confirmed | Confirmed (with 4-digit boarding code) | Yes |
+| confirmed | Confirmed (with 4-digit boarding code), then On board once the driver enters it | Yes |
 | released | Seat released | No |
 | declined / expired | Not approved / Expired | No |
 | cancelled | Cancelled, refund on the way | No |
@@ -69,31 +69,51 @@ details") and goes out as soon as they add an account in their own name
 3. **Not fully paid by the deadline (or cancelled first):** the account is
    closed and whatever arrived is refunded. Money that lands after that is
    refunded too.
-4. **Trip completes:** one payout to the driver for the whole trip: every
-   booking's fare minus `COMMISSION_PCT`.
-5. **Paid booking cancelled (either side, or the whole trip):** the fare is
-   refunded. Late-cancellation rules are still to be decided.
+4. **Trip completes:** one payout to the driver for the whole trip: the fare
+   of every passenger who boarded, minus `COMMISSION_PCT`. A paid passenger
+   who was never picked up is refunded instead.
+5. **Paid booking cancelled (either side, support, or the whole trip):** the
+   fare is refunded. Late-cancellation rules are still to be decided.
 
 Every 2 minutes the API also asks Kuda what each open account has received,
-so a payment whose webhook never arrived is still caught.
+so a payment whose webhook never arrived is still caught. That check and the
+webhooks report the same money, so they are never added together: what
+counts is the larger of "sum of webhook deposits" and "total Kuda reports".
 
 Refunds and payouts are queued in the same transaction as the booking change
 and sent by a worker every 30 seconds with our own unique reference, so a
 bank outage delays money but never loses or doubles it. A transfer the bank
 accepted but hasn't finished is checked with a status query, never resent
-under a new reference. After 5 failed attempts it waits for an admin retry.
+under a new reference. A failed transfer waits before each new try (1 minute,
+then 5, 15, 1 hour, 3, 6 and 12 hours), so a bank outage clears on its own;
+after 8 tries (about a day) it waits for an admin retry.
 
 ## Running the trip
 
 - **Start** (from 2 hours before departure): unanswered requests expire,
   unpaid approvals are released, confirmed passengers get live tracking.
+- **Boarding:** at pickup the passenger shows their 4-digit code and the
+  driver enters it (`POST /v1/bookings/{id}/board`). That is the proof of
+  pickup, so the driver never sees the code in the app. Five wrong codes lock
+  that booking; support settles it.
 - **Live tracking:** the driver app streams location over the WebSocket;
   confirmed passengers receive `trip.location` events. Only the latest point
   is held in memory; location is never written to the database.
-- **Complete:** confirmed bookings complete and the driver's payout is queued.
+- **Complete:** boarded bookings complete and the driver's payout is queued.
+  Confirmed passengers who didn't board are cancelled ("not picked up") and
+  refunded.
+- **Support can cancel** any upcoming or in-progress trip from the admin
+  dashboard: every paid passenger is refunded and the driver isn't paid.
 - **Ratings:** after completion, passenger and driver rate each other (1 to 5).
 
 ## Background rules
 
-A worker inside the API runs every 30 seconds: releases unpaid approvals
-past `pay_by`, and expires requests whose pickup time has passed.
+A worker inside the API runs every 30 seconds:
+
+- releases unpaid approvals past `pay_by`
+- expires requests whose pickup time has passed
+- **cancels a trip the driver hasn't started 1 hour after departure** and
+  refunds everyone, so a no-show driver never holds passengers' money
+- **completes a trip still in progress 6 hours after its last stop's planned
+  time**, by the same rule as the driver completing it (boarded passengers
+  pay, the rest are refunded)

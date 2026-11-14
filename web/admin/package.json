@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "tokens": "npm --prefix ../../packages/tokens run build",
+    "predev": "npm run tokens",
     "dev": "vite",
+    "prebuild": "npm run tokens",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

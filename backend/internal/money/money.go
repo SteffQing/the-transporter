@@ -134,7 +134,7 @@ func (s *Service) SetBankAccount(ctx context.Context, userID, bankCode, acct str
 			return err
 		}
 		// Anything that was waiting for an account can go now.
-		_, err := tx.Exec(ctx, `UPDATE transfers SET status = 'queued' WHERE user_id = $1 AND status = 'needs_account'`, userID)
+		_, err := tx.Exec(ctx, `UPDATE transfers SET status = 'queued', next_attempt_at = now() WHERE user_id = $1 AND status = 'needs_account'`, userID)
 		return err
 	})
 	if err != nil {
@@ -219,25 +219,26 @@ func (s *Service) HandleWebhook(r *http.Request) error {
 	return nil
 }
 
-// Deposit applies one inbound transfer.
-//   - open payment: adds up; reaching the amount confirms the booking and
-//     refunds any excess; short of it, the account stays open
-//   - payment already paid or closed (late, or a second payment): refunded
+// How much a payment has received is learned two ways: webhooks (one
+// receipt per inbound transfer) and the status check (the account's running
+// total, kept in payments.tsq_kobo). Both describe the same money, so the
+// amount that counts is the larger of the two totals, never their sum.
+// payments.received_kobo is how much of that has been dealt with so far.
+
+// Deposit records one inbound transfer reported by a webhook, then settles
+// the payment.
 func (s *Service) Deposit(ctx context.Context, d payment.Deposit) error {
 	var confirmedBooking string
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		var id, amount, received int64
-		var bookingID, status, passengerID string
+		var id int64
 		// Match by our own creation reference when the bank echoes it back.
 		// Otherwise by account number, but only the open payment on it (Kuda
 		// reuses expired numbers; the unique index allows one open payment per
 		// number), falling back to the latest one so late money is refunded.
-		err := tx.QueryRow(ctx, `SELECT p.id, p.booking_id, p.amount_kobo, p.received_kobo, p.status, b.passenger_id
-			FROM payments p JOIN bookings b ON b.id = p.booking_id
+		err := tx.QueryRow(ctx, `SELECT p.id FROM payments p
 			WHERE ($2 <> '' AND p.provider_ref = $2) OR p.account_number = $1
 			ORDER BY ($2 <> '' AND p.provider_ref = $2) DESC, (p.status = 'awaiting') DESC, p.created_at DESC
-			LIMIT 1 FOR UPDATE OF p`, d.AccountNumber, d.ClientRef).
-			Scan(&id, &bookingID, &amount, &received, &status, &passengerID)
+			LIMIT 1 FOR UPDATE OF p`, d.AccountNumber, d.ClientRef).Scan(&id)
 		if db.IsNoRows(err) {
 			slog.Warn("deposit to unknown account", "account", d.AccountNumber, "txn", d.TxnID)
 			return nil
@@ -253,38 +254,85 @@ func (s *Service) Deposit(ctx context.Context, d payment.Deposit) error {
 		if tag.RowsAffected() == 0 {
 			return nil // duplicate webhook
 		}
-		if status != "awaiting" {
-			return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, d.AmountKobo, "refund:extra:"+d.TxnID)
-		}
-		received += d.AmountKobo
-		if received < amount {
-			_, err = tx.Exec(ctx, `UPDATE payments SET received_kobo = $2 WHERE id = $1`, id, received)
-			return err
-		}
-		confirmed, err := s.bookings.ConfirmPaid(ctx, tx, bookingID)
-		if err != nil {
-			return err
-		}
-		if !confirmed {
-			// Booking ended while the money was on its way: close and return it all.
-			if _, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2, status = 'closed', closed_at = now() WHERE id = $1`, id, received); err != nil {
-				return err
-			}
-			return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, received, "refund:booking:"+bookingID)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2, status = 'paid', paid_at = now() WHERE id = $1`, id, received); err != nil {
-			return err
-		}
-		confirmedBooking = bookingID
-		if received > amount {
-			return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, received-amount, "refund:excess:"+bookingID)
-		}
-		return nil
+		confirmedBooking, err = s.settle(ctx, tx, id)
+		return err
 	})
 	if err == nil && confirmedBooking != "" {
 		s.bookings.Paid(ctx, confirmedBooking)
 	}
 	return err
+}
+
+// statusCheck records the running total the bank reported for a payment,
+// then settles it. A total lower than one already seen is ignored.
+func (s *Service) statusCheck(ctx context.Context, paymentID, totalKobo int64) error {
+	var confirmedBooking string
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE payments SET tsq_kobo = GREATEST(tsq_kobo, $2) WHERE id = $1`, paymentID, totalKobo); err != nil {
+			return err
+		}
+		var err error
+		confirmedBooking, err = s.settle(ctx, tx, paymentID)
+		return err
+	})
+	if err == nil && confirmedBooking != "" {
+		s.bookings.Paid(ctx, confirmedBooking)
+	}
+	return err
+}
+
+// settle deals with money a payment has received but not yet handled. It
+// returns the booking id if this confirmed the booking.
+//   - open payment: short of the amount, it stays open; reaching it confirms
+//     the booking and refunds anything over
+//   - booking ended while the money was on its way: closed, all of it refunded
+//   - payment already paid or closed (late money, or a second payment): the
+//     new money is refunded
+func (s *Service) settle(ctx context.Context, tx pgx.Tx, paymentID int64) (string, error) {
+	var amount, handled, total int64
+	var bookingID, status, passengerID string
+	err := tx.QueryRow(ctx, `SELECT p.booking_id, p.amount_kobo, p.received_kobo, p.status, b.passenger_id,
+			GREATEST(p.tsq_kobo, COALESCE((SELECT SUM(r.amount_kobo) FROM payment_receipts r WHERE r.payment_id = p.id), 0))::bigint
+		FROM payments p JOIN bookings b ON b.id = p.booking_id
+		WHERE p.id = $1 FOR UPDATE OF p`, paymentID).
+		Scan(&bookingID, &amount, &handled, &status, &passengerID, &total)
+	if err != nil {
+		return "", err
+	}
+	if total <= handled {
+		return "", nil // nothing new (the webhook and the status check reported the same transfer)
+	}
+	if status != "awaiting" {
+		if _, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2 WHERE id = $1`, paymentID, total); err != nil {
+			return "", err
+		}
+		// The total only grows, so it makes each extra refund's reference unique.
+		return "", s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, total-handled, fmt.Sprintf("refund:extra:%d:%d", paymentID, total))
+	}
+	if total < amount {
+		_, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2 WHERE id = $1`, paymentID, total)
+		return "", err
+	}
+	confirmed, err := s.bookings.ConfirmPaid(ctx, tx, bookingID)
+	if err != nil {
+		return "", err
+	}
+	if !confirmed {
+		// Booking ended while the money was on its way: close and return it all.
+		if _, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2, status = 'closed', closed_at = now() WHERE id = $1`, paymentID, total); err != nil {
+			return "", err
+		}
+		return "", s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, total, "refund:booking:"+bookingID)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2, status = 'paid', paid_at = now() WHERE id = $1`, paymentID, total); err != nil {
+		return "", err
+	}
+	if total > amount {
+		if err := s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, total-amount, "refund:excess:"+bookingID); err != nil {
+			return "", err
+		}
+	}
+	return bookingID, nil
 }
 
 // closeEnded closes open payments whose booking is no longer waiting for
@@ -311,6 +359,9 @@ func (s *Service) closeEnded(ctx context.Context) error {
 			cs = append(cs, c)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		for _, c := range cs {
 			if c.received > 0 {
 				if err := s.queue(ctx, tx, "refund", c.passenger, &c.booking, nil, c.received, "refund:booking:"+c.booking); err != nil {
@@ -328,7 +379,7 @@ func (s *Service) reconcile(ctx context.Context) {
 	rows, err := s.pool.Query(ctx, `UPDATE payments SET checked_at = now()
 		WHERE id IN (SELECT id FROM payments WHERE status = 'awaiting'
 			AND (checked_at IS NULL OR checked_at < now() - interval '2 minutes') ORDER BY created_at LIMIT 20)
-		RETURNING id, provider_ref, account_number, received_kobo`)
+		RETURNING id, provider_ref, account_number, tsq_kobo`)
 	if err != nil {
 		slog.Error("reconcile", "err", err)
 		return
@@ -336,25 +387,24 @@ func (s *Service) reconcile(ctx context.Context) {
 	type open struct {
 		id        int64
 		ref, acct string
-		received  int64
+		seen      int64
 	}
 	var os_ []open
 	for rows.Next() {
 		var o open
-		if rows.Scan(&o.id, &o.ref, &o.acct, &o.received) == nil {
+		if rows.Scan(&o.id, &o.ref, &o.acct, &o.seen) == nil {
 			os_ = append(os_, o)
 		}
 	}
 	rows.Close()
 	for _, o := range os_ {
 		total, err := s.provider.CollectionReceived(ctx, o.ref, o.acct)
-		if err != nil || total <= o.received {
+		if err != nil || total <= o.seen {
 			continue // unknown, or nothing new
 		}
-		slog.Warn("payment found by status check, webhook missed", "payment", o.id, "total", total)
-		_ = s.Deposit(ctx, payment.Deposit{
-			TxnID: fmt.Sprintf("tsq:%d:%d", o.id, total), AccountNumber: o.acct, AmountKobo: total - o.received,
-		})
+		if err := s.statusCheck(ctx, o.id, total); err != nil {
+			slog.Error("reconcile: apply status check", "payment", o.id, "err", err)
+		}
 	}
 }
 
@@ -400,7 +450,27 @@ func (s *Service) queue(ctx context.Context, tx pgx.Tx, kind, userID string, boo
 
 // ---------- the sender ----------
 
-const maxAttempts = 5
+// A failed transfer waits longer before each new try, so a bank outage of a
+// few hours clears on its own. After MaxAttempts tries (about a day) it
+// waits for an admin to retry it.
+var retryAfter = []time.Duration{
+	time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour, 6 * time.Hour, 12 * time.Hour,
+}
+
+// MaxAttempts is how many times a transfer is tried before it needs an admin.
+const MaxAttempts = 8
+
+// nextTry is when a transfer that has now failed `failures` times may be tried again.
+func nextTry(now time.Time, failures int) time.Time {
+	i := failures - 1
+	if i < 0 {
+		i = 0
+	}
+	if i >= len(retryAfter) {
+		i = len(retryAfter) - 1
+	}
+	return now.Add(retryAfter[i])
+}
 
 func (s *Service) RunWorker(ctx context.Context) {
 	t := time.NewTicker(30 * time.Second)
@@ -420,7 +490,7 @@ func (s *Service) RunWorker(ctx context.Context) {
 	}
 }
 
-// SendQueued sends what's waiting. Each transfer is claimed with SKIP LOCKED
+// SendQueued sends what's due. Each transfer is claimed with SKIP LOCKED
 // and sent with our unique reference, so a crash mid-send can't pay twice.
 func (s *Service) SendQueued(ctx context.Context) {
 	for range 20 {
@@ -441,9 +511,10 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		var id int64
 		var kind, userID, ref string
 		var amount int64
-		err := tx.QueryRow(ctx, `SELECT id, kind, user_id, reference, amount_kobo FROM transfers
-			WHERE status IN ('queued', 'failed') AND attempts < $1
-			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, maxAttempts).Scan(&id, &kind, &userID, &ref, &amount)
+		var attempts int
+		err := tx.QueryRow(ctx, `SELECT id, kind, user_id, reference, amount_kobo, attempts FROM transfers
+			WHERE status IN ('queued', 'failed') AND attempts < $1 AND next_attempt_at <= now()
+			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, MaxAttempts).Scan(&id, &kind, &userID, &ref, &amount, &attempts)
 		if db.IsNoRows(err) {
 			return nil
 		}
@@ -451,6 +522,12 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 			return err
 		}
 		found = true
+		failed := func(reason string) error {
+			slog.Warn("transfer failed", "ref", ref, "err", reason)
+			_, err := tx.Exec(ctx, `UPDATE transfers SET status = 'failed', attempts = attempts + 1, last_error = $2, next_attempt_at = $3 WHERE id = $1`,
+				id, reason, nextTry(time.Now(), attempts+1))
+			return err
+		}
 		var bankCode, name string
 		var enc []byte
 		err = tx.QueryRow(ctx, `SELECT bank_code, account_name, account_enc FROM bank_accounts WHERE user_id = $1`, userID).
@@ -464,7 +541,8 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		}
 		acct, err := s.box.Open(enc)
 		if err != nil {
-			return err
+			// Recorded as a failure so one unreadable account can't hold up the queue.
+			return failed("saved bank account can't be read: " + err.Error())
 		}
 		narration := map[string]string{"refund": "Transporter refund", "payout": "Transporter trip payout"}[kind]
 		pref, sendErr := s.provider.Transfer(ctx, payment.TransferRequest{
@@ -474,8 +552,7 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		case errors.Is(sendErr, payment.ErrTransferPending):
 			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'pending', attempts = attempts + 1 WHERE id = $1`, id)
 		case sendErr != nil:
-			slog.Warn("transfer failed", "ref", ref, "err", sendErr)
-			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'failed', attempts = attempts + 1, last_error = $2 WHERE id = $1`, id, sendErr.Error())
+			err = failed(sendErr.Error())
 		default:
 			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'sent', attempts = attempts + 1, provider_ref = $2, sent_at = now(), last_error = NULL WHERE id = $1`, id, pref)
 		}
@@ -486,19 +563,20 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 
 // checkPending asks the bank how pending transfers ended.
 func (s *Service) checkPending(ctx context.Context) {
-	rows, err := s.pool.Query(ctx, `SELECT id, reference FROM transfers WHERE status = 'pending' ORDER BY created_at LIMIT 20`)
+	rows, err := s.pool.Query(ctx, `SELECT id, reference, attempts FROM transfers WHERE status = 'pending' ORDER BY created_at LIMIT 20`)
 	if err != nil {
 		slog.Error("pending transfers", "err", err)
 		return
 	}
 	type p struct {
-		id  int64
-		ref string
+		id       int64
+		ref      string
+		attempts int
 	}
 	var ps []p
 	for rows.Next() {
 		var x p
-		if rows.Scan(&x.id, &x.ref) == nil {
+		if rows.Scan(&x.id, &x.ref, &x.attempts) == nil {
 			ps = append(ps, x)
 		}
 	}
@@ -513,14 +591,15 @@ func (s *Service) checkPending(ctx context.Context) {
 			_, _ = s.pool.Exec(ctx, `UPDATE transfers SET status = 'sent', sent_at = now(), last_error = NULL WHERE id = $1 AND status = 'pending'`, x.id)
 		case payment.TransferFailed:
 			// Confirmed not sent: safe to try again under the same reference.
-			_, _ = s.pool.Exec(ctx, `UPDATE transfers SET status = 'failed', last_error = 'bank reported the transfer failed' WHERE id = $1 AND status = 'pending'`, x.id)
+			_, _ = s.pool.Exec(ctx, `UPDATE transfers SET status = 'failed', last_error = 'bank reported the transfer failed', next_attempt_at = $2
+				WHERE id = $1 AND status = 'pending'`, x.id, nextTry(time.Now(), x.attempts))
 		}
 	}
 }
 
 // Retry lets an admin send a transfer again after it ran out of attempts.
 func (s *Service) Retry(ctx context.Context, id int64) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE transfers SET status = 'queued', attempts = 0 WHERE id = $1 AND status = 'failed'`, id)
+	tag, err := s.pool.Exec(ctx, `UPDATE transfers SET status = 'queued', attempts = 0, next_attempt_at = now() WHERE id = $1 AND status = 'failed'`, id)
 	if err != nil {
 		return err
 	}

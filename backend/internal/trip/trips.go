@@ -370,39 +370,79 @@ func (s *Service) Start(ctx context.Context, driverID, tripID string) (Trip, err
 	return s.store.getTrip(ctx, s.pool, tripID, false)
 }
 
-// Complete: everyone's been dropped off. Confirmed bookings complete and the
-// driver's payout is queued (one transfer for the whole trip), in one transaction.
+// Complete: everyone's been dropped off. Boarded passengers' bookings
+// complete and the driver's payout is queued (one transfer for the whole
+// trip); confirmed passengers who were never picked up are refunded. All in
+// one transaction.
 func (s *Service) Complete(ctx context.Context, driverID, tripID string) (Trip, error) {
-	var riders []string
+	var done tripEnd
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := s.ownTrip(ctx, tx, driverID, tripID, true); err != nil {
-			return err
-		}
-		if err := s.store.setTripStatus(ctx, tx, tripID, []TripStatus{InProgress}, TripDone, nil); err != nil {
-			return err
-		}
-		bs, err := s.store.tripBookings(ctx, tx, tripID, Confirmed)
+		t, err := s.ownTrip(ctx, tx, driverID, tripID, true)
 		if err != nil {
 			return err
 		}
-		var amounts []int64
-		for _, b := range bs {
-			if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: Completed}); err != nil {
-				return err
-			}
-			amounts = append(amounts, b.AmountKobo)
-			riders = append(riders, b.PassengerID)
-		}
-		return s.money.Payout(ctx, tx, tripID, driverID, amounts)
+		done, err = s.completeTx(ctx, tx, t)
+		return err
 	})
 	if err != nil {
 		return Trip{}, err
 	}
-	s.track.end(driverID, tripID)
-	for _, r := range riders {
-		s.notify.Send(r, "trip.completed", map[string]string{"trip_id": tripID})
-	}
+	s.afterComplete(done)
 	return s.store.getTrip(ctx, s.pool, tripID, false)
+}
+
+// tripEnd is who to tell once a trip's ending has committed.
+type tripEnd struct {
+	tripID, driverID string
+	wasInProgress    bool
+	completed        []string // passengers whose booking completed
+	cancelled        []string // passengers whose booking was cancelled
+	reason           string
+}
+
+const notPickedUp = "not picked up"
+
+// completeTx ends a trip in progress. Call with the trip row locked.
+func (s *Service) completeTx(ctx context.Context, tx pgx.Tx, t Trip) (tripEnd, error) {
+	out := tripEnd{tripID: t.ID, driverID: t.DriverID, wasInProgress: true, reason: notPickedUp}
+	if err := s.store.setTripStatus(ctx, tx, t.ID, []TripStatus{InProgress}, TripDone, nil); err != nil {
+		return out, err
+	}
+	bs, err := s.store.tripBookings(ctx, tx, t.ID, Confirmed)
+	if err != nil {
+		return out, err
+	}
+	var amounts []int64
+	for _, b := range bs {
+		if b.BoardedAt == nil {
+			// Paid but never picked up: the passenger gets their money back.
+			reason := notPickedUp
+			if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: Cancelled, reason: &reason}); err != nil {
+				return out, err
+			}
+			if err := s.money.Refund(ctx, tx, b.ID, b.PassengerID); err != nil {
+				return out, err
+			}
+			out.cancelled = append(out.cancelled, b.PassengerID)
+			continue
+		}
+		if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: Completed}); err != nil {
+			return out, err
+		}
+		amounts = append(amounts, b.AmountKobo)
+		out.completed = append(out.completed, b.PassengerID)
+	}
+	return out, s.money.Payout(ctx, tx, t.ID, t.DriverID, amounts)
+}
+
+func (s *Service) afterComplete(e tripEnd) {
+	s.track.end(e.driverID, e.tripID)
+	for _, p := range e.completed {
+		s.notify.Send(p, "trip.completed", map[string]string{"trip_id": e.tripID})
+	}
+	for _, p := range e.cancelled {
+		s.notify.Send(p, "trip.cancelled", map[string]string{"trip_id": e.tripID, "reason": e.reason})
+	}
 }
 
 // CancelTrip: the driver isn't going. Every paid passenger is refunded in full, to their bank account.
@@ -410,36 +450,81 @@ func (s *Service) CancelTrip(ctx context.Context, driverID, tripID, reason strin
 	if reason == "" {
 		reason = "the driver cancelled the trip"
 	}
-	var affected []string
+	var off tripEnd
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := s.ownTrip(ctx, tx, driverID, tripID, true); err != nil {
-			return err
-		}
-		if err := s.store.setTripStatus(ctx, tx, tripID, []TripStatus{Published}, TripOff, &reason); err != nil {
-			return err
-		}
-		bs, err := s.store.tripBookings(ctx, tx, tripID, Pending, Approved, Confirmed)
+		t, err := s.ownTrip(ctx, tx, driverID, tripID, true)
 		if err != nil {
 			return err
 		}
-		for _, b := range bs {
-			if _, err := s.store.moveBooking(ctx, tx, b.ID, b.Status, bookingChange{to: Cancelled, cancelledBy: &driverID, reason: &reason}); err != nil {
-				return err
-			}
-			if b.Status == Confirmed {
-				if err := s.money.Refund(ctx, tx, b.ID, b.PassengerID); err != nil {
-					return err
-				}
-			}
-			affected = append(affected, b.PassengerID)
-		}
-		return nil
+		off, err = s.cancelTx(ctx, tx, t, []TripStatus{Published}, &driverID, reason)
+		return err
 	})
 	if err != nil {
 		return Trip{}, err
 	}
-	for _, p := range affected {
-		s.notify.Send(p, "trip.cancelled", map[string]string{"trip_id": tripID, "reason": reason})
-	}
+	s.afterCancel(off, false)
 	return s.store.getTrip(ctx, s.pool, tripID, false)
+}
+
+// AdminCancelTrip lets support call a trip off, even one already on the
+// road (a breakdown, a dispute). Every paid passenger is refunded in full
+// and the driver is not paid.
+func (s *Service) AdminCancelTrip(ctx context.Context, adminID, tripID, reason string) (Trip, error) {
+	if reason == "" {
+		reason = "cancelled by support"
+	}
+	var off tripEnd
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.store.getTrip(ctx, tx, tripID, true)
+		if err != nil {
+			return err
+		}
+		off, err = s.cancelTx(ctx, tx, t, []TripStatus{Published, InProgress}, &adminID, reason)
+		return err
+	})
+	if err != nil {
+		return Trip{}, err
+	}
+	s.afterCancel(off, true)
+	return s.store.getTrip(ctx, s.pool, tripID, false)
+}
+
+// cancelTx calls a trip off and refunds every paid booking. Call with the
+// trip row locked. by is who cancelled (nil when the system did).
+func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, t Trip, from []TripStatus, by *string, reason string) (tripEnd, error) {
+	out := tripEnd{tripID: t.ID, driverID: t.DriverID, wasInProgress: t.Status == InProgress, reason: reason}
+	if err := s.store.setTripStatus(ctx, tx, t.ID, from, TripOff, &reason); err != nil {
+		return out, err
+	}
+	bs, err := s.store.tripBookings(ctx, tx, t.ID, Pending, Approved, Confirmed)
+	if err != nil {
+		return out, err
+	}
+	for _, b := range bs {
+		if _, err := s.store.moveBooking(ctx, tx, b.ID, b.Status, bookingChange{to: Cancelled, cancelledBy: by, reason: &reason}); err != nil {
+			return out, err
+		}
+		if b.Status == Confirmed {
+			if err := s.money.Refund(ctx, tx, b.ID, b.PassengerID); err != nil {
+				return out, err
+			}
+		}
+		out.cancelled = append(out.cancelled, b.PassengerID)
+	}
+	return out, nil
+}
+
+// afterCancel tells the passengers, and the driver too when it wasn't the
+// driver who cancelled.
+func (s *Service) afterCancel(e tripEnd, tellDriver bool) {
+	if e.wasInProgress {
+		s.track.end(e.driverID, e.tripID)
+	}
+	data := map[string]string{"trip_id": e.tripID, "reason": e.reason}
+	for _, p := range e.cancelled {
+		s.notify.Send(p, "trip.cancelled", data)
+	}
+	if tellDriver {
+		s.notify.Send(e.driverID, "trip.cancelled", data)
+	}
 }

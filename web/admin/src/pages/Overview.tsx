@@ -179,7 +179,7 @@ function NeedsYou({ data }: { data: Data }) {
     ),
     data.money.transfers_stuck > 0 && (
       <a key="stuck" href="#money">
-        {plural(data.money.transfers_stuck, "transfer")} failed 5 times and need a retry
+        {plural(data.money.transfers_stuck, "transfer")} ran out of retries and need a retry
       </a>
     ),
     data.trips.on_the_road > 0 && (
