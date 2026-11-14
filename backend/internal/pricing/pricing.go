@@ -11,6 +11,9 @@ type Rates struct {
 	// commercial fares: the full-route contribution per seat can't exceed
 	// this many kobo per km.
 	MaxKoboPerKm int64
+	// What a passenger who paid but didn't show up gets back, as a percent
+	// of the fare. The rest is the no-show fee, shared like a normal fare.
+	NoShowRefundPct int64
 }
 
 // SegmentFare is what a passenger pays to ride part of a trip: the driver's
@@ -40,6 +43,13 @@ func (r Rates) MaxContribution(totalM int) int64 {
 func (r Rates) Split(amountKobo int64) (driver, platform int64) {
 	platform = amountKobo * r.CommissionPct / 100
 	return amountKobo - platform, platform
+}
+
+// NoShowSplit returns (refund to the passenger, fee kept) for a no-show.
+func (r Rates) NoShowSplit(amountKobo int64) (refund, fee int64) {
+	pct := min(max(r.NoShowRefundPct, 0), 100)
+	refund = amountKobo * pct / 100
+	return refund, amountKobo - refund
 }
 
 func ceilDiv(a, b int64) int64 { return (a + b - 1) / b }

@@ -14,7 +14,7 @@ import (
 type store struct{ pool *pgxpool.Pool }
 
 type Money struct {
-	GrossTodayKobo     int64 `json:"gross_today_kobo"` // fares from completed bookings
+	GrossTodayKobo     int64 `json:"gross_today_kobo"` // fares from completed bookings, plus no-show fees
 	Gross7dKobo        int64 `json:"gross_7d_kobo"`
 	Gross30dKobo       int64 `json:"gross_30d_kobo"`
 	Commission7dKobo   int64 `json:"commission_7d_kobo"`
@@ -96,11 +96,13 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 	var m Money
 	err := s.pool.QueryRow(ctx, `
 		SELECT
-			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'completed' AND (ended_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`), 0),
-			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'completed' AND ended_at > now() - interval '7 days'), 0),
-			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'completed' AND ended_at > now() - interval '30 days'), 0),
+			COALESCE(SUM(earned) FILTER (WHERE status IN ('completed', 'no_show') AND (ended_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`), 0),
+			COALESCE(SUM(earned) FILTER (WHERE status IN ('completed', 'no_show') AND ended_at > now() - interval '7 days'), 0),
+			COALESCE(SUM(earned) FILTER (WHERE status IN ('completed', 'no_show') AND ended_at > now() - interval '30 days'), 0),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'confirmed'), 0)
-		FROM bookings`).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &m.HeldKobo)
+		FROM (SELECT status, ended_at, amount_kobo,
+				CASE WHEN status = 'no_show' THEN no_show_fee_kobo ELSE amount_kobo END AS earned
+			FROM bookings) bookings`).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &m.HeldKobo)
 	if err != nil {
 		return m, err
 	}
@@ -151,9 +153,9 @@ func (s *store) trips(ctx context.Context) (Trips, error) {
 // daily returns the last n days (Lagos time), oldest first, with zero days filled in.
 func (s *store) daily(ctx context.Context, n int) ([]Day, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT d::date, COALESCE(SUM(b.amount_kobo), 0), count(DISTINCT b.trip_id)
+		SELECT d::date, COALESCE(SUM(CASE WHEN b.status = 'no_show' THEN b.no_show_fee_kobo ELSE b.amount_kobo END), 0), count(DISTINCT b.trip_id)
 		FROM generate_series(`+today+` - ($1::int - 1), `+today+`, interval '1 day') d
-		LEFT JOIN bookings b ON b.status = 'completed'
+		LEFT JOIN bookings b ON b.status IN ('completed', 'no_show')
 			AND (b.ended_at AT TIME ZONE 'Africa/Lagos')::date = d::date
 		GROUP BY d ORDER BY d`, n)
 	if err != nil {

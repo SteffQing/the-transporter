@@ -2,6 +2,23 @@ package pricing
 
 import "testing"
 
+func TestNoShowSplit(t *testing.T) {
+	cases := []struct{ pct, amount, refund, fee int64 }{
+		{50, 100000, 50000, 50000},
+		{50, 85001, 42500, 42501}, // odd kobo stays in the fee, nothing is lost
+		{0, 100000, 0, 100000},
+		{100, 100000, 100000, 0},
+		{150, 100000, 100000, 0}, // out-of-range settings can't refund more than was paid
+		{-5, 100000, 0, 100000},
+	}
+	for _, c := range cases {
+		refund, fee := Rates{NoShowRefundPct: c.pct}.NoShowSplit(c.amount)
+		if refund != c.refund || fee != c.fee || refund+fee != c.amount {
+			t.Errorf("NoShowSplit(%d%% of %d) = %d, %d; want %d, %d", c.pct, c.amount, refund, fee, c.refund, c.fee)
+		}
+	}
+}
+
 func TestSegmentFare(t *testing.T) {
 	const full = 650000 // N6,500 for the whole route
 	cases := []struct {

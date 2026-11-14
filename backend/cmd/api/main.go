@@ -92,7 +92,7 @@ func run() error {
 		return err
 	}
 	origins := splitCSV(cfg.CORSOrigins)
-	rates := pricing.Rates{CommissionPct: cfg.CommissionPct, MaxKoboPerKm: cfg.MaxKoboPerKm}
+	rates := pricing.Rates{CommissionPct: cfg.CommissionPct, MaxKoboPerKm: cfg.MaxKoboPerKm, NoShowRefundPct: cfg.NoShowRefundPct}
 
 	// ---- services ----
 	tokens := auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL)

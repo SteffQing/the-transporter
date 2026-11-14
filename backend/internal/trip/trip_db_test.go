@@ -61,7 +61,7 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool, *events) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rates := pricing.Rates{CommissionPct: 15, MaxKoboPerKm: 15000}
+	rates := pricing.Rates{CommissionPct: 15, MaxKoboPerKm: 15000, NoShowRefundPct: 50}
 	m := money.NewService(pool, &payment.Mock{}, box, rates)
 	ev := &events{}
 	s := NewService(Config{PayWindow: 30 * time.Minute, Rates: rates}, pool, places.NewService(places.NewStore(pool)), m, ev, openGate{})
@@ -306,5 +306,141 @@ func TestAdminCancelsTripOnTheRoad(t *testing.T) {
 	other, otherDriver := dbtest.Trip(t, pool, "in_progress", time.Now())
 	if _, err := s.CancelTrip(ctx, otherDriver, other, ""); httpStatus(err) != http.StatusConflict {
 		t.Fatalf("driver cancelling a trip in progress: %v, want a 409", err)
+	}
+}
+
+// Lokoja Main Market, the seeded trips' first stop.
+const marketLat, marketLng = 7.8023, 6.7429
+
+func TestNoShowSplitsTheFare(t *testing.T) {
+	s, pool, ev := setup(t)
+	ctx := context.Background()
+	// Pickup was planned for 20 minutes ago and the driver is at the stop.
+	tripID, driver := dbtest.Trip(t, pool, "in_progress", time.Now().Add(-20*time.Minute))
+	rode, missing, skipped := paid(t, pool, tripID), paid(t, pool, tripID), paid(t, pool, tripID)
+	s.DriverLocation(ctx, driver, marketLat, marketLng)
+
+	if _, err := s.Board(ctx, driver, rode.ID, rode.Code); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.NoShow(ctx, driver, missing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NoShowAt == nil || got.BoardingCode != "" {
+		t.Fatalf("after reporting: no_show_at = %v, code shown = %q", got.NoShowAt, got.BoardingCode)
+	}
+	if !ev.got(missing.PassengerID, "booking.no_show") {
+		t.Fatal("the passenger should be told straight away")
+	}
+	if _, err := s.NoShow(ctx, driver, missing.ID); err != nil {
+		t.Fatalf("reporting twice should be harmless, got %v", err)
+	}
+	if _, err := s.NoShow(ctx, driver, rode.ID); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("reporting someone on board: %v, want a 409", err)
+	}
+	if _, err := s.Complete(ctx, driver, tripID); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := bookingStatus(t, pool, missing.ID); got != "no_show" {
+		t.Fatalf("reported passenger's booking is %s, want no_show", got)
+	}
+	if got := dbtest.One[int64](t, pool, `SELECT no_show_fee_kobo FROM bookings WHERE id = $1`, missing.ID); got != 50000 {
+		t.Fatalf("fee kept = %d, want 50000", got)
+	}
+	if got := transferTo(t, pool, missing.PassengerID, "refund"); got != 50000 {
+		t.Fatalf("no-show refund = %d, want 50000 (half of N1,000)", got)
+	}
+	// Not boarded and not reported: still a full refund.
+	if got := transferTo(t, pool, skipped.PassengerID, "refund"); got != skipped.AmountKobo {
+		t.Fatalf("unreported passenger's refund = %d, want %d", got, skipped.AmountKobo)
+	}
+	// Driver: 85% of one full fare and of one N500 fee.
+	if got, want := transferTo(t, pool, driver, "payout"), int64(85000+42500); got != want {
+		t.Fatalf("driver payout = %d, want %d", got, want)
+	}
+
+	// Support sides with the passenger: the fee goes back too, once.
+	b, err := s.AdminRefundNoShowFee(ctx, missing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.NoShowFeeKobo != 0 {
+		t.Fatalf("fee after support refund = %d, want 0", b.NoShowFeeKobo)
+	}
+	if got := transferTo(t, pool, missing.PassengerID, "refund"); got != missing.AmountKobo {
+		t.Fatalf("total refunded after dispute = %d, want %d", got, missing.AmountKobo)
+	}
+	if _, err := s.AdminRefundNoShowFee(ctx, missing.ID); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("refunding the fee twice: %v, want a 409", err)
+	}
+	if _, err := s.AdminRefundNoShowFee(ctx, rode.ID); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("refunding a fee on a completed booking: %v, want a 409", err)
+	}
+}
+
+func TestNoShowNeedsTheDriverToHaveWaitedAtTheStop(t *testing.T) {
+	s, pool, _ := setup(t)
+	ctx := context.Background()
+
+	// Too early: pickup was planned 5 minutes ago.
+	early, earlyDriver := dbtest.Trip(t, pool, "in_progress", time.Now().Add(-5*time.Minute))
+	b1 := paid(t, pool, early)
+	s.DriverLocation(ctx, earlyDriver, marketLat, marketLng)
+	if _, err := s.NoShow(ctx, earlyDriver, b1.ID); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("reporting 5 minutes after pickup time: %v, want a 409", err)
+	}
+
+	tripID, driver := dbtest.Trip(t, pool, "in_progress", time.Now().Add(-20*time.Minute))
+	b2 := paid(t, pool, tripID)
+	// No location from the app at all.
+	if _, err := s.NoShow(ctx, driver, b2.ID); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("reporting with no location: %v, want a 409", err)
+	}
+	// About 2 km from the stop.
+	s.DriverLocation(ctx, driver, marketLat+0.02, marketLng)
+	if _, err := s.NoShow(ctx, driver, b2.ID); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("reporting from 2 km away: %v, want a 409", err)
+	}
+	if got := dbtest.One[bool](t, pool, `SELECT no_show_at IS NULL FROM bookings WHERE id = $1`, b2.ID); !got {
+		t.Fatal("a refused report must not mark the booking")
+	}
+	// At the stop: accepted.
+	s.DriverLocation(ctx, driver, marketLat+0.001, marketLng)
+	if _, err := s.NoShow(ctx, driver, b2.ID); err != nil {
+		t.Fatalf("reporting from the stop: %v", err)
+	}
+}
+
+func TestBoardingAfterANoShowReportPaysInFull(t *testing.T) {
+	s, pool, _ := setup(t)
+	ctx := context.Background()
+	tripID, driver := dbtest.Trip(t, pool, "in_progress", time.Now().Add(-20*time.Minute))
+	b := paid(t, pool, tripID)
+	s.DriverLocation(ctx, driver, marketLat, marketLng)
+
+	if _, err := s.NoShow(ctx, driver, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The passenger runs up; the driver enters the code.
+	got, err := s.Board(ctx, driver, b.ID, b.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NoShowAt != nil || got.BoardedAt == nil {
+		t.Fatalf("after boarding: no_show_at = %v, boarded_at = %v", got.NoShowAt, got.BoardedAt)
+	}
+	if _, err := s.Complete(ctx, driver, tripID); err != nil {
+		t.Fatal(err)
+	}
+	if got := bookingStatus(t, pool, b.ID); got != "completed" {
+		t.Fatalf("booking is %s, want completed", got)
+	}
+	if got := transferTo(t, pool, b.PassengerID, "refund"); got != 0 {
+		t.Fatalf("boarded passenger was refunded %d", got)
+	}
+	if got := transferTo(t, pool, driver, "payout"); got != 85000 {
+		t.Fatalf("driver payout = %d, want 85000", got)
 	}
 }

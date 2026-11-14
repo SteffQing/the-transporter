@@ -103,6 +103,23 @@ export type AdminTrip = Trip & {
   paid_kobo: number;
 };
 
+export type BookingStatus = "pending" | "approved" | "confirmed" | "declined" | "released" | "expired" | "cancelled" | "completed" | "no_show";
+
+/** A booking on a trip, as support sees it. */
+export type TripBooking = {
+  id: string;
+  passenger_name: string;
+  seats: number;
+  amount_kobo: number;
+  status: BookingStatus;
+  boarded_at: string | null;
+  no_show_at: string | null;
+  no_show_fee_kobo: number; // kept from a no-show's fare; 0 once refunded
+  cancel_reason: string | null;
+  board: Stop;
+  alight: Stop;
+};
+
 export type CheckKind = "nin" | "licence" | "vehicle";
 
 export type Check = {

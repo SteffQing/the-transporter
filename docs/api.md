@@ -92,11 +92,14 @@ Images: JPG, PNG, WebP or PDF, 5MB each. A 403 with code
 | POST | `/v1/bookings/{id}/decline` | |
 | POST | `/v1/trips/{id}/start` | From 2 hours before departure. Not started within 1 hour after departure: cancelled automatically, everyone refunded |
 | POST | `/v1/bookings/{id}/board` | `{code}`: the passenger's 4-digit boarding code, entered at pickup while the trip is in progress. 400 if it doesn't match; 429 after 5 wrong codes |
-| POST | `/v1/trips/{id}/complete` | Pays the driver for boarded passengers. Confirmed passengers who never boarded are refunded, so warn the driver before sending it |
+| POST | `/v1/bookings/{id}/no-show` | The passenger isn't at the stop. Allowed from 10 minutes after the planned pickup time, with the driver's live location within 300 m of the stop (409 otherwise, with the reason). Boarding them later undoes it |
+| POST | `/v1/trips/{id}/complete` | Pays the driver for boarded passengers. A reported no-show gets `NO_SHOW_REFUND_PCT` (default 50%) back and the rest is shared like a fare. Confirmed passengers neither boarded nor reported are refunded in full, so warn the driver before sending it |
 | POST | `/v1/trips/{id}/cancel` | `{reason?}`. Refunds everyone. Only before the trip starts |
 
-Bookings carry `boarded_at` (null until the driver enters the code). Drivers never
-receive `boarding_code`; only the passenger sees it.
+Bookings carry `boarded_at` (null until the driver enters the code), `no_show_at`
+(the driver reported them missing) and, once settled as `no_show`,
+`no_show_fee_kobo` (what was kept). Drivers never receive `boarding_code`; only
+the passenger sees it.
 
 See [trip-lifecycle.md](trip-lifecycle.md) for the rules.
 
@@ -135,6 +138,8 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | PUT | `/v1/admin/pickup-points/{id}` | Same body |
 | PUT | `/v1/admin/point-distances` | `{distances: [{from_point_id, to_point_id, distance_m, duration_s}]}` |
 | GET | `/v1/admin/trips?status=` | Latest 100 |
+| GET | `/v1/admin/trips/{id}/bookings` | Everyone on the trip, with status, boarding and no-show details |
+| POST | `/v1/admin/bookings/{id}/refund-no-show-fee` | Dispute settled for the passenger: the kept fee goes back to them. The driver keeps their payout |
 | POST | `/v1/admin/trips/{id}/cancel` | `{reason?}`. Works on upcoming trips and trips on the road. Refunds every paid passenger; the driver is not paid |
 | GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out, `backup.last_at` (last good nightly backup) |
 | GET | `/v1/admin/users?role=rider\|driver\|admin` | People list with trip count and balance |
@@ -156,6 +161,7 @@ Server -> app events, all shaped `{type, data}`:
 | `booking.declined` / `booking.released` / `booking.expired` | passenger | `{booking_id}` |
 | `booking.confirmed` | driver | `{trip_id, booking_id}` |
 | `booking.boarded` | passenger | `{trip_id, booking_id}` |
+| `booking.no_show` | passenger | `{trip_id, booking_id}`: the driver is at the stop and reported them missing. Show it loudly; they can still board |
 | `booking.cancelled` | the other side | `{booking_id, trip_id}` |
 | `trip.started` / `trip.completed` | confirmed passengers (completed: boarded ones; the driver too when the system completed it) | `{trip_id}` |
 | `trip.cancelled` | passengers with bookings; the driver too when support or the system cancelled | `{trip_id, reason}`. Also sent to a paid passenger who wasn't picked up when the trip completes (reason `not picked up`) |

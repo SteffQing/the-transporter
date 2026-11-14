@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/steffqing/the-transporter/backend/internal/payment"
+	"github.com/steffqing/the-transporter/backend/internal/places"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
@@ -278,6 +279,93 @@ func (s *Service) Board(ctx context.Context, driverID, bookingID, code string) (
 	return b, nil
 }
 
+// A driver may report a no-show only after really waiting at the stop:
+// the planned pickup time plus noShowWait must have passed, and the app's
+// last location (at most locationFresh old) must be within noShowRadiusM of
+// the stop. Otherwise a driver could skip a passenger and still be paid.
+const (
+	noShowWait    = 10 * time.Minute
+	noShowRadiusM = 300.0
+	locationFresh = 2 * time.Minute
+)
+
+const didntShow = "didn't show up"
+
+// NoShow: the driver is at the pickup stop and the passenger isn't. When
+// the trip ends the passenger gets part of the fare back (NoShowRefundPct)
+// and the rest is shared like a normal fare. Boarding the passenger later
+// undoes it. A paid passenger who is neither boarded nor reported is
+// refunded in full, as before.
+func (s *Service) NoShow(ctx context.Context, driverID, bookingID string) (Booking, error) {
+	var b Booking
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
+		if err != nil {
+			return err
+		}
+		t, err := s.ownTrip(ctx, tx, driverID, cur.TripID, false)
+		if err != nil {
+			return httpx.NotFound("booking not found")
+		}
+		stop := t.Stops[cur.BoardSeq]
+		switch {
+		case cur.Status != Confirmed:
+			return httpx.Conflict("only a confirmed booking can be reported as a no-show")
+		case t.Status != InProgress:
+			return httpx.Conflict("start the trip first")
+		case cur.BoardedAt != nil:
+			return httpx.Conflict("this passenger is already on board")
+		case cur.NoShowAt != nil:
+			b = cur // already reported: doing it twice is harmless
+			return nil
+		case time.Now().Before(stop.At.Add(noShowWait)):
+			return httpx.Conflict("wait at " + stop.Name + " until 10 minutes after the planned pickup time before reporting a no-show")
+		}
+		loc := s.track.last(t.ID)
+		if loc == nil || time.Since(loc.At) > locationFresh {
+			return httpx.Conflict("we can't see where you are; keep the app open with location on and try again")
+		}
+		if places.HaversineM(loc.Lat, loc.Lng, stop.Lat, stop.Lng) > noShowRadiusM {
+			return httpx.Conflict("you need to be at " + stop.Name + " to report a no-show")
+		}
+		b, err = s.store.markNoShow(ctx, tx, bookingID)
+		return err
+	})
+	if err != nil {
+		return b, err
+	}
+	b.BoardingCode = "" // not for the driver
+	// Told straight away, so a passenger who is actually there can find the driver.
+	s.notify.Send(b.PassengerID, "booking.no_show", map[string]string{"booking_id": b.ID, "trip_id": b.TripID})
+	return b, nil
+}
+
+// AdminRefundNoShowFee settles a no-show dispute in the passenger's favour:
+// the fee that was kept goes back to them. The driver keeps what they were
+// paid, so the platform carries the driver's share of it.
+func (s *Service) AdminRefundNoShowFee(ctx context.Context, bookingID string) (Booking, error) {
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
+		if err != nil {
+			return err
+		}
+		if cur.Status != NoShow || cur.NoShowFeeKobo == 0 {
+			return httpx.Conflict("there's no no-show fee to refund on this booking")
+		}
+		if err := s.money.RefundPart(ctx, tx, cur.ID, cur.PassengerID, "noshow-fee", cur.NoShowFeeKobo); err != nil {
+			return err
+		}
+		note := "no-show fee refunded by support"
+		return s.store.setNoShowFee(ctx, tx, cur.ID, 0, &note)
+	})
+	if err != nil {
+		return Booking{}, err
+	}
+	b, err := s.store.getBooking(ctx, s.pool, bookingID, false)
+	b.BoardingCode = ""
+	return b, err
+}
+
 // Rate: after a completed trip, the passenger rates the driver and the driver rates the passenger.
 func (s *Service) Rate(ctx context.Context, caller httpx.Identity, bookingID string, stars int, comment string) error {
 	if stars < 1 || stars > 5 {
@@ -380,7 +468,20 @@ func (s *Service) TripRequests(ctx context.Context, driverID, tripID string) ([]
 	if err != nil {
 		return nil, err
 	}
-	bs, err := s.store.tripBookings(ctx, s.pool, tripID)
+	return s.requestViews(ctx, t)
+}
+
+// AdminTripBookings is every booking on a trip, for support.
+func (s *Service) AdminTripBookings(ctx context.Context, tripID string) ([]RequestView, error) {
+	t, err := s.store.getTrip(ctx, s.pool, tripID, false)
+	if err != nil {
+		return nil, err
+	}
+	return s.requestViews(ctx, t)
+}
+
+func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, error) {
+	bs, err := s.store.tripBookings(ctx, s.pool, t.ID)
 	if err != nil {
 		return nil, err
 	}

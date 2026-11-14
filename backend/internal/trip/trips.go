@@ -395,7 +395,7 @@ func (s *Service) Complete(ctx context.Context, driverID, tripID string) (Trip, 
 type tripEnd struct {
 	tripID, driverID string
 	wasInProgress    bool
-	completed        []string // passengers whose booking completed
+	completed        []string // passengers whose booking completed (or was settled as a no-show)
 	cancelled        []string // passengers whose booking was cancelled
 	reason           string
 }
@@ -414,8 +414,28 @@ func (s *Service) completeTx(ctx context.Context, tx pgx.Tx, t Trip) (tripEnd, e
 	}
 	var amounts []int64
 	for _, b := range bs {
+		if b.BoardedAt == nil && b.NoShowAt != nil {
+			// The driver waited at the stop and the passenger wasn't there:
+			// part of the fare goes back, the rest is shared like a fare.
+			refund, fee := s.cfg.Rates.NoShowSplit(b.AmountKobo)
+			reason := didntShow
+			if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: NoShow, reason: &reason}); err != nil {
+				return out, err
+			}
+			if err := s.store.setNoShowFee(ctx, tx, b.ID, fee, nil); err != nil {
+				return out, err
+			}
+			if err := s.money.RefundPart(ctx, tx, b.ID, b.PassengerID, "noshow", refund); err != nil {
+				return out, err
+			}
+			if fee > 0 {
+				amounts = append(amounts, fee)
+			}
+			out.completed = append(out.completed, b.PassengerID)
+			continue
+		}
 		if b.BoardedAt == nil {
-			// Paid but never picked up: the passenger gets their money back.
+			// Paid, never picked up and never reported missing: the passenger gets their money back.
 			reason := notPickedUp
 			if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: Cancelled, reason: &reason}); err != nil {
 				return out, err

@@ -34,6 +34,8 @@ pending --approve--> approved --pay--> confirmed --boarded, trip completes--> co
    v                    v time             v trip never started, or not picked up
 declined             released          cancelled -> full refund
 
+confirmed --driver reports no-show, trip completes--> no_show -> part refund
+
 pending when the car reaches the pickup stop -> expired
 ```
 
@@ -77,7 +79,9 @@ details") and goes out as soon as they add an account in their own name
    refunded too.
 4. **Trip completes:** one payout to the driver for the whole trip: the fare
    of every passenger who boarded, minus `COMMISSION_PCT`. A paid passenger
-   who was never picked up is refunded instead.
+   who was never picked up is refunded instead. A reported no-show gets
+   `NO_SHOW_REFUND_PCT` back (default 50%); the kept part is split between
+   driver and platform like a fare.
 5. **Paid booking cancelled (either side, support, or the whole trip):** the
    fare is refunded. Late-cancellation rules are still to be decided.
 
@@ -105,9 +109,16 @@ after 8 tries (about a day) it waits for an admin retry.
 - **Live tracking:** the driver app streams location over the WebSocket;
   confirmed passengers receive `trip.location` events. Only the latest point
   is held in memory; location is never written to the database.
+- **No-show:** if a paid passenger isn't at the stop, the driver reports it
+  (`POST /v1/bookings/{id}/no-show`). To stop drivers skipping people for
+  the fee, it only works from 10 minutes after the planned pickup time and
+  with the driver's live location within 300 m of the stop. The passenger
+  is told at once and can still board, which cancels the report. Support
+  can refund the fee after a dispute (admin > Trips > Bookings).
 - **Complete:** boarded bookings complete and the driver's payout is queued.
-  Confirmed passengers who didn't board are cancelled ("not picked up") and
-  refunded.
+  Reported no-shows are settled as above. Confirmed passengers who were
+  neither boarded nor reported are cancelled ("not picked up") and refunded
+  in full.
 - **Support can cancel** any upcoming or in-progress trip from the admin
   dashboard: every paid passenger is refunded and the driver isn't paid.
 - **Ratings:** after completion, passenger and driver rate each other (1 to 5).
