@@ -8,7 +8,8 @@ busy, well-known points; drivers fill seats along the way.
 ```
 backend/     Go API (REST + WebSocket + payment webhooks)
 android/     Kotlin apps: rider and driver (see android/README.md)
-web/         admin, webapp (Vite + React) and landing (Astro), later
+web/admin/   admin dashboard (Vite + React), see web/admin/README.md
+             webapp (Vite + React) and landing (Astro) come later
 deploy/      Caddyfile, systemd unit, dev database, server notes
 docs/        API reference and trip lifecycle
 ```
@@ -71,12 +72,13 @@ curl -X POST localhost:8080/v1/webhooks/payments \
 - **Payments:** riders top up a wallet by bank transfer into a personal
   virtual account; rides are deducted automatically. Cash also allowed.
   Provider is behind an interface; Kuda first.
-- **Auth:** email OTP now, passkeys next. Email OTP stays for sign-up/recovery.
+- **Auth:** passkeys are the main sign-in (Android + browser). Email OTP is for
+  sign-up, recovery, and devices without a passkey.
 - **JSON:** standard `encoding/json`. On Go 1.27+ it already runs on the v2
   engine. Switching to `encoding/json/v2` is a change in `platform/httpx` only.
 - **Errors:** Sentry, enabled by setting `SENTRY_DSN`.
 
 ## Not built yet
 
-Passkeys, Kuda integration (waiting on CAC), driver payouts, commission on
-cash trips, push notifications (FCM), the web apps.
+Kuda integration (waiting on CAC), driver payouts, commission on
+cash trips, push notifications (FCM), the rider web app and landing page.

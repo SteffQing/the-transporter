@@ -1,0 +1,42 @@
+import "@fontsource-variable/archivo/wdth.css";
+import "./styles.css";
+import * as Sentry from "@sentry/react";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { Route, Switch } from "wouter";
+import { Shell } from "./components/Shell";
+import { useSession } from "./hooks";
+import { Overview } from "./pages/Overview";
+import { People } from "./pages/People";
+import { Places } from "./pages/Places";
+import { SignIn } from "./pages/SignIn";
+import { Trips } from "./pages/Trips";
+
+const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
+if (dsn) Sentry.init({ dsn, environment: import.meta.env.MODE, tracesSampleRate: 0.05 });
+
+function App() {
+  const session = useSession();
+  if (!session || session.role !== "admin") return <SignIn />;
+  return (
+    <Shell>
+      <Switch>
+        <Route path="/" component={Overview} />
+        <Route path="/people" component={People} />
+        <Route path="/trips" component={Trips} />
+        <Route path="/places" component={Places} />
+        <Route>
+          <p className="muted">That page doesn't exist. Use the menu to get back.</p>
+        </Route>
+      </Switch>
+    </Shell>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <Sentry.ErrorBoundary fallback={<p className="error-note">Something broke on this screen. Reload the page to continue.</p>}>
+      <App />
+    </Sentry.ErrorBoundary>
+  </StrictMode>,
+);
