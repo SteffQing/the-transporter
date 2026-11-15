@@ -94,7 +94,7 @@ func Load() (Config, error) {
 		KudaAPIKey:       get("KUDA_API_KEY", ""),
 		PayWindow:        dur("PAY_WINDOW", 30*time.Minute),
 		NoShowRefundPct:  int64(num("NO_SHOW_REFUND_PCT", 50)),
-		CommissionPct:    int64(num("COMMISSION_PCT", 15)),
+		CommissionPct:    int64(num("COMMISSION_PCT", 5)),
 		MaxKoboPerKm:     int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
 		UploadDir:        get("UPLOAD_DIR", "./data/uploads"),
 		IdentityProvider: get("IDENTITY_PROVIDER", "manual"),

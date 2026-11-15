@@ -111,7 +111,7 @@ driver lost the seat.
 
 **Now:** the driver reports the no-show from the stop
 (`POST /v1/bookings/{id}/no-show`). When the trip ends that passenger gets
-50% back and the other 50% is shared like a fare (driver 85%, platform 15%).
+50% back and the other 50% is shared like a fare (driver 95%, platform 5% at the default `COMMISSION_PCT`).
 To stop drivers skipping people for the fee, a report is only accepted 10
 minutes after the planned pickup time and with the driver's live location
 within 300 m of the stop. The passenger is told immediately and can still
