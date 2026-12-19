@@ -83,7 +83,10 @@ Test plan and per-screen checklist: `TESTING.md`.
   (`isShrinkResources = true`). Never turn them off. Keep `proguard-rules.pro` to the
   minimum; check release behaviour before adding keep rules.
 - Play receives the `.aab` (`bundleRelease`); Play splits by CPU architecture, density
-  and language automatically. APKs from CI are for testing and sideloading.
+  and language automatically. APKs are split per ABI in `app/build.gradle.kts`
+  (`arm64-v8a`, `armeabi-v7a`, plus `x86_64` for emulators) so each sideloaded APK
+  carries only one copy of MapLibre's native library — never switch back to a
+  universal APK; it was 48 MB.
 - Don't add a dependency unless nothing existing does the job — every library costs app
   size and startup time. No extra map, image-loading, JSON, DI or state libraries.
 - Use `LazyColumn`/`LazyRow` with `key` for lists; keep composables cheap; no I/O or

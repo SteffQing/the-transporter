@@ -165,8 +165,10 @@ the JVM Compose tests so they run on every push.
 4. `:app:bundleRelease` (Play AAB) + `:app:assembleRelease` (minified APK)
 5. Writes an "Android build sizes" table to the job summary; uploads test reports, APKs
    and the AAB as workflow artifacts.
-6. **35 MB size budget (decided):** fails the job if the release AAB or release APK is
-   over 35 MB (35 × 1024 × 1024 bytes). Result is also written to the job summary.
+6. **35 MB size budget (decided):** fails the job if the release AAB or any release
+   (per-ABI) APK is over 35 MB (35 × 1024 × 1024 bytes). Result is also written to the
+   job summary. First measured sizes: AAB 21 MB; universal APK 48 MB, which is why
+   release APKs are split per CPU architecture (`arm64-v8a`, `armeabi-v7a`).
 
 Still to add:
 - [ ] Guard that R8 + resource shrinking stay enabled in release.

@@ -30,6 +30,18 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // One APK per CPU architecture instead of one fat APK: MapLibre's native library
+    // is the biggest part of the app, and a phone only needs its own copy. Play's AAB
+    // splits the same way automatically; this keeps the sideloaded APKs small too.
+    // x86_64 is kept for the emulator (debug/test installs only; no such phones).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
