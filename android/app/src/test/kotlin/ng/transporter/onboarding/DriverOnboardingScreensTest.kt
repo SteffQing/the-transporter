@@ -152,7 +152,7 @@ class DriverOnboardingScreensTest {
 
         compose.waitUntil(timeoutMillis = 3_000) { done }
         assertEquals(ApplyBody("Toyota", "Corolla", "Silver", "ABC123", 4), applied)
-        assertEquals("driver", sessions.current()?.role)
+        assertEquals("driver", kotlinx.coroutines.runBlocking { sessions.current()?.role })
     }
 
     @Test

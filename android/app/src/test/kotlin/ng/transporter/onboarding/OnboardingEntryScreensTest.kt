@@ -236,7 +236,7 @@ class OnboardingEntryScreensTest {
 
         compose.waitUntil(timeoutMillis = 3_000) { route != null }
         assertEquals(Routes.RIDER_HOME, route)
-        assertEquals("rider", sessions.current()?.role)
+        assertEquals("rider", kotlinx.coroutines.runBlocking { sessions.current()?.role })
     }
 
     @Test

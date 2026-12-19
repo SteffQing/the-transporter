@@ -84,7 +84,7 @@ class OnboardingAuthScreensTest {
 
         compose.waitUntil(timeoutMillis = 3_000) { route != null }
         assertEquals(Routes.DONE_RIDER, route)
-        assertEquals("rider", sessions.current()?.role)
+        assertEquals("rider", kotlinx.coroutines.runBlocking { sessions.current()?.role })
     }
 
     @Test
@@ -124,7 +124,7 @@ class OnboardingAuthScreensTest {
 
         waitForText("Incorrect code, please check and try again.")
         assertNull(route)
-        assertNull(sessions.current())
+        assertNull(kotlinx.coroutines.runBlocking { sessions.current() })
     }
 
     @Test
