@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   backend:
@@ -54,3 +55,78 @@ jobs:
       - run: npm ci
       # Type-checks, rebuilds the shared tokens, and builds.
       - run: npm run build
+
+  android:
+    # GitHub-hosted runner: the Android SDK and Java 17 are preinstalled.
+    # (Emulator tests live in android-emulator.yml and only run on the `emulator` label.)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: JVM tests (unit, network, ViewModel, Compose UI via Robolectric)
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+      - name: Compile instrumented (emulator) tests
+        run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Build release AAB (Play) and APK
+        run: ./gradlew :app:bundleRelease :app:assembleRelease --stacktrace
+      - name: Report artifact sizes
+        if: always()
+        run: |
+          {
+            echo "### Android build sizes"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "|---|---|"
+            shopt -s nullglob
+            for f in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab; do
+              echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/test-results/
+          retention-days: 14
+      - name: Upload APKs and AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: transporter-android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+          retention-days: 14
+      - name: Check 35 MB size budget
+        run: |
+          MAX_BYTES=$((35 * 1024 * 1024))
+          shopt -s nullglob
+          failed=0
+          for f in app/build/outputs/bundle/release/*.aab app/build/outputs/apk/release/*.apk; do
+            bytes=$(stat -c%s "$f")
+            if [ "$bytes" -gt "$MAX_BYTES" ]; then
+              echo "::error::$(basename "$f") is $(du -h "$f" | cut -f1) (${bytes} bytes) — over the 35 MB budget"
+              failed=1
+            else
+              echo "$(basename "$f"): $(du -h "$f" | cut -f1) (${bytes} bytes) — within the 35 MB budget"
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**Size budget: FAILED** — a release artifact is over 35 MB." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Size budget: passed** — release AAB and APK are within 35 MB." >> "$GITHUB_STEP_SUMMARY"

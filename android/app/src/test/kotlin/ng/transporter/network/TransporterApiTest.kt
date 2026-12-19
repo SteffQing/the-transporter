@@ -1,0 +1,124 @@
+package ng.transporter.network
+
+import kotlinx.coroutines.runBlocking
+import ng.transporter.model.TripStatus
+import ng.transporter.testing.testJson
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+
+/** Request shape and response decoding for the Retrofit API, against a local mock server. */
+class TransporterApiTest {
+    private lateinit var server: MockWebServer
+    private lateinit var api: TransporterApi
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .addConverterFactory(testJson().asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(TransporterApi::class.java)
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun jsonResponse(body: String): MockResponse =
+        MockResponse().setResponseCode(200).setBody(body).addHeader("Content-Type", "application/json")
+
+    @Test
+    fun verifyOtp_postsJsonBody_andParsesSession() = runBlocking {
+        server.enqueue(jsonResponse("""{"access_token":"a","refresh_token":"r","user_id":"u1","role":"driver"}"""))
+
+        val session = api.verifyOtp(VerifyBody("ada@example.com", "123456"))
+
+        assertEquals("a", session.accessToken)
+        assertEquals("r", session.refreshToken)
+        assertEquals("driver", session.role)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/v1/auth/otp/verify", req.path)
+        assertEquals("""{"email":"ada@example.com","code":"123456"}""", req.body.readUtf8())
+        assertEquals("application/json", req.getHeader("Content-Type")?.substringBefore(";"))
+    }
+
+    @Test
+    fun trip_getParsesTripViewWithDriverAndLocation() = runBlocking {
+        server.enqueue(
+            jsonResponse(
+                """{"id":"t1","rider_id":"u1","driver_id":"d1","pickup_point_id":1,"dropoff_point_id":2,
+                    "seats":2,"status":"matched","fare_kobo":85000,"payment_method":"cash",
+                    "driver":{"user_id":"d1","full_name":"Musa Bello","vehicle_make":"Toyota",
+                              "vehicle_model":"Corolla","vehicle_color":"Silver","plate_number":"ABC123"},
+                    "driver_location":{"lat":7.8,"lng":6.74}}"""
+            )
+        )
+
+        val view = api.trip("t1")
+
+        assertEquals("t1", view.id)
+        assertEquals(TripStatus.MATCHED, view.status)
+        assertEquals("Musa Bello", view.driver?.fullName)
+        assertEquals(7.8, view.driverLocation?.lat ?: 0.0, 0.0001)
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("/v1/trips/t1", req.path)
+    }
+
+    @Test
+    fun requestTrip_serializesSnakeCaseFields() = runBlocking {
+        server.enqueue(jsonResponse("""{"id":"t9","rider_id":"u1","pickup_point_id":1,"dropoff_point_id":2,"seats":2,"status":"requested","fare_kobo":170000,"payment_method":"wallet"}"""))
+
+        val trip = api.requestTrip(RequestTripBody(1, 2, 2, "wallet"))
+
+        assertEquals("t9", trip.id)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/v1/trips", req.path)
+        assertEquals(
+            """{"pickup_point_id":1,"dropoff_point_id":2,"seats":2,"payment_method":"wallet"}""",
+            req.body.readUtf8(),
+        )
+    }
+
+    @Test
+    fun pickupPoints_parsesList_withOptionalCityQuery() = runBlocking {
+        server.enqueue(
+            jsonResponse(
+                """{"points":[{"id":1,"name":"Ganaja","area":"Lokoja","city":"Lokoja","lat":7.8,"lng":6.74,"active":true}]}"""
+            )
+        )
+
+        val points = api.pickupPoints("Lokoja").points
+
+        assertEquals(1, points.size)
+        assertEquals("Ganaja", points[0].name)
+        assertEquals("/v1/pickup-points?city=Lokoja", server.takeRequest().path)
+    }
+
+    @Test
+    fun updateMe_sendsOnlyProvidedFields() = runBlocking {
+        server.enqueue(jsonResponse("""{"id":"u1","email":"ada@example.com","full_name":"Ada Obi","role":"rider"}"""))
+
+        api.updateMe(UpdateMeBody(fullName = "Ada Obi"))
+
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method)
+        assertEquals("/v1/me", req.path)
+        val body = req.body.readUtf8()
+        assertEquals("""{"full_name":"Ada Obi"}""", body)
+        assertNull(req.getHeader("X-Anything-Unexpected"))
+    }
+}

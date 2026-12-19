@@ -16,10 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "transporter"
 
-include(":app-rider")
-include(":app-driver")
-include(":core:model")
-include(":core:network")
-include(":core:designsystem")
-include(":core:map")
-include(":feature:auth")
+include(":app")

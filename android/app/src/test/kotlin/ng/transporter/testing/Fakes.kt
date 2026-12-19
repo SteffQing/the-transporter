@@ -1,0 +1,255 @@
+package ng.transporter.testing
+
+import android.app.Activity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import ng.transporter.auth.Passkeys
+import ng.transporter.model.DriverInfo
+import ng.transporter.model.DriverMe
+import ng.transporter.model.DriverProfile
+import ng.transporter.model.LatLng
+import ng.transporter.model.PickupPoint
+import ng.transporter.model.Quote
+import ng.transporter.model.ServerEvent
+import ng.transporter.model.Session
+import ng.transporter.model.Trip
+import ng.transporter.model.TripOffer
+import ng.transporter.model.TripStatus
+import ng.transporter.model.TripView
+import ng.transporter.model.User
+import ng.transporter.model.VirtualAccount
+import ng.transporter.model.Wallet
+import ng.transporter.network.ApiConfig
+import ng.transporter.network.ApplyBody
+import ng.transporter.network.CancelBody
+import ng.transporter.network.EmailBody
+import ng.transporter.network.LatLngBody
+import ng.transporter.network.PasskeyInfo
+import ng.transporter.network.PasskeyLoginBegin
+import ng.transporter.network.PasskeyRegisterBegin
+import ng.transporter.network.PointsResponse
+import ng.transporter.network.RealtimeClient
+import ng.transporter.network.RefreshBody
+import ng.transporter.network.RequestTripBody
+import ng.transporter.network.SessionState
+import ng.transporter.network.SessionStore
+import ng.transporter.network.TransporterApi
+import ng.transporter.network.TripsResponse
+import ng.transporter.network.UpdateMeBody
+import ng.transporter.network.VerifyBody
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody
+
+// ---- helpers -----------------------------------------------------------------
+
+fun testJson(): Json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+}
+
+fun testSession(
+    access: String = "access-1",
+    refresh: String = "refresh-1",
+    userId: String = "u1",
+    role: String = "rider",
+): Session = Session(access, refresh, userId, role)
+
+fun testUser(
+    id: String = "u1",
+    email: String = "ada@example.com",
+    fullName: String = "Ada Obi",
+    role: String = "rider",
+): User = User(id = id, email = email, fullName = fullName, role = role)
+
+fun testPoint(
+    id: Long = 1,
+    name: String = "Ganaja",
+    area: String = "Lokoja",
+    city: String = "Lokoja",
+    lat: Double = 7.8,
+    lng: Double = 6.74,
+): PickupPoint = PickupPoint(id = id, name = name, area = area, city = city, lat = lat, lng = lng)
+
+fun testTrip(
+    id: String = "t1",
+    riderId: String = "u1",
+    driverId: String? = null,
+    pickupPointId: Long = 1,
+    dropoffPointId: Long = 2,
+    seats: Int = 1,
+    status: TripStatus = TripStatus.REQUESTED,
+    fareKobo: Long = 85000,
+    paymentMethod: String = "wallet",
+    cancelReason: String? = null,
+): Trip = Trip(
+    id = id, riderId = riderId, driverId = driverId, pickupPointId = pickupPointId,
+    dropoffPointId = dropoffPointId, seats = seats, status = status, fareKobo = fareKobo,
+    paymentMethod = paymentMethod, cancelReason = cancelReason,
+)
+
+fun testDriverInfo(
+    userId: String = "d1",
+    fullName: String = "Musa Bello",
+    vehicleMake: String = "Toyota",
+    vehicleModel: String = "Corolla",
+    vehicleColor: String = "Silver",
+    plateNumber: String = "ABC123",
+): DriverInfo = DriverInfo(
+    userId = userId, fullName = fullName, vehicleMake = vehicleMake, vehicleModel = vehicleModel,
+    vehicleColor = vehicleColor, plateNumber = plateNumber,
+)
+
+fun testTripView(
+    id: String = "t1",
+    riderId: String = "u1",
+    driverId: String? = null,
+    pickupPointId: Long = 1,
+    dropoffPointId: Long = 2,
+    seats: Int = 1,
+    status: TripStatus = TripStatus.MATCHED,
+    fareKobo: Long = 85000,
+    paymentMethod: String = "wallet",
+    cancelReason: String? = null,
+    driver: DriverInfo? = null,
+    driverLocation: LatLng? = null,
+): TripView = TripView(
+    id = id, riderId = riderId, driverId = driverId, pickupPointId = pickupPointId,
+    dropoffPointId = dropoffPointId, seats = seats, status = status, fareKobo = fareKobo,
+    paymentMethod = paymentMethod, cancelReason = cancelReason, driver = driver,
+    driverLocation = driverLocation,
+)
+
+fun testDriverMe(
+    status: String = "approved",
+    online: Boolean = false,
+): DriverMe = DriverMe(
+    driver = DriverProfile(
+        userId = "u1", status = status, vehicleMake = "Toyota", vehicleModel = "Corolla",
+        vehicleColor = "Silver", plateNumber = "ABC123", seats = 4,
+    ),
+    online = online,
+)
+
+fun testOffer(
+    trip: Trip = testTrip(status = TripStatus.REQUESTED),
+    expiresInS: Int = 15,
+): TripOffer = TripOffer(
+    trip = trip, pickupName = "Ganaja", dropoffName = "Felele",
+    distanceToPickupM = 1200, expiresInS = expiresInS,
+)
+
+// ---- fakes -------------------------------------------------------------------
+
+/** In-memory SessionStore: no Android, no disk, instant. */
+class InMemorySessionStore(initial: Session? = null) : SessionStore {
+    private val _session = MutableStateFlow(initial)
+    override val session: Flow<Session?> = _session
+    override val state: Flow<SessionState> = _session.map { SessionState.Ready(it) }
+    override suspend fun current(): Session? = _session.value
+    override suspend fun save(s: Session) { _session.value = s }
+    override suspend fun clear() { _session.value = null }
+}
+
+/** RealtimeClient with a test-controlled event stream. Nothing ever connects. */
+class FakeRealtime(sessions: SessionStore) : RealtimeClient(
+    client = OkHttpClient(),
+    config = object : ApiConfig {
+        override val baseUrl = "http://localhost/"
+        override val debug = false
+    },
+    sessions = sessions,
+    json = testJson(),
+) {
+    private val flow = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 32)
+    override val events: SharedFlow<ServerEvent> = flow
+    fun emit(event: ServerEvent) { flow.tryEmit(event) }
+}
+
+/** Passkeys without the system sheet. */
+class FakePasskeys(api: TransporterApi) : Passkeys(api) {
+    var onSignIn: suspend (Activity) -> Session? = { null }
+    var onCreate: suspend (Activity) -> Boolean = { true }
+    override suspend fun signIn(activity: Activity): Session? = onSignIn(activity)
+    override suspend fun create(activity: Activity): Boolean = onCreate(activity)
+}
+
+/**
+ * TransporterApi whose every call is a replaceable lambda. Nothing touches the
+ * network. Defaults are harmless successes so a test only sets what it asserts.
+ */
+class FakeTransporterApi : TransporterApi {
+    var onRequestOtp: suspend (EmailBody) -> Unit = {}
+    var onVerifyOtp: suspend (VerifyBody) -> Session = { testSession() }
+    var onRefresh: suspend (RefreshBody) -> Session = { testSession() }
+    var onLogout: suspend (RefreshBody) -> Unit = {}
+    var onPasskeyLoginBegin: suspend () -> PasskeyLoginBegin = {
+        PasskeyLoginBegin("ceremony-1", JsonObject(emptyMap()))
+    }
+    var onPasskeyLoginFinish: suspend (String, RequestBody) -> Session = { _, _ -> testSession() }
+    var onPasskeyRegisterBegin: suspend () -> PasskeyRegisterBegin = {
+        PasskeyRegisterBegin(JsonObject(emptyMap()))
+    }
+    var onPasskeyRegisterFinish: suspend (String, RequestBody) -> PasskeyInfo = { _, _ ->
+        PasskeyInfo(1, "phone")
+    }
+    var onMe: suspend () -> User = { testUser() }
+    var onUpdateMe: suspend (UpdateMeBody) -> User = { testUser() }
+    var onPickupPoints: suspend (String?) -> PointsResponse = { PointsResponse(emptyList()) }
+    var onQuote: suspend (Long, Long, Int) -> Quote = { _, _, seats ->
+        Quote(fareKobo = 85000, distanceM = 12000, durationS = 900, seats = seats, estimated = false)
+    }
+    var onRequestTrip: suspend (RequestTripBody) -> Trip = { testTrip() }
+    var onTrips: suspend () -> TripsResponse = { TripsResponse(emptyList()) }
+    var onTrip: suspend (String) -> TripView = { testTripView() }
+    var onCancelTrip: suspend (String, CancelBody) -> Trip = { id, _ ->
+        testTrip(id = id, status = TripStatus.CANCELLED)
+    }
+    var onAcceptTrip: suspend (String) -> TripView = { testTripView(status = TripStatus.IN_PROGRESS) }
+    var onDeclineTrip: suspend (String) -> Unit = {}
+    var onArrived: suspend (String) -> Trip = { id -> testTrip(id = id, status = TripStatus.DRIVER_ARRIVED) }
+    var onStartTrip: suspend (String) -> Trip = { id -> testTrip(id = id, status = TripStatus.IN_PROGRESS) }
+    var onCompleteTrip: suspend (String) -> Trip = { id -> testTrip(id = id, status = TripStatus.COMPLETED) }
+    var onApplyAsDriver: suspend (ApplyBody) -> Unit = {}
+    var onDriverMe: suspend () -> DriverMe = { testDriverMe() }
+    var onGoOnline: suspend (LatLngBody) -> Unit = {}
+    var onGoOffline: suspend () -> Unit = {}
+    var onWallet: suspend () -> Wallet = { Wallet(0) }
+    var onVirtualAccount: suspend () -> VirtualAccount = {
+        VirtualAccount("kuda", "0123456789", "Transporter/Ada Obi", "Kuda MFB")
+    }
+
+    override suspend fun requestOtp(body: EmailBody) = onRequestOtp(body)
+    override suspend fun verifyOtp(body: VerifyBody): Session = onVerifyOtp(body)
+    override suspend fun refresh(body: RefreshBody): Session = onRefresh(body)
+    override suspend fun logout(body: RefreshBody) = onLogout(body)
+    override suspend fun passkeyLoginBegin(): PasskeyLoginBegin = onPasskeyLoginBegin()
+    override suspend fun passkeyLoginFinish(ceremonyId: String, credential: RequestBody): Session =
+        onPasskeyLoginFinish(ceremonyId, credential)
+    override suspend fun passkeyRegisterBegin(): PasskeyRegisterBegin = onPasskeyRegisterBegin()
+    override suspend fun passkeyRegisterFinish(name: String, credential: RequestBody): PasskeyInfo =
+        onPasskeyRegisterFinish(name, credential)
+    override suspend fun me(): User = onMe()
+    override suspend fun updateMe(body: UpdateMeBody): User = onUpdateMe(body)
+    override suspend fun pickupPoints(city: String?): PointsResponse = onPickupPoints(city)
+    override suspend fun quote(from: Long, to: Long, seats: Int): Quote = onQuote(from, to, seats)
+    override suspend fun requestTrip(body: RequestTripBody): Trip = onRequestTrip(body)
+    override suspend fun trips(): TripsResponse = onTrips()
+    override suspend fun trip(id: String): TripView = onTrip(id)
+    override suspend fun cancelTrip(id: String, body: CancelBody): Trip = onCancelTrip(id, body)
+    override suspend fun acceptTrip(id: String): TripView = onAcceptTrip(id)
+    override suspend fun declineTrip(id: String) = onDeclineTrip(id)
+    override suspend fun arrived(id: String): Trip = onArrived(id)
+    override suspend fun startTrip(id: String): Trip = onStartTrip(id)
+    override suspend fun completeTrip(id: String): Trip = onCompleteTrip(id)
+    override suspend fun applyAsDriver(body: ApplyBody) = onApplyAsDriver(body)
+    override suspend fun driverMe(): DriverMe = onDriverMe()
+    override suspend fun goOnline(body: LatLngBody) = onGoOnline(body)
+    override suspend fun goOffline() = onGoOffline()
+    override suspend fun wallet(): Wallet = onWallet()
+    override suspend fun virtualAccount(): VirtualAccount = onVirtualAccount()
+}

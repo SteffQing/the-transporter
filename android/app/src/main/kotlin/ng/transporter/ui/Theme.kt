@@ -1,0 +1,179 @@
+package ng.transporter.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+
+// Every colour, size and radius here comes from Tokens.kt, which is generated
+// from packages/tokens/tokens.json. To rebrand, edit that JSON, never this file.
+
+// Inter per the design direction. To ship it, add res/font/inter.ttf and swap
+// this for FontFamily(Font(R.font.inter)). Until then: the system sans.
+val AppFont: FontFamily = FontFamily.SansSerif
+
+private fun TypeToken.style(color: Color = TColor.text) = TextStyle(
+    fontFamily = AppFont, fontSize = size.sp, fontWeight = weight, lineHeight = lineHeight.em, color = color,
+)
+
+/** Named text styles from the design direction (Title 36, Time 28, Price 24...). */
+object TText {
+    val title @Composable get() = TType.title.style()
+    val time @Composable get() = TType.time.style()
+    val price @Composable get() = TType.price.style()
+    val bodyStrong @Composable get() = TType.bodyStrong.style()
+    val body @Composable get() = TType.body.style()
+    val caption @Composable get() = TType.caption.style(TColor.textMuted)
+}
+
+@Composable
+fun TransporterTheme(content: @Composable () -> Unit) {
+    // Light only: the design direction picks a light theme for sunlight readability.
+    val colors = lightColorScheme(
+        primary = TColor.primary,
+        onPrimary = TColor.onPrimary,
+        primaryContainer = TColor.primaryTint,
+        onPrimaryContainer = TColor.primary,
+        background = TColor.background,
+        onBackground = TColor.text,
+        surface = TColor.background,
+        onSurface = TColor.text,
+        surfaceVariant = TColor.surface,
+        onSurfaceVariant = TColor.textMuted,
+        outline = TColor.border,
+        outlineVariant = TColor.border,
+        error = TColor.danger,
+        onError = TColor.onPrimary,
+    )
+    val typography = Typography(
+        displaySmall = TType.title.style(),
+        headlineMedium = TType.time.style(),
+        headlineSmall = TType.price.style(),
+        titleMedium = TType.bodyStrong.style(),
+        bodyLarge = TType.body.style(),
+        bodyMedium = TType.body.style(),
+        bodySmall = TType.caption.style(TColor.textMuted),
+        labelLarge = TType.bodyStrong.style(),
+    )
+    val shapes = Shapes(
+        small = RoundedCornerShape(TRadius.button),
+        medium = RoundedCornerShape(TRadius.card),
+        large = RoundedCornerShape(TRadius.card),
+    )
+    MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+}
+
+/** The one blue action on a screen. 52dp tall per the touch tokens. */
+@Composable
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, loading: Boolean = false, enabled: Boolean = true) {
+    Button(
+        onClick = onClick,
+        enabled = enabled && !loading,
+        shape = RoundedCornerShape(TRadius.button),
+        colors = ButtonDefaults.buttonColors(containerColor = TColor.primary, contentColor = TColor.onPrimary),
+        modifier = modifier.fillMaxWidth().height(TTouch.primaryButton),
+    ) {
+        if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TColor.onPrimary)
+        else Text(text, style = TText.bodyStrong.copy(color = TColor.onPrimary))
+    }
+}
+
+/** White with a blue outline. */
+@Composable
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(TRadius.button),
+        border = BorderStroke(1.dp, TColor.primary),
+        modifier = modifier.fillMaxWidth().height(TTouch.min),
+    ) { Text(text, style = TText.bodyStrong.copy(color = TColor.primary)) }
+}
+
+/** Red text, only for cancellations. */
+@Composable
+fun DestructiveButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier.height(TTouch.min)) {
+        Text(text, style = TText.bodyStrong.copy(color = TColor.danger))
+    }
+}
+
+enum class Tone { Primary, Success, Danger, Neutral }
+
+/** Pill badge: 10% tint background, coloured text. Always words, never colour alone. */
+@Composable
+fun Badge(text: String, tone: Tone, modifier: Modifier = Modifier) {
+    val (bg, fg) = when (tone) {
+        Tone.Primary -> TColor.primaryTint to TColor.primary
+        Tone.Success -> TColor.successTint to TColor.success
+        Tone.Danger -> TColor.dangerTint to TColor.danger
+        Tone.Neutral -> TColor.textMutedTint to TColor.textMuted
+    }
+    Text(
+        text,
+        style = TText.caption.copy(color = fg, fontWeight = TType.bodyStrong.weight),
+        modifier = modifier.background(bg, RoundedCornerShape(TRadius.pill)).padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
+
+/** Standard screen column with the 20dp screen margin. */
+@Composable
+fun ScreenColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(TSpace.screen),
+        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+        content = content,
+    )
+}
+
+/** Cloud-surface card with a Line border, radius 16. */
+@Composable
+fun Card(modifier: Modifier = Modifier, selected: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.material3.Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(TRadius.card),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = TColor.surface),
+        border = BorderStroke(1.dp, if (selected) TColor.primary else TColor.border),
+    ) { Column(Modifier.padding(TSpace.md), verticalArrangement = Arrangement.spacedBy(TSpace.xs), content = content) }
+}
+
+@Composable
+fun ErrorText(message: String?) {
+    if (message != null) Text(message, style = TText.body.copy(color = TColor.danger))
+}
+
+/** Label on the left, value on the right (price rows, summaries). */
+@Composable
+fun SpreadRow(label: String, value: String, valueStyle: TextStyle = TText.price) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+        Text(label, style = TText.caption)
+        Text(value, style = valueStyle)
+    }
+}

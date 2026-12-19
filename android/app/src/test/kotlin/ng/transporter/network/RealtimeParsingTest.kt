@@ -1,0 +1,57 @@
+package ng.transporter.network
+
+import kotlinx.serialization.json.Json
+import ng.transporter.model.LatLng
+import ng.transporter.model.ServerEvent
+import ng.transporter.model.TripStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class RealtimeParsingTest {
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    @Test
+    fun parsesDriverLocation() {
+        val e = parseServerEvent("""{"type":"driver.location","data":{"lat":7.8,"lng":6.74}}""", json)
+        assertEquals(ServerEvent.DriverLocation(LatLng(7.8, 6.74)), e)
+    }
+
+    @Test
+    fun parsesOfferExpired() {
+        val e = parseServerEvent("""{"type":"trip.offer_expired","data":{"trip_id":"t1"}}""", json)
+        assertEquals(ServerEvent.OfferExpired("t1"), e)
+    }
+
+    @Test
+    fun parsesOffer() {
+        val text = """{"type":"trip.offer","data":{
+            "trip":{"id":"t1","rider_id":"u1","pickup_point_id":1,"dropoff_point_id":2,"seats":2,
+                    "status":"requested","fare_kobo":85000,"payment_method":"wallet"},
+            "pickup_name":"Ganaja","dropoff_name":"Felele","distance_to_pickup_m":1200,"expires_in_s":15}}"""
+        val e = parseServerEvent(text, json) as ServerEvent.Offer
+        assertEquals("t1", e.offer.trip.id)
+        assertEquals("Ganaja", e.offer.pickupName)
+        assertEquals("Felele", e.offer.dropoffName)
+        assertEquals(1200, e.offer.distanceToPickupM)
+        assertEquals(15, e.offer.expiresInS)
+    }
+
+    @Test
+    fun parsesAnyTripEventAsTripUpdated() {
+        val text = """{"type":"trip.started","data":{
+            "id":"t1","rider_id":"u1","pickup_point_id":1,"dropoff_point_id":2,"seats":1,
+            "status":"in_progress","fare_kobo":85000,"payment_method":"cash","extra":"ignored"}}"""
+        val e = parseServerEvent(text, json) as ServerEvent.TripUpdated
+        assertEquals("trip.started", e.type)
+        assertEquals(TripStatus.IN_PROGRESS, e.trip.status)
+    }
+
+    @Test
+    fun ignoresUnknownTypesMalformedJsonAndIncompleteEvents() {
+        assertNull(parseServerEvent("""{"type":"heartbeat","data":{}}""", json))
+        assertNull(parseServerEvent("not json", json))
+        assertNull(parseServerEvent("""{"type":"trip.offer","data":{}}""", json))
+        assertNull(parseServerEvent("""{"data":{}}""", json))
+    }
+}

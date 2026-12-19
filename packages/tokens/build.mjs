@@ -1,7 +1,7 @@
 // Turns tokens.json into one file per platform. Run: npm run build
 //   dist/tokens.css   CSS custom properties (web apps, landing)
 //   dist/tokens.ts    typed object (web apps that need values in JS)
-//   android/.../Tokens.kt  Kotlin constants (both Android apps via core:designsystem)
+//   android/.../Tokens.kt  Kotlin constants (the Android app)
 // Generated files are committed so the apps build without running this.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -53,7 +53,7 @@ writeFileSync(resolve(here, "dist/tokens.ts"), ts);
 const kt = (hex) => "Color(0xFF" + hex.slice(1).toUpperCase() + ")";
 const lines = [
   `// ${banner}`,
-  "package ng.transporter.core.designsystem",
+  "package ng.transporter.ui",
   "",
   "import androidx.compose.ui.graphics.Color",
   "import androidx.compose.ui.text.font.FontWeight",
@@ -84,6 +84,6 @@ const lines = [
   `const val FONT_FAMILY = "${t.font.family}"`,
   "",
 ];
-const ktPath = resolve(here, "../../android/core/designsystem/src/main/kotlin/ng/transporter/core/designsystem/Tokens.kt");
+const ktPath = resolve(here, "../../android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt");
 writeFileSync(ktPath, lines.join("\n"));
 console.log("tokens built: dist/tokens.css, dist/tokens.ts, android Tokens.kt");

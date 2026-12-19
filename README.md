@@ -5,7 +5,7 @@ route and pay after the driver approves.
 
 ```
 backend/     Go API. Start at cmd/api/main.go
-android/     Kotlin apps (passenger and driver)
+android/     Kotlin Android app (passenger and driver in one app)
 web/admin/   admin dashboard (Vite + React)
 packages/    shared design tokens (change a colour once, every app follows)
 docs/        api.md, trip-lifecycle.md, review.md (decisions to check), backups.md
