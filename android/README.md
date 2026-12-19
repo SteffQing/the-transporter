@@ -1,11 +1,9 @@
 # Android app
 
-> **Out of date.** The screens were written for the earlier on-demand design
-> (quotes, going online, wallets). The backend has since moved to planned
-> trips (see `docs/api.md`), so the trip, home and onboarding screens call
-> endpoints that no longer exist. Sign-in, the network layer, the map and
-> the theme still apply; the screens are due a rebuild against the new API
-> and the designs.
+> **Partly out of date.** The splash and onboarding flow are built against the
+> current planned-trips API and the designs in `docs/design/`. The dashboard
+> screens (rider home/trip, driver home/trip) are still the old on-demand
+> screens and call endpoints that no longer exist — they are the next rebuild.
 
 One app for both passengers and drivers: **Transporter**. Kotlin, Jetpack
 Compose, Hilt, Retrofit, MapLibre (free OpenFreeMap tiles).
@@ -14,13 +12,14 @@ Compose, Hilt, Retrofit, MapLibre (free OpenFreeMap tiles).
 app/                     the whole app (one module)
   src/main/kotlin/ng/transporter/
     app/                 TransporterApp (Application) and MainActivity (navigation)
-    auth/                email OTP + passkey sign-in
-    rider/               passenger screens: pick points, request, follow the trip live
-    driver/              driver screens: onboarding, go online, accept offers, run the trip
-      LocationService    foreground service streaming GPS while online
+    onboarding/          splash, intro, create account, email code, passkey offer,
+                         login, driver ID check, your car, done screens
+    auth/                passkeys (Android Credential Manager)
+    rider/               passenger dashboard placeholders (old on-demand flow)
+    driver/              driver dashboard placeholders, LocationService (foreground GPS)
     model/               data classes matching docs/api.md
     network/             Retrofit API, WebSocket client, session + token refresh
-    ui/                  theme, tokens, shared UI pieces, TransporterMap
+    ui/                  theme, tokens, forms, onboarding art, TransporterMap
 ```
 
 Each screen is an `XScreen.kt` (UI only) plus an `XViewModel.kt` (state and
@@ -28,12 +27,13 @@ API calls), both in the same folder.
 
 ## Who sees what
 
-A new account is a passenger (`role = rider`) and opens on the passenger home.
-"Drive with us" on that screen starts driver onboarding in the same app. Once
-the account is a driver (`role = driver`), the app opens on the driver side
-(onboarding until approved, then driver home). A driver can switch to the
-passenger side from "Switch to riding"; the backend lets a driver book a seat
-too.
+First launch: splash → 3-slide intro (role choice on slide 2) → Create account
+(full name, email, phone) → 6-digit email code → optional passkey offer →
+"Done, Rider!" for passengers, or for drivers an NIN/selfie ID check and the
+"Your car" form (which applies them as a driver). Returning signed-out users go
+from splash to Login: **Sign in with passkey** first, email code as fallback.
+Signed-in users land on the rider or driver home by account role. Full spec:
+`docs/design/ONBOARDING_FLOW.md`.
 
 ## Run
 

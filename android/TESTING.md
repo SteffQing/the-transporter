@@ -25,10 +25,11 @@ Decided so far:
 | Emulator smoke | Real Android runtime: launch, MapLibre rendering, GPS foreground service, Credential Manager / passkeys | `androidTest` + Compose test rule, API 30 emulator | `app/src/androidTest/` |
 | Build & size | Release AAB/APK build with R8 + shrinking; artifact sizes printed to the job summary | Gradle on CI | `.github/workflows/ci.yml` |
 
-### What is already written (this foundation batch)
+### What is already written
 
-104 JVM tests + 1 emulator smoke test:
+180 JVM tests + 1 emulator smoke test:
 
+**Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
   nested driver/location, unknown fields ignored).
 - `network/NetworkUtilsTest` — every branch of `Throwable.userMessage()`.
@@ -39,30 +40,49 @@ Decided so far:
   → new session saved, refresh failure → session cleared and call fails.
 - `network/TransporterApiTest` — request method/path/JSON body and response decoding for
   representative endpoints.
-- `auth/SignInViewModelTest` — 14 cases: email trim/clear error, send code, code filter,
-  verify success/fail, passkey off/on/cancel, passkey add success/fail, change email.
-- `rider/HomeViewModelTest` — 14 cases: load, resume open trip, failure, quote on
-  pickup/dropoff, same-point error, seat clamping + re-quote, payment toggle, name,
-  request trip wallet/cash/failure, top-up with/without name.
-- `rider/TripViewModelTest` — 7 cases: load + stops, failure, cancel + reload, location
-  event, trip update for this trip / another trip, cancel failure.
-- `driver/OnboardingViewModelTest` — 11 cases: EVERY onboarding state (apply, pending,
-  approved, suspended, 404, failure), check-again, form update, submit success (all API
-  bodies + session refresh), submit failure.
-- `driver/DriverHomeViewModelTest` — 10 cases: online state, resume open trip, go
-  offline success/failure, offer event, countdown ticks + expiry, accept, decline,
-  offer-expired for this trip / another trip.
-- `driver/DriverTripViewModelTest` — 8 cases: load, each `next()` transition, no-op when
-  finished, cancel reason, action failure, trip update reload.
-- `ui/ComponentsTest` — 12 cases: every shared component, button clicks, disabled,
-  loading, all badge tones, error text shown/hidden, row/card/column rendering.
-- `androidTest/AppSmokeTest` — fresh launch lands on the sign-in screen.
+- `ui/ComponentsTest` — every shared component and button state.
 
-Not written yet (deliberately): Compose UI tests for the **old** home/trip/onboarding
-screen composables. Those screens are being replaced by the planned-trips screens in the
-Figma designs; writing "every button" tests for them now would be thrown away. Their
-ViewModels and logic are covered above. From here on, every rebuilt screen ships with
-its UI test in the same PR.
+**Splash + onboarding flow** (rebuilt against the planned-trips API and the designs)
+- `onboarding/ValidationTest` (9) — email, name, Nigerian phone normalisation, seats,
+  first name, draft reset, route mapping, countdown format, intro-seen prefs store.
+- `onboarding/SplashViewModelTest` (5) — routing for signed-out first run / returning,
+  rider, driver; minimum show time.
+- `onboarding/IntroViewModelTest` (7) — slides, role required on slide 2, role stored
+  + intro marked seen on Get Started, back navigation, page clamping.
+- `onboarding/CreateAccountViewModelTest` (7) — privacy version fetch, validation,
+  trimming, OTP request success/failure, draft capture, prefill.
+- `onboarding/CodeViewModelTest` (14) — 1:00 resend countdown, digit filter, signup rider
+  and driver routes, passkey-offer skip when a passkey exists, login routes by role,
+  wrong-code copy (401), network failure, stale-consent retry, resend success/before-time/failure.
+- `onboarding/PrivacyViewModelTest` (2) — privacy notice load, failure + retry.
+- `onboarding/LoginViewModelTest` (9) — passkey sign-in rider/driver/cancel/no-passkey/
+  network failure, email-code validation + success/failure.
+- `onboarding/PasskeyOfferViewModelTest` (5) — Not now, add success, user backs out,
+  failure then Not now, destination mapping.
+- `onboarding/DriverIdViewModelTest` (12) — consent doc load, agree → record consent →
+  start NIN → open URL → waiting, failure, check status approved/submitted/rejected
+  + note/failure, resume re-check, try again.
+- `onboarding/YourCarViewModelTest` (5) — plate uppercase, seats digits, validation,
+  apply + refresh success, failure, invalid no-op.
+- `onboarding/OnboardingEntryScreensTest` (16) — Compose UI tests for Splash, Intro
+  (all 3 slides, role gate, back, login link), Create account (sections, links,
+  validation, send, error, driver 1/4), Privacy, Login (passkey, email code, error),
+  Passkey offer (add, Not now, failure), Done Rider, Done Driver.
+- `onboarding/OnboardingAuthScreensTest` (4) — Code screen sections, enable at 6 digits,
+  signup rider/driver routes, wrong-code error, login mode hides progress.
+- `onboarding/DriverOnboardingScreensTest` (6) — ID check intro + Do it later, full
+  consent → browser → approved flow, cancel consent, rejected note + retry, Your car
+  sections + apply, error.
+
+**Older dashboard screens (placeholders until the dashboard rebuild)**
+- `rider/HomeViewModelTest` (14), `rider/TripViewModelTest` (7),
+  `driver/DriverHomeViewModelTest` (10), `driver/DriverTripViewModelTest` (8).
+
+**Emulator smoke**
+- `androidTest/AppSmokeTest` — fresh launch: splash → intro slide 1 shown.
+
+Not written yet: Compose UI tests for the **old** dashboard screen composables; they
+are replaced in the dashboard rebuild (their ViewModels are covered above).
 
 ## 2. Definition of done for a screen
 
@@ -182,6 +202,4 @@ Open:
    with that name, or do you prefer something like `needs-device`?
 2. **Visual checks:** do you want screenshot comparisons of screens (e.g. Roborazzi) or
    is behaviour + text assertions enough for now?
-3. **New screens:** when we go through the Figma designs, I'll map each design frame to
-   a row in section 3. Tell me which journeys are first (passenger booking or driver
-   publishing?).
+3. **Next screens:** splash + onboarding are built; the dashboard (home) is next.

@@ -27,11 +27,15 @@ import ng.transporter.model.Wallet
 import ng.transporter.network.ApiConfig
 import ng.transporter.network.ApplyBody
 import ng.transporter.network.CancelBody
+import ng.transporter.network.ConsentBody
 import ng.transporter.network.EmailBody
 import ng.transporter.network.LatLngBody
+import ng.transporter.network.LegalDocument
+import ng.transporter.network.NinLink
 import ng.transporter.network.PasskeyInfo
 import ng.transporter.network.PasskeyLoginBegin
 import ng.transporter.network.PasskeyRegisterBegin
+import ng.transporter.network.PasskeysResponse
 import ng.transporter.network.PointsResponse
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.RefreshBody
@@ -41,6 +45,8 @@ import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.TripsResponse
 import ng.transporter.network.UpdateMeBody
+import ng.transporter.network.VerificationCheck
+import ng.transporter.network.VerificationStatus
 import ng.transporter.network.VerifyBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
@@ -143,6 +149,19 @@ fun testOffer(
     distanceToPickupM = 1200, expiresInS = expiresInS,
 )
 
+fun testLegalDocument(
+    document: String = "privacy_notice",
+    version: String = "2026-11-14",
+    title: String = "Privacy notice",
+    text: String = "We keep your data safe.",
+): LegalDocument = LegalDocument(document = document, version = version, title = title, text = text)
+
+fun testCheck(
+    kind: String = "nin",
+    status: String = "submitted",
+    note: String = "",
+): VerificationCheck = VerificationCheck(kind = kind, status = status, note = note)
+
 // ---- fakes -------------------------------------------------------------------
 
 /** In-memory SessionStore: no Android, no disk, instant. */
@@ -168,6 +187,12 @@ class FakeRealtime(sessions: SessionStore) : RealtimeClient(
     private val flow = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 32)
     override val events: SharedFlow<ServerEvent> = flow
     fun emit(event: ServerEvent) { flow.tryEmit(event) }
+}
+
+/** Intro-seen flag without SharedPreferences. */
+class FakeIntroStore(var wasSeen: Boolean = false) : ng.transporter.onboarding.IntroStore {
+    override fun seen(): Boolean = wasSeen
+    override fun markSeen() { wasSeen = true }
 }
 
 /** Passkeys without the system sheet. */
@@ -197,6 +222,16 @@ class FakeTransporterApi : TransporterApi {
     var onPasskeyRegisterFinish: suspend (String, RequestBody) -> PasskeyInfo = { _, _ ->
         PasskeyInfo(1, "phone")
     }
+    var onPasskeys: suspend () -> PasskeysResponse = { PasskeysResponse(emptyList()) }
+    var onLegalDocument: suspend (String) -> LegalDocument = { doc ->
+        testLegalDocument(
+            document = doc,
+            title = if (doc == "identity_check") "Identity check" else "Privacy notice",
+        )
+    }
+    var onAcceptConsent: suspend (ConsentBody) -> Unit = {}
+    var onVerification: suspend () -> VerificationStatus = { VerificationStatus(emptyList(), "hosted") }
+    var onStartNin: suspend () -> NinLink = { NinLink("https://kyc.example/check", "2026-12-19T12:00:00Z") }
     var onMe: suspend () -> User = { testUser() }
     var onUpdateMe: suspend (UpdateMeBody) -> User = { testUser() }
     var onPickupPoints: suspend (String?) -> PointsResponse = { PointsResponse(emptyList()) }
@@ -233,6 +268,9 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun passkeyRegisterBegin(): PasskeyRegisterBegin = onPasskeyRegisterBegin()
     override suspend fun passkeyRegisterFinish(name: String, credential: RequestBody): PasskeyInfo =
         onPasskeyRegisterFinish(name, credential)
+    override suspend fun passkeys(): PasskeysResponse = onPasskeys()
+    override suspend fun legalDocument(document: String): LegalDocument = onLegalDocument(document)
+    override suspend fun acceptConsent(body: ConsentBody) = onAcceptConsent(body)
     override suspend fun me(): User = onMe()
     override suspend fun updateMe(body: UpdateMeBody): User = onUpdateMe(body)
     override suspend fun pickupPoints(city: String?): PointsResponse = onPickupPoints(city)
@@ -250,6 +288,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun driverMe(): DriverMe = onDriverMe()
     override suspend fun goOnline(body: LatLngBody) = onGoOnline(body)
     override suspend fun goOffline() = onGoOffline()
+    override suspend fun verification(): VerificationStatus = onVerification()
+    override suspend fun startNin(): NinLink = onStartNin()
     override suspend fun wallet(): Wallet = onWallet()
     override suspend fun virtualAccount(): VirtualAccount = onVirtualAccount()
 }

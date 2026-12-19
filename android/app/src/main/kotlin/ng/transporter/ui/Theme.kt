@@ -102,31 +102,39 @@ fun TransporterTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
 }
 
-/** The one blue action on a screen. 52dp tall per the touch tokens. */
+/** The one blue action on a screen: 52dp tall, pill shape (design core). */
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, loading: Boolean = false, enabled: Boolean = true) {
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
-        shape = RoundedCornerShape(TRadius.button),
-        colors = ButtonDefaults.buttonColors(containerColor = TColor.primary, contentColor = TColor.onPrimary),
+        shape = RoundedCornerShape(TRadius.pill),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = TColor.primary,
+            contentColor = TColor.onPrimary,
+            disabledContainerColor = TColor.surface,
+            disabledContentColor = TColor.textMuted,
+        ),
         modifier = modifier.fillMaxWidth().height(TTouch.primaryButton),
     ) {
         if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TColor.onPrimary)
-        else Text(text, style = TText.bodyStrong.copy(color = TColor.onPrimary))
+        else Text(text, style = TText.bodyStrong.copy(color = if (enabled) TColor.onPrimary else TColor.textMuted))
     }
 }
 
-/** White with a blue outline. */
+/** White with a blue outline, pill shape, same height as the primary button. */
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
     OutlinedButton(
         onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(TRadius.button),
-        border = BorderStroke(1.dp, TColor.primary),
-        modifier = modifier.fillMaxWidth().height(TTouch.min),
-    ) { Text(text, style = TText.bodyStrong.copy(color = TColor.primary)) }
+        enabled = enabled && !loading,
+        shape = RoundedCornerShape(TRadius.pill),
+        border = BorderStroke(1.5.dp, if (enabled) TColor.primary else TColor.border),
+        modifier = modifier.fillMaxWidth().height(TTouch.primaryButton),
+    ) {
+        if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TColor.primary)
+        else Text(text, style = TText.bodyStrong.copy(color = if (enabled) TColor.primary else TColor.textMuted))
+    }
 }
 
 /** Red text, only for cancellations. */

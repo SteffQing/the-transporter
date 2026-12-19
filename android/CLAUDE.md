@@ -3,10 +3,11 @@
 One app for passengers and drivers: Gradle module `:app`, package root `ng.transporter`.
 Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target 35, Java 17.
 
-**State of the code:** the screens still implement the old on-demand flow and call
-endpoints that no longer exist (see `README.md`). The backend moved to planned trips
-(`docs/api.md`), and the Figma designs for the rebuild are in `docs/design/`. The
-network layer, session storage, sign-in, theme and tokens are current and tested.
+**State of the code:** the **splash and onboarding flow** are built against the
+planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDING_FLOW.md`).
+The **dashboard** screens (rider home/trip, driver home/trip) are still the old
+on-demand placeholders that call endpoints that no longer exist — the next rebuild.
+The network layer, session storage, theme and tokens are current and tested.
 
 ## Build & test — CI is the only build machine
 
@@ -37,13 +38,17 @@ Workflows:
 
 Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per area:
 
-    app/       TransporterApp (Application + Hilt AppModule), MainActivity (AppNavHost)
-    auth/      SignInScreen/ViewModel, Passkeys
-    rider/     passenger screens + view models (old on-demand flow)
-    driver/    driver screens + view models, LocationService (foreground GPS)
-    model/     @Serializable data classes matching docs/api.md
-    network/   TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
-    ui/        Theme.kt (components), Tokens.kt (generated — never edit by hand), TransporterMap.kt
+    app/          TransporterApp (Application + Hilt AppModule), MainActivity (AppNavHost)
+    onboarding/   Routes, splash, intro carousel, create account, email code, privacy,
+                  passkey offer, login, driver ID check, your car, done screens (+ draft/validation)
+    auth/         Passkeys (Credential Manager wrapper used by onboarding)
+    rider/        passenger dashboard placeholders (old on-demand flow — rebuild next)
+    driver/       driver dashboard placeholders, LocationService (foreground GPS)
+    model/        @Serializable data classes matching docs/api.md
+    network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
+    ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput, StepProgress,
+                  BackButton, OrDivider), OnboardingArt.kt (hand-built vector art), Tokens.kt
+                  (generated — never edit by hand), TransporterMap.kt
 
 Tests mirror this under `app/src/test/kotlin/ng/transporter/...`; shared fakes and sample
 builders live in `app/src/test/kotlin/ng/transporter/testing/Fakes.kt`.
@@ -52,11 +57,18 @@ Test plan and per-screen checklist: `TESTING.md`.
 
 ## App rules
 
-- **One app, one role-aware graph** (`MainActivity.kt`): signed out → `signin`;
-  session `role == "rider"` → `rider/home`; `role == "driver"` → `driver/onboarding`
-  (which moves itself to `driver/home` once approved). Rider home has "Drive with us" →
-  `driver/onboarding`; driver home has "Switch to riding" → `rider/home` (the backend
-  lets a driver book a seat: passenger routes are `g.User`).
+- **One app, one navigation graph** (`MainActivity.kt`, routes in
+  `onboarding/Routes.kt`): start at `splash`. Signed in → `rider/home` or `driver/home`
+  by session role. Signed out → first launch (intro not seen): intro carousel → create
+  account → email code → optional passkey offer → `done/rider` or (driver) `driver/id`
+  → `driver/car` → `done/driver`. Returning (intro seen): `login` (passkey first, email
+  code fallback). Session cleared in the dashboard area → back to `login`. The two
+  dashboard screens are placeholders until the dashboard rebuild.
+- **Onboarding state**: `OnboardingDraft` (Hilt singleton) carries role, name, phone,
+  email and privacy-notice version across the flow; `IntroStore` remembers the intro
+  was seen. `CodeViewModel` saves the session, PATCHes name/phone, records the privacy
+  consent and decides the next route (passkey offer only when `/v1/auth/passkeys` is
+  empty). Real backend calls only — no mocks in production.
 - **Screens** are `XScreen.kt` (UI) + `XViewModel.kt` (state + API) in the same folder.
   Screens accept `vm: XViewModel = hiltViewModel()` so tests can pass a constructed VM.
   For any screen that renders `TransporterMap`, keep a map slot parameter (a composable

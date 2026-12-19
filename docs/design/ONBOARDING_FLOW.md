@@ -1,136 +1,143 @@
-# Onboarding flow — locked spec (iteration 1)
+# Onboarding flow — locked spec
 
-Scope for this round: **splash → intro → create account / login → email code
-→ passkey offer → role-specific ending.** Everything after onboarding
-("Find a trip", driver home, trips, payment) is out of scope here.
+Scope: **splash → intro → create account / login → email code → passkey offer
+→ role-specific ending.** The dashboard (home) is next, separately.
 
-Visual values (colour, headers, sizes, radii, spacing) come from
-`DESIGN_CORE.md` / `packages/tokens/tokens.json` — not repeated as hex in
-this spec.
+**Status:** implemented in the Android app (`ng.transporter.onboarding`), with
+ViewModel and Compose screen tests. Visual values come from `DESIGN_CORE.md` /
+`packages/tokens/tokens.json`.
 
 ## Locked decisions
 
-1. **Splash = `iPhone 16 - 12`** (flat Trust Blue background, centred logo +
-   "THE TRANSPORTER"). Discard 13.
-2. **Auth = email OTP + passkeys, as suggested.** No passwords, no Google
-   sign-in, no "Forgot password". Returning users sign in with a passkey
-   first (one tap, unlocked by fingerprint/face/screen lock); email code is
-   the fallback and the way new users sign up.
-3. **Scope = onboarding only for now.**
+1. **Splash = `01-splash.png`** (flat Trust Blue, centred mark + "THE
+   TRANSPORTER"). One logo lockup; the clipped bottom wordmark was dropped.
+2. **Auth = email OTP + passkeys.** No passwords, no Google sign-in, no
+   "Forgot password". Returning users sign in with a passkey first (unlocked
+   by fingerprint/face/screen lock); email code is the fallback and the way
+   new users sign up.
+3. **Sharing your trip is in** — "Share your trip live — Loved ones can
+   follow along" stays on slide 3. The backend share link / public page is
+   still to be built (not in `docs/api.md` yet); onboarding just describes it.
+4. **Scope = onboarding only** for now; dashboard tomorrow.
+5. Decisions taken from the open questions: driver path includes **Your car**
+   + **Done, Driver!** (the backend only makes an account a driver on
+   `POST /v1/driver/apply`); **Terms link dropped** (only the Privacy Notice
+   exists in the backend); intro slide 1 uses the map illustration (`02`);
+   **back arrows removed** once the account exists (Done, ID check, Your car).
 
 ### Passkey vs "fingerprint login" (for copy)
 
 A **passkey** is a credential created by the server (WebAuthn) and kept by the
 phone's credential provider (Google Password Manager, or a password manager /
 security key). The phone asks for fingerprint / face / screen lock only to
-unlock it. Because the server verifies a signature, a stolen phone can't use
-it without the lock, and it works across the user's devices if their provider
-syncs it. "Enable fingerprint to log in" is a different, device-local feature
-(wrap a stored token in Android Keystore behind `BiometricPrompt`); it does
-not work on a new phone and isn't what the backend supports today. So in the
-UI say **"Sign in with passkey"** and explain it with "uses your fingerprint,
-face or screen lock" — don't call it "fingerprint login".
+unlock it. The server verifies a signature, and it can sync to the user's
+other devices through their provider. "Enable fingerprint to log in" is a
+different, device-local feature (wrap a stored token in Android Keystore
+behind `BiometricPrompt`); it doesn't work on a new phone. UI copy therefore
+says **"Sign in with passkey"** and explains it with "uses your fingerprint,
+face or screen lock".
 
-Passkeys need the real https domain + `deploy/assetlinks.json`
-(see `deploy/README.md`); on local dev the system sheet may be unavailable,
-so the email-code path must always be visible.
+Passkeys need the real https domain + `deploy/assetlinks.json`; on local dev
+the system sheet may be unavailable, so the email-code path is always shown.
 
-## Reference export per screen
+## Exports in use (`docs/design/`)
 
-| # | Screen | Use export | Changes before build |
+| File | Screen |
+|---|---|
+| `01-splash.png` | Splash |
+| `02-intro-share-journey.png` | Intro slide 1 — "Share the Journey" |
+| `03-intro-role-choice.png` | Intro slide 2 — "How do you want to use the app?" |
+| `04-intro-trust.png` | Intro slide 3 — "Travel with people you can Trust" |
+| `05-create-account.png` | Create account (step 1) |
+| `06-check-email.png` | Check your email (step 2) |
+| `07-otp-states.png` | OTP cells: empty / typing / filled / error |
+| `08-done-rider.png` | Done, Rider! (step 3/3) |
+| `09-driver-id-check.png` | One Step Before You Drive (driver step 3/4) |
+| `10-login-legacy.png` | Old "Welcome Back" with password/Google — **keep only as a layout reference**; the app implements the redrawn passkey + email-code layout below |
+| `11-nav-floating-pill.png` | Bottom nav (dashboard, not in this round) |
+| `12-dashboard-home-boarding-pass.png` | Dashboard home variant B (dashboard, not in this round) |
+
+Duplicates and superseded iterations were removed (they stay in git history).
+`10-login-legacy.png` still needs a redraw in Figma to match the shipped
+passkey-first login.
+
+## Screens (as shipped)
+
+| # | Screen | Reference | What it does |
 |---|---|---|---|
-| 01 | Splash | `iPhone 16 - 12` | Bottom wordmark is clipped to "RANSPORTER" — fix alignment or drop the bottom lockup (one logo is enough). No spinner. ~1s while session loads. |
-| 02 | Intro 1 — "Share the Journey" | `iPhone 16 - 8` (recommended over 11) | Fix "emptyseats" → "empty seats". Primary "Continue", link "Already have an account? Login". |
-| 03 | Intro 2 — role choice | `iPhone 16 - 9` (recommended over 14: full-width rows, readable, has the "ID Check" badge) | Start with **no option selected** and Continue disabled until one is picked (or default "I need a ride" — but explicit is safer). Copy: "Pick one for now. You can change this later." ("switch anytime" is only true for riding; driving needs checks). Explain "ID Check" means drivers verify their ID before their first trip. |
-| 04 | Intro 3 — "Travel with people you can Trust" | `iPhone 16 - 10` (recommended over 15) | Rewrite the three cards to what the backend actually does:<br>• "Verified phone and ID / Drivers confirm NIN with a selfie" → **"Verified ID / Drivers confirm their NIN with a selfie"** (we verify email, not phone).<br>• "Share your trip live / Loved ones can follow along" → **"Pay after approval / Send the fare once the driver accepts your seat"** (no live-sharing feature exists).<br>• "Rated after every trip / Drivers and riders rate each other" ✓ keep.<br>Fix "emptyseats" → "empty seats". CTA "Get Started". |
-| 05 | Create account (1/3) | `iPhone 16 - 18` (discard 5: Google + password + confirm password) | Fields: **Full name, Email address, Phone number (+234)**. Remove Password. "We'll send your code here" helper under email in `textMuted` (it isn't a link). Legal line: **"By continuing, you agree to our Privacy Policy."** — link opens `/v1/legal/privacy_notice`; drop "Terms" until a Terms document exists in the backend. Continue disabled until valid; back arrow returns to the role slide. |
-| 06 | Check your email (2/3) | `iPhone 16 - 19` + states in `Frame 159` | Six OTP cells. Use the **digits** state (not masked dots). Error state from `Frame 159`: red cells + icon + "Incorrect code, please check and try again." Resend timer **1:00** (backend allows one code per minute; 0:45 would hit a 429). "Wrong email address? Change it" → back to 05 with fields kept. Button "Verify your Email" disabled under 6 digits, spinner while verifying. "Didn't receive the email? Check your spam folder" stays helper text, not blue. |
-| 07 | **Passkey offer (NEW — missing)** | — | After the first successful email-code sign-in when the account has no passkey. Heading "Sign in faster next time"; body "Use your fingerprint, face or screen lock with a passkey. No code to wait for." Primary **"Add passkey"**; secondary **"Not now"**. System sheet handles the rest. Failure → continue and show a non-blocking note. Needs frames: default, adding (loading), failed. |
-| 08 | Done, Rider (3/3) | `iPhone 16 - 17` | "You are all set, Tunde." (add comma). Remove the back arrow — the account already exists; back has nowhere to go. CTA "Find a trip" → passenger home. |
-| 09 | One Step Before You Drive (3/3) | `iPhone 16 - 22` (recommended over 23 — left-aligned heading matches 05/06; 23's centred style matches 08) | Keep copy. "Verify my ID" → identity-check consent text (`/v1/legal/identity_check`, recorded) → hosted NIN page opens in the browser. Needs frames for: opening/waiting, submitted/pending, rejected with reviewer note + retry, approved. "Do it later" continues onboarding without it. |
-| 10 | **Your car (NEW — missing)** | — | Backend only makes an account a driver on `POST /v1/driver/apply` with vehicle details: make, model, colour, plate number, seats. Add this step (heading "Tell us about your car", 5 fields, Continue) for the "I'm driving" path — without it that path leaves the user as a rider. |
-| 11 | **Done, Driver! (NEW — missing)** | — | Mirror of 08: check mark, "Done, Driver!", "You're ready to post your first trip", CTA. Note: licence and vehicle document uploads (licence photo/number; vehicle photos, insurance, ownership) are still required before the driver can publish — outside this round, but must be designed before the driver flow is complete. |
-| 12 | Login (returning) | `iPhone 16 - 6` redrawn | Heading "Welcome Back"; subtitle "Sign in to continue". Primary **"Sign in with passkey"** (no typing; sheet lists saved passkeys). Divider "or". Email address field + **"Email me a code"** → 06 (without the 1/3–2/3 signup bars). Link "New here? Create an account". Remove Google, Password, "Forgot Password?". Errors: no passkey on device → message pointing to email code; user cancels sheet → stay silently. |
+| 01 | Splash | `01-splash.png` | Blue screen, mark + wordmark, ≥ 0.8 s while the session loads. Signed in → home by role; signed out + intro unseen → intro; signed out + intro seen → Login. |
+| 02 | Intro 1 | `02-intro-share-journey.png` | Map illustration, "Share the Journey", 3 dots, Continue, "Already have an account? Login". Copy "empty seats" fixed. |
+| 03 | Intro 2 — role | `03-intro-role-choice.png` | "I need a ride" / "I'm driving" (with "ID Check" badge). Starts unselected; Continue disabled until a pick. Copy: "Pick one for now. You can change this later." Back arrow returns to slide 1. |
+| 04 | Intro 3 | `04-intro-trust.png` | Three cards: "Verified ID — Drivers confirm their NIN with a selfie", "Share your trip live — Loved ones can follow along", "Rated after every trip — Drivers and riders rate each other". Get Started → Create account (marks intro seen, stores role). |
+| 05 | Create account | `05-create-account.png` | Full name, Email address ("We'll send your code here"), Phone number (+234), "By continuing, you agree to our Privacy Policy." (opens Privacy screen). No password, no Google. Continue enabled only when name/email/phone are valid (0803… or +234…). For drivers the counter is 1/4, for riders 1/3. |
+| 06 | Check your email | `06-check-email.png`, `07-otp-states.png` | 6 cells (digits visible), Resend countdown 1:00 matching the backend's 1/minute limit, "Wrong email address? Change it" → back, "Verify your Email" disabled under 6 digits. Wrong code (401): red cells + "Incorrect code, please check and try again." On success: saves session, PATCHes name/phone, records privacy consent with the version shown; then passkey offer or the next step. |
+| 07 | Passkey offer (new) | — | "Sign in faster next time" → Add passkey (system sheet) / Not now. Shown only when the account has no passkey (`GET /v1/auth/passkeys` empty) — after signup and after login by email code. Add failure shows the message; Not now always continues. |
+| 08 | Done, Rider! | `08-done-rider.png` | 3/3, "You are all set, {first name}. Find a seat on a trip someone is already taking.", "Find a trip" → rider home. No back arrow. |
+| 09 | One Step Before You Drive | `09-driver-id-check.png` | 3/4. "Verify my ID" fetches and shows the identity-check consent text; "Agree and continue" records consent and opens the hosted NIN/selfie URL in the browser; the screen waits with "Check status" (also re-checks when the app resumes) → approved ("ID verified" → Continue), rejected (reviewer note + Try again), or still pending. "Do it later" skips. |
+| 10 | Your car (new) | — | 4/4. Vehicle make, Model, Colour, Plate number (uppercased), Passenger seats (default 4, 1–14). Continue → `POST /v1/driver/apply` then session refresh (role becomes driver) → Done, Driver!. |
+| 11 | Done, Driver! (new) | — | 4/4, "Done, Driver!", "You're ready to post your first trip.", Continue → driver home. |
+| 00 | Login (returning) | redraw of `10-login-legacy.png` | "Welcome Back / Sign in to continue". Primary **Sign in with passkey**; or; Email address; **Email me a code** → step 06 in login mode (no step bars, no Done screen, straight home by role). "New here? Create an account" → intro at the role slide. |
 
-Progress numbering: rider path is Account (1/3) → Code (2/3) → Done (3/3).
-Adding "Your car" makes the driver path 1/4 → 2/4 → 3/4 ID → 4/4 Car → Done
-(update the step counters accordingly; the intro carousel keeps its 3 dots).
+Note: licence and vehicle document uploads are still required before a driver
+can publish; those belong with the driver dashboard (next round), not
+onboarding.
 
 ## Flow map
 
 ```
-Splash (12)
- ├─ signed in ────────────────────────────► home (out of scope)
- ├─ signed out, seen intro ──────────────► Login (12)
- │                                           ├─ passkey ──► home (by role)
- │                                           └─ email code ─► Check email ─► verify
- │                                                              └─► passkey offer if none ─► home (by role)
- └─ first launch ─► Intro 1 (8) ─► Intro 2 role (9) ─► Intro 3 (10) ─► Get Started
-                       ├─ "I need a ride" ─► Create account (18) ─► Check email (19) ─► [Passkey offer]
-                       │                                                                └─► Done, Rider! (17) ─► Find a trip
-                       └─ "I'm driving" ───► Create account (18) ─► Check email (19) ─► [Passkey offer]
-                                                                                            └─► ID check (22) ─► Your car (new)
-                                                                                                 └─► Done, Driver! (new) ─► driver home
+Splash (01)
+ ├─ signed in ─────────────────────────────► home (dashboard, next)
+ ├─ signed out, intro seen ────────────────► Login
+ │     ├─ passkey ─────────────────────────► home (by role)
+ │     └─ email me a code ─► Check email ──► verify ─► [Passkey offer] ─► home (by role)
+ └─ first launch ─► Intro 1 (02) ─► Intro 2 role (03) ─► Intro 3 (04) ─► Get Started
+        ├─ "I need a ride" ─► Create account (05) ─► Check email (06) ─► [Passkey offer]
+        │                                                    └─► Done, Rider! (08) ─► Find a trip
+        └─ "I'm driving" ───► Create account (05) ─► Check email (06) ─► [Passkey offer]
+                                                             └─► ID check (09) ─► Your car ─► Done, Driver! ─► driver home
 ```
-
-"Already have an account? Login" on the intro slides goes to Login; after
-sign-out the app opens on Login, not the intro.
 
 ## Backend contract (from `docs/api.md`)
 
-| Step | Call | Notes |
-|---|---|---|
-| Create account → Continue | `POST /v1/auth/otp/request {email}` | Max 1 code/minute. Keep name/phone locally until verified. |
-| Check email → Verify | `POST /v1/auth/otp/verify {email, code}` | Creates the account if new; returns session (`role = rider`). 400 on wrong code. |
-| After first verify | `PATCH /v1/me {full_name, phone}` | Phone as `+234...` (local `0803...` is converted). |
-| Consent | `GET /v1/legal/privacy_notice` (public) + `POST /v1/me/consents {document:"privacy_notice", version}` (after auth) | Send the exact version that was displayed. A 403 `consent_required:<doc>` means show it and re-record. |
-| Passkey offer | `GET /v1/auth/passkeys` → if empty, `POST /v1/auth/passkeys/register/begin`, Credential Manager create, `.../register/finish?name=` | "Not now" skips. Failure never blocks onboarding. |
-| Login passkey | `POST /v1/auth/passkeys/login/begin` → Credential Manager get → `.../login/finish?ceremony_id=` | Usernameless; the system sheet shows saved passkeys for the domain. |
-| Login email code | `POST /v1/auth/otp/request` → 06 → `POST /v1/auth/otp/verify` | Same screens, no "Done" step: route by `role`. |
-| Verify my ID | `GET /v1/legal/identity_check` + consent → `POST /v1/verification/nin/start` → open `url` in browser → on return `GET /v1/verification` | Status: `submitted`, `approved`, `rejected` (+ `note`). |
-| Your car | `POST /v1/driver/apply {vehicle_make, vehicle_model, vehicle_color, plate_number, seats}` then `POST /v1/auth/refresh` | Role becomes `driver`. |
+| Step | Call |
+|---|---|
+| Create account → Continue | `POST /v1/auth/otp/request {email}` (max 1 code/minute) |
+| Check email → Verify | `POST /v1/auth/otp/verify {email, code}` → session (`role = rider`; 401 = wrong/expired code; creates the account if new) |
+| After first verify | `PATCH /v1/me {full_name, phone}` (phone `+234` + 10 digits) |
+| Consent | `GET /v1/legal/privacy_notice` (public) + `POST /v1/me/consents {document:"privacy_notice", version}` — retry once with the latest version on 409 |
+| Passkey offer | `GET /v1/auth/passkeys` → if empty: `POST /v1/auth/passkeys/register/begin`, Credential Manager, `.../register/finish?name=` |
+| Login passkey | `POST /v1/auth/passkeys/login/begin` → Credential Manager → `.../login/finish?ceremony_id=` |
+| Verify my ID | `GET /v1/legal/identity_check` → `POST /v1/me/consents {document:"identity_check", version}` → `POST /v1/verification/nin/start` → open `url` → `GET /v1/verification` (latest `nin` check: `submitted` / `approved` / `rejected` + `note`) |
+| Your car | `POST /v1/driver/apply {vehicle_make, vehicle_model, vehicle_color, plate_number, seats}` → `POST /v1/auth/refresh` |
 
-All error messages go through the app's standard error mapping (network,
-server message, fallback), rendered inline under the form or with the OTP
-error style.
+Errors use the app's standard mapping (`Throwable.userMessage()`), shown
+inline.
 
-## Copy deck (final strings)
+## Copy deck (as shipped)
 
 - Splash: `THE TRANSPORTER`
 - Intro 1: "Share the Journey" / "Find a ride going your way across Nigeria, or fill your empty seats and split the cost" / Continue / Already have an account? Login
-- Intro 2: "How do you want to use the app?" / "Pick one for now. You can change this later." / I need a ride — "Find a trip and book a seat" / I'm driving — "Post trips you're already taking" + badge "ID Check" / Continue
-- Intro 3: "Travel with people you can Trust" / Verified ID — "Drivers confirm their NIN with a selfie" / Pay after approval — "Send the fare once the driver accepts your seat" / Rated after every trip — "Drivers and riders rate each other" / Get Started
-- Create account: "Create Your Account" / "It takes a minute. We'll email you a code to confirm it's you." / Full name, Email address, Phone number (+234) / "We'll send your code here" / "By continuing, you agree to our Privacy Policy." / Continue / Already have an account? Login
+- Intro 2: "How do you want to use the app?" / "Pick one for now. You can change this later." / I need a ride — "Find a trip and book a seat" / I'm driving — "Post trips you're already taking" + badge "ID Check"
+- Intro 3: "Travel with people you can Trust" / Verified ID — "Drivers confirm their NIN with a selfie" / Share your trip live — "Loved ones can follow along" / Rated after every trip — "Drivers and riders rate each other" / Get Started
+- Create account: "Create Your Account" / "It takes a minute. We'll email you a code to confirm it's you." / Full name, Email address, Phone number (+234), "We'll send your code here" / "By continuing, you agree to our Privacy Policy." / Continue / Already have an account? Login
 - Check email: "Check Your Email" / "Enter the 6-digit code we sent to {email}" / "Didn't receive the email? Check your spam folder" / "Resend code in 1:00" / "Wrong email address? Change it" / Verify your Email / "Incorrect code, please check and try again."
 - Passkey offer: "Sign in faster next time" / "Use your fingerprint, face or screen lock with a passkey. No code to wait for." / Add passkey / Not now
-- Done, Rider: "Done, Rider!" / "You are all set, Tunde. Find a seat on a trip someone is already taking." / Find a trip
-- ID check: "One Step Before You Drive" / "We check every driver's ID before their first trip. Have your NIN ready. You'll also take a quick selfie." / Verify my ID / Do it later
+- Done, Rider: "Done, Rider!" / "You are all set, {first name}. Find a seat on a trip someone is already taking." / Find a trip
+- ID check: "One Step Before You Drive" / "We check every driver's ID before their first trip. Have your NIN ready. You'll also take a quick selfie." / Verify my ID / Do it later. Waiting: "Check your ID in the browser" / "We opened a secure page for your NIN and selfie. Come back here when you're done." / Check status. Approved: "ID verified" / Continue. Rejected: "We couldn't verify your ID" + reviewer note / Try again.
 - Your car: "Tell us about your car" / Vehicle make, Model, Colour, Plate number, Passenger seats / Continue
 - Done, Driver: "Done, Driver!" / "You're ready to post your first trip." / Continue
 - Login: "Welcome Back" / "Sign in to continue" / Sign in with passkey / or / Email address / Email me a code / New here? Create an account
 
-## Figma checklist for this iteration
+## Art
 
-- [ ] Splash 12: fix clipped bottom wordmark.
-- [ ] Delete the three blank grey strip exports (or re-export as real boards).
-- [ ] Lock the intro to 8 / 9 / 10; discard 11, 13, 14, 15 and 5.
-- [ ] Redraw Login (6) and Create account (5/18) without password/Google/forgot; add Privacy Policy line (no Terms yet).
-- [ ] Add the **Passkey offer** frame + loading/failed states.
-- [ ] Add **Your car** and **Done, Driver!** frames (or move vehicle details elsewhere — see open question 1) and update step counters.
-- [ ] Add ID-check result frames: waiting, pending, rejected + note, approved.
-- [ ] Rename exports by step: `01-splash.png`, `02-intro-1.png`, ... (current `iPhone 16 - 5` names aren't usable as a spec).
-- [ ] Apply `DESIGN_CORE.md` variables/styles in Figma (color/primary, type/heading, space/screen, radius/pill, gradient/brand...) and share the Figma link.
-- [ ] Remove the blue colour from non-tappable helper texts ("We'll send your code here", the email on 19) or make them tappable.
+The logo mark, illustrations, icons and check circles are hand-built Compose
+vector drawings (`ui/OnboardingArt.kt`) following the exports and the tokens.
+If you want pixel-perfect artwork, export the vectors/SVGs from Figma and they
+can replace the drawings without touching layout.
 
-## Open questions for you
+## Remaining Figma work for this flow
 
-1. **Driver onboarding**: add "Your car" (vehicle details) + "Done, Driver!" to
-   this round? Without `POST /v1/driver/apply` the "I'm driving" path never
-   actually becomes a driver. Recommended: yes, add both frames; licence and
-   vehicle document uploads can come right after, in the driver home.
-2. **Terms & Conditions**: drop the Terms link for now (backend only has the
-   Privacy Notice), or write a Terms document + endpoint first?
-3. **Intro 1**: 8 (map illustration) is my recommendation — confirm, or keep
-   the car illustration from 11.
-4. **Back arrows**: remove them after the account exists (Done Rider, ID
-   step, Your car) — okay?
+- [ ] Redraw Login in Figma (passkey-first, no password/Google) — optionally rename `10-login-legacy.png`.
+- [ ] Add frames for the new screens: Passkey offer, Your car, Done, Driver!, and the ID-check states (waiting, rejected + note, approved) so the design file matches what ships.
+- [ ] Apply `DESIGN_CORE.md` variables/styles (color/primary, type/heading, space/screen, radius/pill, gradient/brand...) so exports and code stay in sync.
+- [ ] Export the logo / illustrations as vectors if pixel-perfect fidelity is wanted.

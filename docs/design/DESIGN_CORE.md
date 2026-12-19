@@ -71,7 +71,7 @@ Tints (generated: 10% of the colour over white, used as badge/pill backgrounds):
 | `brand` | `#1A5FE0 → #1753C7` | Home header background (top-left → bottom-right) |
 | `glow` | `#2365E2 → #7BA4F2` | Check circles, filled icon badges, illustrations |
 
-The splash (`iPhone 16 - 12`) is flat `primary`, not a gradient.
+The splash (`01-splash.png`) is flat `primary`, not a gradient.
 
 ### Type (`TType`), family Inter
 
@@ -95,10 +95,14 @@ The splash (`iPhone 16 - 12`) is flat `primary`, not a gradient.
 
 ## Component rules (measured from the onboarding exports)
 
+Implemented in `ui/Theme.kt` (buttons, badge, card), `ui/Forms.kt`
+(`AppTextField`, `OtpInput`, `StepProgress`, `BackButton`, `OrDivider`) and
+`ui/OnboardingArt.kt` (logo, illustrations, icons).
+
 - **Primary button**: full width, 52dp tall, pill shape, `primary` fill,
   `bodyStrong` in `onPrimary`. Disabled: `surface` fill with `textMuted` label
-  (see "Verify your Email" on export 19). Loading: spinner replaces label and
-  the button is disabled.
+  (see "Verify your Email" on `06-check-email.png`). Loading: spinner replaces
+  the label and the button is disabled.
 - **Link / text button**: `bodyStrong` in `primary`, no fill ("Login",
   "Do it later", "Change it").
 - **Input field**: 52dp tall, pill shape, `field` fill, no border at rest;
@@ -110,7 +114,7 @@ The splash (`iPhone 16 - 12`) is flat `primary`, not a gradient.
   `field` fill; active cell has a 1.5dp `primary` border; filled = digits in
   `bodyStrong` Navy (pick digits, not masked dots); error = `dangerTint` fill
   with `danger` digits and the message "Incorrect code, please check and try
-  again." (Frame 159).
+  again." (`07-otp-states.png`).
 - **Progress**: intro carousel uses 3 dots (active = 24×8dp `primary` pill,
   inactive = 8dp `border` dot); signup steps use 3 bars plus "1/3" in
   `caption` `textMuted`.

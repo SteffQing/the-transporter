@@ -35,10 +35,15 @@ interface TransporterApi {
     @POST("v1/auth/passkeys/register/begin") suspend fun passkeyRegisterBegin(): PasskeyRegisterBegin
     @POST("v1/auth/passkeys/register/finish")
     suspend fun passkeyRegisterFinish(@Query("name") name: String, @Body credential: RequestBody): PasskeyInfo
+    @GET("v1/auth/passkeys") suspend fun passkeys(): PasskeysResponse
 
     // ---- profile ----
     @GET("v1/me") suspend fun me(): User
     @PATCH("v1/me") suspend fun updateMe(@Body body: UpdateMeBody): User
+
+    // ---- legal + consent ----
+    @GET("v1/legal/{document}") suspend fun legalDocument(@Path("document") document: String): LegalDocument
+    @POST("v1/me/consents") suspend fun acceptConsent(@Body body: ConsentBody)
 
     // ---- places ----
     @GET("v1/pickup-points") suspend fun pickupPoints(@Query("city") city: String? = null): PointsResponse
@@ -60,6 +65,10 @@ interface TransporterApi {
     @GET("v1/driver/me") suspend fun driverMe(): DriverMe
     @POST("v1/driver/online") suspend fun goOnline(@Body body: LatLngBody)
     @POST("v1/driver/offline") suspend fun goOffline()
+
+    // ---- identity verification ----
+    @GET("v1/verification") suspend fun verification(): VerificationStatus
+    @POST("v1/verification/nin/start") suspend fun startNin(): NinLink
 
     // ---- wallet ----
     @GET("v1/wallet") suspend fun wallet(): Wallet
@@ -95,3 +104,19 @@ data class ApplyBody(
 @Serializable data class PasskeyLoginBegin(@SerialName("ceremony_id") val ceremonyId: String, val options: JsonObject)
 @Serializable data class PasskeyRegisterBegin(val options: JsonObject)
 @Serializable data class PasskeyInfo(val id: Long, val name: String)
+@Serializable data class PasskeysResponse(val passkeys: List<PasskeyInfo> = emptyList())
+
+@Serializable data class LegalDocument(val document: String, val version: String, val title: String, val text: String)
+@Serializable data class ConsentBody(val document: String, val version: String)
+
+@Serializable data class NinLink(val url: String, @SerialName("expires_at") val expiresAt: String? = null)
+@Serializable data class VerificationCheck(
+    val id: Long = 0,
+    val kind: String,
+    val status: String,
+    val note: String = "",
+)
+@Serializable data class VerificationStatus(
+    val checks: List<VerificationCheck> = emptyList(),
+    @SerialName("nin_method") val ninMethod: String = "hosted",
+)

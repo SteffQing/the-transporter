@@ -19,11 +19,12 @@ class AppSmokeTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun appLaunches_toSignInWhenSignedOut() {
-        compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("Sign in").fetchSemanticsNodes().isNotEmpty()
+    fun appLaunches_splashThenFirstRunIntro() {
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithText("Share the Journey").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Sign in").assertIsDisplayed()
-        compose.onNodeWithText("Sign in with passkey").assertIsDisplayed()
+        compose.onNodeWithText("Share the Journey").assertIsDisplayed()
+        compose.onNodeWithText("Continue").assertIsDisplayed()
+        compose.onNodeWithText("Already have an account?").assertIsDisplayed()
     }
 }

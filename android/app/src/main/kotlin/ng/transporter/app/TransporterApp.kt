@@ -1,14 +1,18 @@
 package ng.transporter.app
 
 import android.app.Application
+import android.content.Context
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.HiltAndroidApp
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.sentry.android.core.SentryAndroid
 import ng.transporter.driver.LocationService
 import ng.transporter.network.ApiConfig
+import ng.transporter.onboarding.IntroStore
+import ng.transporter.onboarding.PrefsIntroStore
 import javax.inject.Singleton
 
 @HiltAndroidApp
@@ -34,4 +38,7 @@ object AppModule {
         override val baseUrl = BuildConfig.API_BASE_URL
         override val debug = BuildConfig.DEBUG
     }
+
+    @Provides @Singleton
+    fun introStore(@ApplicationContext context: Context): IntroStore = PrefsIntroStore(context)
 }

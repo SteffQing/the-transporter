@@ -4,10 +4,16 @@ Reviewed 2026-12-19 from the 23 PNG exports in `docs/design/`. Only what was
 exported is judged here; states or screens that weren't exported are treated as
 missing.
 
-> **Decisions locked (see `ONBOARDING_FLOW.md`):** splash = `iPhone 16 - 12`;
-> auth = email OTP + passkeys (no password/Google/forgot-password); current
-> scope = onboarding flow only. Visual values live in `DESIGN_CORE.md` /
-> `packages/tokens/tokens.json`.
+> **Decisions locked (see `ONBOARDING_FLOW.md`):** splash = `iPhone 16 - 12`
+> (now `01-splash.png`); auth = email OTP + passkeys (no
+> password/Google/forgot-password); sharing your trip is in (backend share
+> link still to build); current scope = onboarding flow only. Visual values
+> live in `DESIGN_CORE.md` / `packages/tokens/tokens.json`.
+>
+> **Files:** duplicates and superseded iterations were removed and the kept
+> exports renamed in flow order (`01-splash.png` … `12-dashboard-home-boarding-pass.png`).
+> Filenames mentioned below are the original export names; see
+> `ONBOARDING_FLOW.md` for the current set and git history for the removed ones.
 
 ## 1. What the exports cover
 
