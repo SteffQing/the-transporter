@@ -4,6 +4,11 @@ Reviewed 2026-12-19 from the 23 PNG exports in `docs/design/`. Only what was
 exported is judged here; states or screens that weren't exported are treated as
 missing.
 
+> **Decisions locked (see `ONBOARDING_FLOW.md`):** splash = `iPhone 16 - 12`;
+> auth = email OTP + passkeys (no password/Google/forgot-password); current
+> scope = onboarding flow only. Visual values live in `DESIGN_CORE.md` /
+> `packages/tokens/tokens.json`.
+
 ## 1. What the exports cover
 
 | Export | Screen |

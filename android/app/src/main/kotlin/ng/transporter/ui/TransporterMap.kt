@@ -1,11 +1,11 @@
 package ng.transporter.ui
 
-import android.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
@@ -76,12 +76,12 @@ fun TransporterMap(
                     style.addSource(GeoJsonSource("points"))
                     style.addSource(GeoJsonSource("driver"))
                     style.addLayer(CircleLayer("points-layer", "points").withProperties(
-                        circleRadius(7f), circleColor(Color.parseColor("#0B6E4F")),
-                        circleStrokeColor(Color.WHITE), circleStrokeWidth(2f),
+                        circleRadius(7f), circleColor(TColor.mapPoint.toArgb()),
+                        circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(2f),
                     ))
                     style.addLayer(CircleLayer("driver-layer", "driver").withProperties(
-                        circleRadius(9f), circleColor(Color.parseColor("#1E63E9")),
-                        circleStrokeColor(Color.WHITE), circleStrokeWidth(3f),
+                        circleRadius(9f), circleColor(TColor.mapDriver.toArgb()),
+                        circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
                     ))
                     holder.map = map
                     holder.render()

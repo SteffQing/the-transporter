@@ -25,6 +25,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -43,15 +44,26 @@ private fun TypeToken.style(color: Color = TColor.text) = TextStyle(
     fontFamily = AppFont, fontSize = size.sp, fontWeight = weight, lineHeight = lineHeight.em, color = color,
 )
 
-/** Named text styles from the design direction (Title 36, Time 28, Price 24...). */
+/**
+ * Named text styles. Every text on screen uses one of these, so changing
+ * type.heading in tokens.json (or the family in AppFont) changes every
+ * screen header at once.
+ */
 object TText {
+    /** Big landing / hero headline (36). */
     val title @Composable get() = TType.title.style()
+    /** Every screen header (28): "Create Your Account", "Check Your Email", ... */
+    val heading @Composable get() = TType.heading.style()
     val time @Composable get() = TType.time.style()
     val price @Composable get() = TType.price.style()
+    /** Buttons, links, labels on values. */
     val bodyStrong @Composable get() = TType.bodyStrong.style()
     val body @Composable get() = TType.body.style()
     val caption @Composable get() = TType.caption.style(TColor.textMuted)
 }
+
+/** Paints a generated TGradient (brand, glow) diagonally, matching the design. */
+fun gradientBrush(stops: List<Color>): Brush = Brush.linearGradient(stops)
 
 @Composable
 fun TransporterTheme(content: @Composable () -> Unit) {
@@ -74,7 +86,7 @@ fun TransporterTheme(content: @Composable () -> Unit) {
     )
     val typography = Typography(
         displaySmall = TType.title.style(),
-        headlineMedium = TType.time.style(),
+        headlineMedium = TType.heading.style(),
         headlineSmall = TType.price.style(),
         titleMedium = TType.bodyStrong.style(),
         bodyLarge = TType.body.style(),

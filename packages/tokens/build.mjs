@@ -21,10 +21,14 @@ const tintHex = (hex, a) => {
 };
 const tints = Object.fromEntries(t.tint.of.map((k) => [k + "Tint", tintHex(colors[k], t.tint.opacity)]));
 const allColors = { ...colors, ...tints };
+const gradients = Object.fromEntries(
+  Object.entries(t.gradient || {}).filter(([, v]) => Array.isArray(v.stops)).map(([k, v]) => [k, v.stops]),
+);
 
 // ---------- CSS ----------
 const css = [`/* ${banner} */`, ":root {"];
 for (const [k, v] of Object.entries(allColors)) css.push(`  --color-${kebab(k)}: ${v};`);
+for (const [k, stops] of Object.entries(gradients)) css.push(`  --gradient-${kebab(k)}: linear-gradient(135deg, ${stops.join(", ")});`);
 css.push(`  --font-family: "${t.font.family}", ${t.font.fallback};`);
 for (const [k, v] of Object.entries(t.type)) {
   css.push(`  --type-${kebab(k)}-size: ${v.size}px;`, `  --type-${kebab(k)}-weight: ${v.weight};`, `  --type-${kebab(k)}-line: ${v.lineHeight};`);
@@ -40,7 +44,7 @@ writeFileSync(resolve(here, "dist/tokens.css"), css.join("\n"));
 // ---------- TypeScript ----------
 const ts = `// ${banner}
 export const tokens = ${JSON.stringify(
-  { color: allColors, font: t.font, type: t.type, radius: t.radius, space: t.space, touch: t.touch, motion: t.motion },
+  { color: allColors, gradient: gradients, font: t.font, type: t.type, radius: t.radius, space: t.space, touch: t.touch, motion: t.motion },
   null,
   2,
 )} as const;
@@ -61,6 +65,10 @@ const lines = [
   "",
   "object TColor {",
   ...Object.entries(allColors).map(([k, v]) => `    val ${k} = ${kt(v)}`),
+  "}",
+  "",
+  "object TGradient {",
+  ...Object.entries(gradients).map(([k, stops]) => `    val ${k} = listOf(${stops.map(kt).join(", ")})`),
   "}",
   "",
   "data class TypeToken(val size: Float, val weight: FontWeight, val lineHeight: Float)",

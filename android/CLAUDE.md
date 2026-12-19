@@ -70,12 +70,15 @@ Test plan and per-screen checklist: `TESTING.md`.
 - **Errors** shown to users come from `Throwable.userMessage()`. Money is kobo; display
   with `formatNaira()`. One-off navigation/events from a ViewModel go through a
   `Channel` exposed as a `Flow` (see `HomeViewModel.openTrip`).
-- **Design tokens**: never hard-code colours, type sizes, spacing or radii in Compose.
-  Edit `packages/tokens/tokens.json`, then run `npm run build` in `packages/tokens/`
-  (writes `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` and the web tokens).
-  Use `TransporterTheme`, `TText`, `TColor`, `TSpace`, `TRadius`, `TTouch` and the
-  components in `ui/Theme.kt` (`PrimaryButton`, `SecondaryButton`, `DestructiveButton`,
-  `Badge`, `Card`, `SpreadRow`, `ScreenColumn`, `ErrorText`).
+- **Design core / tokens**: `packages/tokens/tokens.json` is the single source of truth
+  for colour, gradients, type, radius, space, touch and motion; the human-readable guide
+  is `docs/design/DESIGN_CORE.md`. Never hard-code a hex, font size, spacing or radius in
+  Compose. Edit `tokens.json`, then run `npm run build` in `packages/tokens/` (writes
+  `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` — `TColor`, `TGradient`,
+  `TType`, `TRadius`, `TSpace`, `TTouch` — and the web tokens). Screen headers use
+  `TText.heading`; gradients use `gradientBrush(TGradient.brand|glow)`; form fields use
+  `TColor.field`. Components live in `ui/Theme.kt` (`PrimaryButton`, `SecondaryButton`,
+  `DestructiveButton`, `Badge`, `Card`, `SpreadRow`, `ScreenColumn`, `ErrorText`).
 
 ## Size & performance (low- and mid-range Android phones)
 
