@@ -132,9 +132,12 @@ class SignInViewModelTest {
 
     @Test
     fun verify_failure_showsMessageAndStaysOnCodeStep() = runTest(dispatcher) {
-        api.onVerifyOtp = { throw IOException("offline") }
         val vm = vm()
         vm.onEmail("ada@example.com")
+        vm.sendCode()
+        advanceUntilIdle()
+        assertEquals(SignInStep.CODE, vm.state.value.step)
+        api.onVerifyOtp = { throw IOException("offline") }
         vm.onCode("123456")
 
         vm.verify()
