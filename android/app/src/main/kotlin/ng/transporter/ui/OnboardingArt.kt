@@ -73,14 +73,14 @@ fun TransporterMark(
 
 /** Gradient check circle used on the Done screens. */
 @Composable
-fun CheckCircleArt(modifier: Modifier = Modifier, size: Dp = 88.dp) {
+fun CheckCircleArt(modifier: Modifier = Modifier, diameter: Dp = 88.dp) {
     Box(
-        modifier.size(size).background(TColor.primaryTint, CircleShape).padding(10.dp)
+        modifier.size(diameter).background(TColor.primaryTint, CircleShape).padding(10.dp)
             .background(gradientBrush(TGradient.glow), CircleShape)
             .semantics { contentDescription = "Done" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size * 0.42f)) {
+        Canvas(Modifier.size(diameter * 0.42f)) {
             val path = Path().apply {
                 moveTo(size.width * 0.05f, size.height * 0.55f)
                 lineTo(size.width * 0.40f, size.height * 0.88f)
@@ -289,12 +289,12 @@ fun IdCardArt(modifier: Modifier = Modifier) {
 
 /** Gradient circle with an envelope for the check-email screen. */
 @Composable
-fun EnvelopeArt(modifier: Modifier = Modifier, size: Dp = 72.dp) {
+fun EnvelopeArt(modifier: Modifier = Modifier, diameter: Dp = 72.dp) {
     Box(
-        modifier.size(size).background(gradientBrush(TGradient.glow), CircleShape),
+        modifier.size(diameter).background(gradientBrush(TGradient.glow), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size * 0.42f)) {
+        Canvas(Modifier.size(diameter * 0.42f)) {
             val w = size.width
             val h = size.height
             drawRoundRect(
@@ -314,13 +314,13 @@ fun EnvelopeArt(modifier: Modifier = Modifier, size: Dp = 72.dp) {
 
 /** Gradient circle with a key glyph for the passkey offer. */
 @Composable
-fun PasskeyArt(modifier: Modifier = Modifier, size: Dp = 88.dp) {
+fun PasskeyArt(modifier: Modifier = Modifier, diameter: Dp = 88.dp) {
     Box(
-        modifier.size(size).background(TColor.primaryTint, CircleShape).padding(10.dp)
+        modifier.size(diameter).background(TColor.primaryTint, CircleShape).padding(10.dp)
             .background(gradientBrush(TGradient.glow), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size * 0.42f)) {
+        Canvas(Modifier.size(diameter * 0.42f)) {
             val w = size.width
             val h = size.height
             drawCircle(TColor.onPrimary, radius = w * 0.24f, center = Offset(w * 0.30f, h * 0.5f), style = Stroke(width = w * 0.12f))
