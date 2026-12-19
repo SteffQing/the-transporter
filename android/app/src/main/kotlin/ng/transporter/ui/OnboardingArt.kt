@@ -145,10 +145,13 @@ fun IntroMapArt(modifier: Modifier = Modifier) {
 /** Pin (ride) or steering wheel (drive) icon in the role-choice rows. */
 @Composable
 fun RoleIcon(driving: Boolean, modifier: Modifier = Modifier) {
+    val circle = if (driving) {
+        Modifier.size(52.dp).background(TColor.surface, CircleShape)
+    } else {
+        Modifier.size(52.dp).background(gradientBrush(TGradient.glow), CircleShape)
+    }
     Box(
-        modifier.size(52.dp).background(
-            if (driving) TColor.surface else gradientBrush(TGradient.glow), CircleShape,
-        ),
+        circle,
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(26.dp)) {
