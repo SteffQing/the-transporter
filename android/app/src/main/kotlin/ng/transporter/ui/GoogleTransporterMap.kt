@@ -102,7 +102,7 @@ internal fun GoogleTransporterMap(
     }
 
     AndroidView(factory = { webView }, modifier = modifier)
-    LaunchedEffect(pageReady, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination) {
+    LaunchedEffect(pageReady, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex) {
         if (pageReady) {
             // The page keeps the payload until the Maps API has initialised, so
             // this is safe even when it runs before the script has loaded.
