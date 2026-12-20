@@ -295,7 +295,7 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                     nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
                 },
                 onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
-                onSwitchToDriver = { nav.navigate(Routes.DRIVER_HOME) },
+                onSwitchToDriver = {},
                 vm = vm,
             )
         }
