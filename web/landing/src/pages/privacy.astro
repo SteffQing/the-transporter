@@ -1,0 +1,44 @@
+---
+import { marked } from "marked";
+import noticeMarkdown from "../../../../backend/internal/consent/privacy-notice.md?raw";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+
+// One source of truth: the same Markdown the backend serves at /v1/legal/privacy_notice.
+const noticeHtml = marked.parse(noticeMarkdown);
+---
+
+<BaseLayout
+  title="Privacy notice — The Transporter"
+  description="How The Transporter collects, uses and protects your personal data under the Nigeria Data Protection Act 2023."
+>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <Header />
+  <main id="main" class="wrap legal">
+    <a class="back-link" href="/">← Back to home</a>
+    <article class="prose" set:html={noticeHtml}></article>
+  </main>
+  <Footer />
+</BaseLayout>
+
+<style>
+  .legal {
+    padding-block: var(--space-xl);
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-min);
+    margin-bottom: var(--space-md);
+    color: var(--color-primary);
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    text-decoration: none;
+  }
+
+  .back-link:hover {
+    text-decoration: underline;
+  }
+</style>

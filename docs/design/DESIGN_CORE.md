@@ -77,10 +77,12 @@ The splash (`01-splash.png`) is flat `primary`, not a gradient.
 
 | Token | Size / weight / line | Use |
 |---|---|---|
+| `display` | 56 / 700 / 1.05 | Landing / marketing hero headline (web) |
 | `title` | 36 / 700 / 1.15 | Hero headline (`TText.title`) |
 | `heading` | 28 / 700 / 1.2 | **Every screen header** (`TText.heading`) |
 | `time` | 28 / 700 / 1.1 | Trip times (departure/arrival) |
 | `price` | 24 / 700 / 1.1 | Fares and totals |
+| `lead` | 18 / 400 / 1.55 | Hero subtitles and intro paragraphs (web) |
 | `bodyStrong` | 16 / 600 / 1.4 | Buttons, links, field labels, emphasised values |
 | `body` | 16 / 400 / 1.5 | Paragraphs, descriptions |
 | `caption` | 14 / 400 / 1.4 | Helper text, hints, progress ("1/3") |

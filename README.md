@@ -7,6 +7,7 @@ route and pay after the driver approves.
 backend/     Go API. Start at cmd/api/main.go
 android/     Kotlin Android app (passenger and driver in one app)
 web/admin/   admin dashboard (Vite + React)
+web/landing/ public landing site for transporter.robin-syndicate.xyz (Astro)
 packages/    shared design tokens (change a colour once, every app follows)
 docs/        api.md, trip-lifecycle.md, review.md (decisions to check), backups.md
 deploy/      server setup
@@ -38,8 +39,9 @@ PostgreSQL 16 with PostGIS (e.g. a free Neon database), then run
 
 The signed test APK is published to the rolling [android-latest release](https://github.com/SteffQing/the-transporter/releases/tag/android-latest).
 
-1. Run the API on your PC (above), then expose it with outray:
-   `outray login` (once), then `outray 8080` — copy the `https://...` URL it prints.
+1. Run the API on your PC (above), then expose it with a tunnel:
+   `outray 8080` or `cloudflared tunnel --url http://localhost:8080` — copy the
+   `https://...` URL it prints.
 2. Point the app at that URL through the repository variable
    `TRANSPORTER_API_BASE_URL` (Settings -> Secrets and variables -> Actions ->
    Variables), then run the release workflow:
@@ -58,6 +60,19 @@ The signed test APK is published to the rolling [android-latest release](https:/
 Release builds are signed with a committed test key (`android/sideload-release.p12`)
 so they install on a phone; the Play upload key is supplied separately (see
 `android/CLAUDE.md`).
+
+## Landing site
+
+`web/landing` is the Astro site for https://transporter.robin-syndicate.xyz. It
+also serves `/.well-known/assetlinks.json` — copied from `deploy/assetlinks.json`
+at build time — so Android passkeys are tied to that domain
+(`PASSKEY_RP_ID=transporter.robin-syndicate.xyz`).
+
+```bash
+cd web/landing
+npm install && npm run dev      # http://localhost:4321
+npm run build                   # static output in dist/
+```
 
 ## Switches (in .env)
 

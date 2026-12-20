@@ -1,0 +1,116 @@
+---
+interface Props {
+  name: string;
+  class?: string;
+}
+
+const { name, class: className } = Astro.props;
+---
+
+<svg
+  class:list={["icon", className]}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  {name === "check" && <path d="M20 6 9 17l-5-5" />}
+  {
+    name === "shield" && (
+      <>
+        <path d="M12 3 4 6v6c0 4.5 3.4 8.1 8 9 4.6-.9 8-4.5 8-9V6l-8-3Z" />
+        <path d="m9 12 2 2 4-4" />
+      </>
+    )
+  }
+  {
+    name === "broadcast" && (
+      <>
+        <circle cx="12" cy="12" r="2" />
+        <path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2" />
+      </>
+    )
+  }
+  {name === "star" && <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />}
+  {
+    name === "card" && (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M3 10h18" />
+      </>
+    )
+  }
+  {name === "download" && <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" />}
+  {name === "arrow-right" && <path d="M5 12h14M13 6l6 6-6 6" />}
+  {
+    name === "search" && (
+      <>
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.5-3.5" />
+      </>
+    )
+  }
+  {
+    name === "car" && (
+      <>
+        <path d="M5 11 6.5 6.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11" />
+        <rect x="3" y="11" width="18" height="6" rx="2" />
+        <circle cx="7" cy="18" r="1.6" />
+        <circle cx="17" cy="18" r="1.6" />
+      </>
+    )
+  }
+  {
+    name === "clock" && (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>
+    )
+  }
+  {
+    name === "pin" && (
+      <>
+        <path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z" />
+        <circle cx="12" cy="10" r="2.5" />
+      </>
+    )
+  }
+  {
+    name === "bell" && (
+      <>
+        <path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6Z" />
+        <path d="M10 20a2 2 0 0 0 4 0" />
+      </>
+    )
+  }
+  {
+    name === "home" && (
+      <>
+        <path d="m3 11 9-8 9 8" />
+        <path d="M5 10v10h14V10" />
+      </>
+    )
+  }
+  {
+    name === "user" && (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 8 0 0 1 16 0" />
+      </>
+    )
+  }
+  {name === "plus" && <path d="M12 5v14M5 12h14" />}
+  {
+    name === "steering" && (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="2" />
+        <path d="M3.5 10h7M13.5 10h7M12 14v7" />
+      </>
+    )
+  }
+</svg>

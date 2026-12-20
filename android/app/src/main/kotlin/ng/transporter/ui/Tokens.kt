@@ -32,11 +32,13 @@ object TGradient {
 data class TypeToken(val size: Float, val weight: FontWeight, val lineHeight: Float)
 
 object TType {
+    val display = TypeToken(56f, FontWeight(700), 1.05f)
     val title = TypeToken(36f, FontWeight(700), 1.15f)
     val heading = TypeToken(28f, FontWeight(700), 1.2f)
     val time = TypeToken(28f, FontWeight(700), 1.1f)
     val price = TypeToken(24f, FontWeight(700), 1.1f)
     val bodyStrong = TypeToken(16f, FontWeight(600), 1.4f)
+    val lead = TypeToken(18f, FontWeight(400), 1.55f)
     val body = TypeToken(16f, FontWeight(400), 1.5f)
     val caption = TypeToken(14f, FontWeight(400), 1.4f)
 }

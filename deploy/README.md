@@ -48,11 +48,14 @@ Passkeys are tied to your domain. Two things make them work:
 
 2. **Digital Asset Links**: serve `deploy/assetlinks.json` (with your package
    names and fingerprints filled in) at
-   `https://yourdomain.ng/.well-known/assetlinks.json`. Put it in the landing
-   site's `public/.well-known/` folder. The file lists the sideload test key's
-   fingerprint; once Play App Signing signs release builds, add Play's SHA-256
-   certificate fingerprint to the `sha256_cert_fingerprints` array as well.
+   `https://yourdomain.ng/.well-known/assetlinks.json`. `web/landing` does this
+   automatically: its build copies `deploy/assetlinks.json` to
+   `/.well-known/assetlinks.json` in the static output. The file lists the
+   sideload test key's fingerprint; once Play App Signing signs release builds,
+   add Play's SHA-256 certificate fingerprint to the `sha256_cert_fingerprints`
+   array as well.
 
-Android won't offer passkeys for `localhost`, so test them on the real
-domain (or a tunnel like Cloudflare Tunnel pointed at your PC). Email codes
-work everywhere in the meantime.
+Android won't offer passkeys for `localhost`. The landing site is deployed at
+`https://transporter.robin-syndicate.xyz` and serves the assetlinks file there,
+so that domain is the `PASSKEY_RP_ID`. Email codes work everywhere in the
+meantime.

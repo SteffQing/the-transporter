@@ -1,0 +1,32 @@
+---
+import Logo from "./Logo.astro";
+import { GITHUB_URL } from "../lib/site";
+
+const year = new Date().getFullYear();
+---
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="/" aria-label="The Transporter — home">
+          <Logo />
+          <span>The Transporter</span>
+        </a>
+        <p>Share the journey. Intercity ride-sharing across Nigeria — a Robin Syndicate product.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="/#how-it-works">How it works</a>
+        <a href="/#trust">Trust &amp; safety</a>
+        <a href="/#drivers">For drivers</a>
+        <a href="/#faq">FAQ</a>
+        <a href="/privacy">Privacy notice</a>
+        <a href={GITHUB_URL} rel="noopener">GitHub</a>
+      </nav>
+    </div>
+    <div class="footer-base">
+      <span>© {year} The Transporter</span>
+      <span>Made in Nigeria</span>
+    </div>
+  </div>
+</footer>

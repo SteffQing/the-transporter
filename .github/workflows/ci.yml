@@ -55,6 +55,23 @@ jobs:
       # Type-checks, rebuilds the shared tokens, and builds.
       - run: npm run build
 
+  landing:
+    runs-on: avrea-ubuntu-latest-2-vcpu
+    defaults:
+      run:
+        working-directory: web/landing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/landing/package-lock.json
+      - run: npm ci
+      # Type-checks, rebuilds the shared tokens, syncs deploy/assetlinks.json,
+      # builds and verifies that dist/ contains the pages and .well-known/assetlinks.json.
+      - run: npm run build
+
   android:
     # GitHub-hosted runner: the Android SDK and Java 17 are preinstalled.
     # (Emulator tests live in android-emulator.yml and only run on the `emulator` label.)

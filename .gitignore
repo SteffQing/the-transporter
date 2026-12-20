@@ -23,6 +23,7 @@ captures/
 node_modules/
 dist/
 .astro/
+web/landing/public/.well-known/
 
 # OS
 .DS_Store

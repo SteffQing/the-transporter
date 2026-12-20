@@ -1,0 +1,1373 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import Icon from "../components/Icon.astro";
+import { DOWNLOAD_URL, GITHUB_URL } from "../lib/site";
+
+const steps = [
+  {
+    icon: "user",
+    title: "I need a ride",
+    tag: "For passengers",
+    items: [
+      {
+        title: "Find a trip going your way",
+        text: "Search trips between cities and compare the departure time, pickup point and fare.",
+      },
+      {
+        title: "Request a seat",
+        text: "Send a request to the driver and say how many seats you need.",
+      },
+      {
+        title: "Pay after approval",
+        text: "When the driver approves, pay for your seat by bank transfer and get ready to go.",
+      },
+    ],
+  },
+  {
+    icon: "steering",
+    title: "I'm driving",
+    tag: "For drivers",
+    items: [
+      {
+        title: "Post a trip you're already making",
+        text: "Add your route, departure time, pickup point and the seats you have free.",
+      },
+      {
+        title: "Approve who rides",
+        text: "See requests from passengers heading your way and choose who comes along.",
+      },
+      {
+        title: "Share the cost",
+        text: "Fill your empty seats and share the cost of the journey, with payouts to your bank account.",
+      },
+    ],
+  },
+];
+
+const trust = [
+  {
+    icon: "shield",
+    title: "Verified ID",
+    text: "Drivers confirm their NIN with a selfie before they can take passengers.",
+  },
+  {
+    icon: "broadcast",
+    title: "Share your trip live",
+    text: "Loved ones can follow along with your journey while you're on the road.",
+  },
+  {
+    icon: "star",
+    title: "Rated after every trip",
+    text: "Drivers and riders rate each other, so everyone knows who they're travelling with.",
+  },
+  {
+    icon: "card",
+    title: "Pay after approval",
+    text: "Your seat is only paid for once the driver approves your request — the price is shown before you book.",
+  },
+];
+
+const perks = [
+  "You choose the route, departure time and pickup point",
+  "Fares stay within a fair cost-sharing limit",
+  "Payouts go straight to your bank account",
+];
+
+const faqs = [
+  {
+    q: "Is The Transporter available on iPhone?",
+    a: "Not yet. The Transporter is available on Android only for now, as an early test build you can download from GitHub Releases.",
+  },
+  {
+    q: "How much do rides cost?",
+    a: "Drivers set the fare for their trip within a fair cost-sharing limit, so you always see the price before you book. You only pay after the driver approves your seat.",
+  },
+  {
+    q: "How do payments work?",
+    a: "Once your seat is approved, you pay by bank transfer to an account number made for that booking. The app doesn't hold a wallet or balance.",
+  },
+  {
+    q: "How do I know who I'm travelling with?",
+    a: "Drivers verify their identity with their NIN and a selfie, both sides rate each other after every trip, and you can share your trip live with someone back home.",
+  },
+  {
+    q: "Which phones can run the app?",
+    a: "Android 8.0 (Oreo) and newer. The app is deliberately small and fast, so it runs comfortably on low- and mid-range phones.",
+  },
+  {
+    q: "Where do I get the app?",
+    a: "From our GitHub Releases page: download the APK for your phone (arm64 for most phones, 32-bit for older ones) and open it to install.",
+  },
+];
+---
+
+<BaseLayout>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <Header />
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <span class="badge"><span class="badge-dot"></span>Intercity ride-sharing across Nigeria</span>
+          <h1 class="hero-title" id="hero-title">Share the <span>Journey</span></h1>
+          <p class="lead hero-lead">
+            Find a ride going your way across Nigeria, or fill your empty seats and split the cost. Drivers post the
+            trips they're already making — passengers book a seat and pay after the driver approves.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href={DOWNLOAD_URL} rel="noopener">
+              <Icon name="download" />
+              Download for Android
+            </a>
+            <a class="btn btn-secondary" href="#how-it-works">How it works</a>
+          </div>
+          <ul class="hero-points">
+            <li><Icon name="check" />Android 8.0 and up</li>
+            <li><Icon name="check" />NIN-verified drivers</li>
+            <li><Icon name="check" />Share your trip live</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual">
+          <div
+            class="phone"
+            role="img"
+            aria-label="The Transporter app home screen: a confirmed trip from Abuja to Lokoja with driver Adebayo O., plus popular routes Abuja to Lokoja and Abuja to Kaduna"
+          >
+            <div class="phone-screen" aria-hidden="true">
+              <div class="phone-status">
+                <span>9:41</span>
+                <span class="status-icons"><i></i><i></i><i></i></span>
+              </div>
+
+              <div class="app-head">
+                <div>
+                  <p class="app-greet">Good morning, Tunde</p>
+                  <p class="app-title">Where to today?</p>
+                </div>
+                <span class="app-bell"><Icon name="bell" /></span>
+              </div>
+
+              <div class="app-search">
+                <Icon name="search" />
+                <span>Where are you going?</span>
+              </div>
+
+              <div class="app-row">
+                <strong>Your next trip</strong>
+                <span>Thu 10 Dec · in 2 days</span>
+              </div>
+
+              <div class="pass">
+                <div class="pass-row">
+                  <div class="pass-col">
+                    <span class="pass-label">FROM</span>
+                    <span class="pass-city">Abuja</span>
+                  </div>
+                  <span class="pass-car"><Icon name="car" /></span>
+                  <div class="pass-col pass-col--end">
+                    <span class="pass-label">TO</span>
+                    <span class="pass-city">Lokoja</span>
+                  </div>
+                </div>
+                <div class="pass-meta">
+                  <span><Icon name="clock" />07:30 AM</span>
+                  <span><Icon name="pin" />Jabi Park</span>
+                </div>
+                <div class="pass-divider"></div>
+                <div class="pass-footer">
+                  <span class="avatar">AO</span>
+                  <div class="pass-driver">
+                    <strong>Adebayo O.</strong>
+                    <span>Silver Camry</span>
+                  </div>
+                  <span class="pass-confirmed">Confirmed <Icon name="check" /></span>
+                </div>
+              </div>
+
+              <div class="app-section">
+                <p class="app-section-title">Popular routes</p>
+                <div class="route-row">
+                  <span class="route-icon"><Icon name="car" /></span>
+                  <div class="route-text">
+                    <strong>Abuja → Lokoja</strong>
+                    <span>18 trips this week</span>
+                  </div>
+                  <span class="route-price">₦7,500</span>
+                </div>
+                <div class="route-row">
+                  <span class="route-icon"><Icon name="car" /></span>
+                  <div class="route-text">
+                    <strong>Abuja → Kaduna</strong>
+                    <span>12 trips this week</span>
+                  </div>
+                  <span class="route-price">₦6,000</span>
+                </div>
+              </div>
+
+              <div class="app-nav">
+                <span class="app-nav-item app-nav-item--active"><Icon name="home" /></span>
+                <span class="app-nav-item"><Icon name="search" /></span>
+                <span class="app-nav-item"><Icon name="user" /></span>
+                <span class="app-fab"><Icon name="plus" /></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="float-chip float-chip--verified">
+            <span class="chip-icon"><Icon name="shield" /></span>
+            Verified ID
+          </div>
+          <div class="float-chip float-chip--live">
+            <span class="chip-icon"><Icon name="broadcast" /></span>
+            Trip shared live
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how-it-works" aria-labelledby="how-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2 class="section-title" id="how-title">One app. Two ways to travel.</h2>
+          <p class="lead">No timetables to search and no buses to catch. Just people going the same way.</p>
+        </header>
+
+        <div class="panels">
+          {
+            steps.map((panel) => (
+              <article class="panel">
+                <header class="panel-head">
+                  <span class="icon-badge">
+                    <Icon name={panel.icon} />
+                  </span>
+                  <div>
+                    <h3>{panel.title}</h3>
+                    <p class="caption">{panel.tag}</p>
+                  </div>
+                </header>
+                <ol class="steps">
+                  {panel.items.map((step, i) => (
+                    <li>
+                      <span class="step-num">{i + 1}</span>
+                      <div>
+                        <h4>{step.title}</h4>
+                        <p>{step.text}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--surface" id="trust" aria-labelledby="trust-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">Trust &amp; safety</p>
+          <h2 class="section-title" id="trust-title">Travel with people you can trust.</h2>
+          <p class="lead">
+            Every trip is built on knowing who you're riding with — and letting the people who care about you know
+            where you are.
+          </p>
+        </header>
+
+        <div class="trust-grid">
+          {
+            trust.map((card) => (
+              <article class="trust-card">
+                <span class="icon-badge">
+                  <Icon name={card.icon} />
+                </span>
+                <h3>{card.title}</h3>
+                <p>{card.text}</p>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="drivers" aria-labelledby="drivers-title">
+      <div class="wrap">
+        <div class="drivers-band">
+          <div class="drivers-copy">
+            <p class="eyebrow">For drivers</p>
+            <h2 id="drivers-title">Driving somewhere soon?</h2>
+            <p class="lead">
+              Your empty seats can cover your fuel. Post the trip you're already making and share the cost with
+              passengers going your way.
+            </p>
+          </div>
+          <div class="drivers-aside">
+            <ul class="perks">
+              {
+                perks.map((perk) => (
+                  <li>
+                    <span class="perk-icon">
+                      <Icon name="check" />
+                    </span>
+                    {perk}
+                  </li>
+                ))
+              }
+            </ul>
+            <a class="btn btn-light" href={DOWNLOAD_URL} rel="noopener">
+              <Icon name="download" />
+              Download for Android
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--surface" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2 class="section-title" id="faq-title">Questions, answered.</h2>
+        </header>
+
+        <div class="faq">
+          {
+            faqs.map((item) => (
+              <details>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download" aria-labelledby="download-title">
+      <div class="wrap">
+        <div class="cta-card">
+          <h2 id="download-title">Ready to share the journey?</h2>
+          <p class="lead">
+            Download the early Android build and find your next trip. Small to download, quick to open, and made for
+            every phone.
+          </p>
+          <div class="cta-actions">
+            <a class="btn btn-light" href={DOWNLOAD_URL} rel="noopener">
+              <Icon name="download" />
+              Download for Android
+            </a>
+            <a class="btn btn-outline-light" href={GITHUB_URL} rel="noopener">View on GitHub</a>
+          </div>
+          <p class="cta-note">Free early build · Android 8.0 and up · arm64 APK with a 32-bit version on the releases page</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<style>
+  /* ---------- Hero ---------- */
+
+  .hero {
+    position: relative;
+    overflow: hidden;
+    padding-block: calc(var(--space-xl) * 1.5) calc(var(--space-xl) * 2);
+  }
+
+  .hero::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(46% 52% at 86% 6%, var(--color-primary-tint) 0%, transparent 72%),
+      radial-gradient(36% 42% at 4% 98%, var(--color-success-tint) 0%, transparent 72%),
+      linear-gradient(180deg, var(--color-background) 0%, var(--color-surface) 100%);
+  }
+
+  .hero-grid {
+    display: grid;
+    align-items: center;
+    gap: calc(var(--space-xl) * 1.5);
+  }
+
+  .hero-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-md);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-pill);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: 1.2;
+  }
+
+  .badge-dot {
+    width: var(--space-xs);
+    height: var(--space-xs);
+    border-radius: var(--radius-pill);
+    background: var(--color-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 22%, transparent);
+  }
+
+  .hero-title {
+    font-size: var(--type-title-size);
+    font-weight: var(--type-title-weight);
+    line-height: var(--type-title-line);
+    letter-spacing: -0.02em;
+  }
+
+  .hero-title span {
+    color: var(--color-primary);
+  }
+
+  .hero-lead {
+    max-width: 34rem;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    margin-top: var(--space-xs);
+  }
+
+  .hero-points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs) var(--space-lg);
+    margin-top: var(--space-xs);
+    padding: 0;
+    list-style: none;
+    color: var(--color-text-muted);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+  }
+
+  .hero-points li {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--space-xs) / 2);
+  }
+
+  .hero-points :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+    color: var(--color-success);
+    stroke-width: 2.6;
+  }
+
+  @media (min-width: 720px) {
+    .hero-title {
+      font-size: var(--type-display-size);
+      font-weight: var(--type-display-weight);
+      line-height: var(--type-display-line);
+    }
+  }
+
+  @media (min-width: 920px) {
+    .hero-grid {
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: var(--space-xl);
+    }
+  }
+
+  /* ---------- Phone mock ---------- */
+
+  .hero-visual {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding-block: var(--space-md);
+  }
+
+  .hero-visual::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--color-primary) 20%, transparent) 0%, transparent 78%);
+    transform: scale(1.15);
+    pointer-events: none;
+  }
+
+  .phone {
+    position: relative;
+    z-index: 1;
+    width: min(20rem, 80vw);
+    padding: var(--space-xs);
+    border-radius: calc(var(--radius-card) * 2.5);
+    background: var(--color-text);
+    box-shadow: 0 calc(var(--space-xl) * 1.25) calc(var(--space-xl) * 2.5)
+      color-mix(in srgb, var(--color-text) 28%, transparent);
+  }
+
+  .phone-screen {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: var(--space-md);
+    border-radius: calc(var(--radius-card) * 1.75);
+    background: var(--color-background);
+    overflow: hidden;
+  }
+
+  .phone-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: 1;
+  }
+
+  .status-icons {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: calc(var(--space-xs) / 4);
+  }
+
+  .status-icons i {
+    display: block;
+    width: calc(var(--space-xs) / 2);
+    height: calc(var(--space-xs) * 0.75);
+    border-radius: var(--radius-button);
+    background: var(--color-text);
+  }
+
+  .status-icons i:nth-child(2) {
+    height: var(--space-xs);
+  }
+
+  .status-icons i:nth-child(3) {
+    width: var(--space-md);
+    height: var(--space-xs);
+    border-radius: calc(var(--space-xs) / 2);
+  }
+
+  .app-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-sm);
+  }
+
+  .app-greet {
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: var(--type-caption-line);
+    color: var(--color-primary);
+  }
+
+  .app-title {
+    font-size: var(--type-heading-size);
+    font-weight: var(--type-heading-weight);
+    line-height: var(--type-heading-line);
+    letter-spacing: -0.01em;
+    color: var(--color-primary);
+  }
+
+  .app-bell {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: calc(var(--touch-min) - var(--space-xs));
+    height: calc(var(--touch-min) - var(--space-xs));
+    border-radius: var(--radius-pill);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+  }
+
+  .app-bell :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+  }
+
+  .app-search {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: var(--color-field);
+    color: var(--color-text-muted);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+  }
+
+  .app-search :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+  }
+
+  .app-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-xs);
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: var(--type-body-strong-line);
+  }
+
+  .app-row span {
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-weight);
+    color: var(--color-text-muted);
+  }
+
+  .pass {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: var(--space-md);
+    border-radius: var(--radius-card);
+    background: var(--color-text);
+    color: var(--color-on-primary);
+    overflow: hidden;
+  }
+
+  .pass::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--space-xl) * -2.5);
+    right: calc(var(--space-xl) * -1.5);
+    width: calc(var(--space-xl) * 6);
+    height: calc(var(--space-xl) * 6);
+    border-radius: var(--radius-pill);
+    background: var(--gradient-glow);
+    opacity: 0.28;
+    pointer-events: none;
+  }
+
+  .pass > * {
+    position: relative;
+  }
+
+  .pass-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-xs);
+  }
+
+  .pass-col {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-xs) / 2);
+  }
+
+  .pass-col--end {
+    align-items: flex-end;
+  }
+
+  .pass-label {
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: 1;
+    letter-spacing: 0.08em;
+    color: color-mix(in srgb, var(--color-on-primary) 62%, transparent);
+  }
+
+  .pass-city {
+    font-size: var(--type-price-size);
+    font-weight: var(--type-price-weight);
+    line-height: var(--type-price-line);
+  }
+
+  .pass-car {
+    display: grid;
+    place-items: center;
+    width: calc(var(--space-xl) + var(--space-sm));
+    height: calc(var(--space-xl) + var(--space-sm));
+    border-radius: var(--radius-pill);
+    background: var(--color-on-primary);
+    color: var(--color-text);
+  }
+
+  .pass-car :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+  }
+
+  .pass-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs) var(--space-sm);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+    color: color-mix(in srgb, var(--color-on-primary) 78%, transparent);
+  }
+
+  .pass-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--space-xs) / 2);
+  }
+
+  .pass-meta :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+  }
+
+  .pass-divider {
+    position: relative;
+    margin-inline: calc(var(--space-md) * -1);
+    border-top: 1.5px dashed color-mix(in srgb, var(--color-on-primary) 22%, transparent);
+  }
+
+  .pass-divider::before,
+  .pass-divider::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: var(--space-md);
+    height: var(--space-md);
+    border-radius: var(--radius-pill);
+    background: var(--color-background);
+    transform: translateY(-50%);
+  }
+
+  .pass-divider::before {
+    left: calc(var(--space-md) / -2);
+  }
+
+  .pass-divider::after {
+    right: calc(var(--space-md) / -2);
+  }
+
+  .pass-footer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+  }
+
+  .avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: calc(var(--space-xl) + var(--space-xs));
+    height: calc(var(--space-xl) + var(--space-xs));
+    border-radius: var(--radius-pill);
+    background: var(--color-map-driver);
+    color: var(--color-on-primary);
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+  }
+
+  .pass-driver {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-xs) / 4);
+    min-width: 0;
+  }
+
+  .pass-driver strong {
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .pass-driver span {
+    font-size: var(--type-caption-size);
+    line-height: 1.2;
+    color: color-mix(in srgb, var(--color-on-primary) 68%, transparent);
+    white-space: nowrap;
+  }
+
+  .pass-confirmed {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--space-xs) / 2);
+    margin-left: auto;
+    padding: calc(var(--space-xs) / 2) var(--space-xs);
+    border-radius: var(--radius-pill);
+    background: var(--color-success-tint);
+    color: var(--color-success);
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .pass-confirmed :global(.icon) {
+    width: var(--space-sm);
+    height: var(--space-sm);
+    stroke-width: 3;
+  }
+
+  .app-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+  }
+
+  .app-section-title {
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: var(--type-body-strong-line);
+  }
+
+  .route-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-sm);
+    border-radius: var(--radius-button);
+    background: var(--color-surface);
+  }
+
+  .route-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: calc(var(--space-xl) + var(--space-xs));
+    height: calc(var(--space-xl) + var(--space-xs));
+    border-radius: var(--radius-pill);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+  }
+
+  .route-icon :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+  }
+
+  .route-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: calc(var(--space-xs) / 4);
+    min-width: 0;
+  }
+
+  .route-text strong {
+    font-size: var(--type-body-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: var(--type-body-strong-line);
+  }
+
+  .route-text span {
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+    color: var(--color-text-muted);
+  }
+
+  .route-price {
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    color: var(--color-primary);
+  }
+
+  .app-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    margin: 0 calc(var(--space-md) * -1) calc(var(--space-md) * -1);
+    padding: var(--space-xs) var(--space-sm);
+    border-top: 1px solid var(--color-border);
+    background: var(--color-background);
+  }
+
+  .app-nav-item {
+    display: grid;
+    place-items: center;
+    width: calc(var(--touch-min) - var(--space-xs));
+    height: calc(var(--touch-min) - var(--space-xs));
+    border-radius: var(--radius-pill);
+    color: var(--color-text-muted);
+  }
+
+  .app-nav-item--active {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+  }
+
+  .app-nav :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+  }
+
+  .app-fab {
+    display: grid;
+    place-items: center;
+    width: calc(var(--touch-min) - var(--space-xs));
+    height: calc(var(--touch-min) - var(--space-xs));
+    border-radius: var(--radius-pill);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    box-shadow: 0 6px 14px color-mix(in srgb, var(--color-primary) 38%, transparent);
+  }
+
+  .float-chip {
+    position: absolute;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: var(--space-xs) var(--space-md) var(--space-xs) var(--space-xs);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: var(--color-background);
+    box-shadow: 0 14px 34px color-mix(in srgb, var(--color-text) 14%, transparent);
+    font-size: var(--type-caption-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .chip-icon {
+    display: grid;
+    place-items: center;
+    width: calc(var(--touch-min) - var(--space-md));
+    height: calc(var(--touch-min) - var(--space-md));
+    border-radius: var(--radius-pill);
+  }
+
+  .chip-icon :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+  }
+
+  .float-chip--verified {
+    top: 7%;
+    right: 0;
+  }
+
+  .float-chip--verified .chip-icon {
+    background: var(--color-success-tint);
+    color: var(--color-success);
+  }
+
+  .float-chip--live {
+    bottom: 10%;
+    left: 0;
+  }
+
+  .float-chip--live .chip-icon {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+  }
+
+  @media (max-width: 560px) {
+    .float-chip {
+      display: none;
+    }
+  }
+
+  /* ---------- Sections ---------- */
+
+  .section {
+    padding-block: calc(var(--space-xl) * 2);
+  }
+
+  .section--surface {
+    background: var(--color-surface);
+  }
+
+  .section-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    max-width: 42rem;
+    margin-bottom: calc(var(--space-xl) * 1.25);
+  }
+
+  .section-title {
+    font-size: var(--type-heading-size);
+    font-weight: var(--type-heading-weight);
+    line-height: var(--type-heading-line);
+    letter-spacing: -0.01em;
+  }
+
+  @media (min-width: 760px) {
+    .section-title {
+      font-size: var(--type-title-size);
+      font-weight: var(--type-title-weight);
+      line-height: var(--type-title-line);
+    }
+  }
+
+  /* ---------- How it works ---------- */
+
+  .panels {
+    display: grid;
+    gap: var(--space-lg);
+  }
+
+  @media (min-width: 860px) {
+    .panels {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-lg);
+    padding: var(--space-lg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
+  .panel-head h3 {
+    font-size: var(--type-lead-size);
+    font-weight: var(--type-title-weight);
+    line-height: var(--type-body-strong-line);
+  }
+
+  .icon-badge {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: calc(var(--space-xl) + var(--space-md));
+    height: calc(var(--space-xl) + var(--space-md));
+    border-radius: var(--radius-button);
+    background: var(--gradient-glow);
+    color: var(--color-on-primary);
+  }
+
+  .icon-badge :global(.icon) {
+    width: var(--space-lg);
+    height: var(--space-lg);
+  }
+
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    padding: 0;
+    list-style: none;
+  }
+
+  .steps li {
+    display: flex;
+    gap: var(--space-md);
+  }
+
+  .step-num {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: calc(var(--space-xl) + var(--space-xs));
+    height: calc(var(--space-xl) + var(--space-xs));
+    border-radius: var(--radius-pill);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: 1;
+  }
+
+  .steps h4 {
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: var(--type-body-strong-line);
+  }
+
+  .steps p {
+    margin-top: calc(var(--space-xs) / 4);
+    color: var(--color-text-muted);
+  }
+
+  /* ---------- Trust cards ---------- */
+
+  .trust-grid {
+    display: grid;
+    gap: var(--space-md);
+  }
+
+  @media (min-width: 640px) {
+    .trust-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1000px) {
+    .trust-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .trust-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: var(--space-lg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-background);
+  }
+
+  .trust-card h3 {
+    margin-top: var(--space-xs);
+    font-size: var(--type-lead-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: var(--type-body-strong-line);
+  }
+
+  .trust-card p {
+    color: var(--color-text-muted);
+  }
+
+  /* ---------- Drivers band ---------- */
+
+  .drivers-band {
+    position: relative;
+    display: grid;
+    gap: var(--space-lg);
+    padding: calc(var(--space-xl) * 1.5) var(--space-lg);
+    border-radius: calc(var(--radius-card) * 1.5);
+    background: var(--color-text);
+    color: var(--color-on-primary);
+    overflow: hidden;
+  }
+
+  .drivers-band::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      55% 85% at 100% 0%,
+      color-mix(in srgb, var(--color-map-driver) 65%, transparent) 0%,
+      transparent 70%
+    );
+    pointer-events: none;
+  }
+
+  .drivers-band > * {
+    position: relative;
+  }
+
+  @media (min-width: 860px) {
+    .drivers-band {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+      align-items: center;
+      gap: var(--space-xl);
+      padding: calc(var(--space-xl) * 1.75);
+    }
+  }
+
+  .drivers-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-sm);
+  }
+
+  .drivers-copy .eyebrow {
+    color: color-mix(in srgb, var(--color-on-primary) 78%, transparent);
+  }
+
+  .drivers-copy h2 {
+    font-size: var(--type-heading-size);
+    font-weight: var(--type-heading-weight);
+    line-height: var(--type-heading-line);
+  }
+
+  @media (min-width: 760px) {
+    .drivers-copy h2 {
+      font-size: var(--type-title-size);
+      font-weight: var(--type-title-weight);
+      line-height: var(--type-title-line);
+    }
+  }
+
+  .drivers-copy .lead {
+    color: color-mix(in srgb, var(--color-on-primary) 78%, transparent);
+  }
+
+  .drivers-aside {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-lg);
+  }
+
+  .perks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: 0;
+    list-style: none;
+  }
+
+  .perks li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-sm);
+  }
+
+  .perk-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: calc(var(--space-xl) - var(--space-xs));
+    height: calc(var(--space-xl) - var(--space-xs));
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--color-on-primary) 14%, transparent);
+    color: var(--color-on-primary);
+  }
+
+  .perk-icon :global(.icon) {
+    width: var(--space-md);
+    height: var(--space-md);
+    stroke-width: 2.6;
+  }
+
+  /* ---------- FAQ ---------- */
+
+  .faq {
+    max-width: 48rem;
+  }
+
+  .faq details {
+    margin-bottom: var(--space-sm);
+    padding-inline: var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-background);
+  }
+
+  .faq summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+    padding-block: var(--space-md);
+    list-style: none;
+    cursor: pointer;
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    line-height: var(--type-body-strong-line);
+  }
+
+  .faq summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .faq summary::after {
+    content: "+";
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: calc(var(--space-xl) + var(--space-xs));
+    height: calc(var(--space-xl) + var(--space-xs));
+    border-radius: var(--radius-pill);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+    font-size: var(--type-lead-size);
+    line-height: 1;
+  }
+
+  .faq details[open] summary::after {
+    content: "−";
+  }
+
+  .faq details p {
+    padding-bottom: var(--space-md);
+    max-width: 42rem;
+    color: var(--color-text-muted);
+  }
+
+  /* ---------- Download CTA ---------- */
+
+  .cta-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-md);
+    padding: calc(var(--space-xl) * 1.75) var(--space-lg);
+    border-radius: calc(var(--radius-card) * 1.5);
+    background: var(--gradient-brand);
+    color: var(--color-on-primary);
+    text-align: center;
+    overflow: hidden;
+  }
+
+  .cta-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      45% 65% at 12% 0%,
+      color-mix(in srgb, var(--color-on-primary) 22%, transparent) 0%,
+      transparent 70%
+    );
+    pointer-events: none;
+  }
+
+  .cta-card > * {
+    position: relative;
+  }
+
+  .cta-card h2 {
+    font-size: var(--type-heading-size);
+    font-weight: var(--type-heading-weight);
+    line-height: var(--type-heading-line);
+  }
+
+  @media (min-width: 760px) {
+    .cta-card h2 {
+      font-size: var(--type-title-size);
+      font-weight: var(--type-title-weight);
+      line-height: var(--type-title-line);
+    }
+  }
+
+  .cta-card p {
+    max-width: 36rem;
+    color: color-mix(in srgb, var(--color-on-primary) 86%, transparent);
+  }
+
+  .cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-sm);
+    margin-top: var(--space-xs);
+  }
+
+  .btn-outline-light {
+    background: transparent;
+    border-color: color-mix(in srgb, var(--color-on-primary) 46%, transparent);
+    color: var(--color-on-primary);
+  }
+
+  .btn-outline-light:hover {
+    background: color-mix(in srgb, var(--color-on-primary) 12%, transparent);
+    border-color: var(--color-on-primary);
+  }
+
+  .cta-note {
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+  }
+</style>

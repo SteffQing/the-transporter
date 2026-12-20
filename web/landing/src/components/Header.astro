@@ -1,0 +1,20 @@
+---
+import Logo from "./Logo.astro";
+import { DOWNLOAD_URL } from "../lib/site";
+---
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/" aria-label="The Transporter — home">
+      <Logo />
+      <span>The Transporter</span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="/#how-it-works">How it works</a>
+      <a href="/#trust">Trust &amp; safety</a>
+      <a href="/#drivers">For drivers</a>
+      <a href="/#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-primary btn-small header-cta" href={DOWNLOAD_URL} rel="noopener">Get the app</a>
+  </div>
+</header>

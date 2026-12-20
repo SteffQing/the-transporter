@@ -1,0 +1,17 @@
+---
+interface Props {
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+---
+
+<svg class:list={["logo", className]} viewBox="0 0 100 100" aria-hidden="true">
+  <rect x="12" y="12" width="76" height="11" rx="5.5" fill="currentColor" />
+  <path d="M30 30h40l23 60H7Z" fill="currentColor" />
+  <g class="logo-dashes">
+    <rect x="45.5" y="40" width="9" height="11" rx="4.5" />
+    <rect x="45.5" y="56" width="9" height="11" rx="4.5" />
+    <rect x="45.5" y="73" width="9" height="11" rx="4.5" />
+  </g>
+</svg>
