@@ -93,7 +93,9 @@ The native map renderer is selected at Android build time, independently of back
 - Google Maps (default): `./gradlew assembleDebug -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey=YOUR_ANDROID_RESTRICTED_KEY`
 - OpenFreeMap/MapLibre fallback: `./gradlew assembleDebug -Ptransporter.mapProvider=openmap`
 
-The Android key must be restricted to the app package and signing certificate. Configure the release workflow with the `GOOGLE_MAPS_ANDROID_API_KEY` Actions secret and (optionally) `TRANSPORTER_MAP_PROVIDER=google` repository variable. If the secret is absent, release builds deliberately fall back to OpenFreeMap. Backend Places/Routes keys are separate server-side secrets and must never be embedded in the APK.
+The Android key must be restricted to the app package and signing certificate. Configure the release workflow with the `GOOGLE_MAPS_ANDROID_API_KEY` Actions secret and the `TRANSPORTER_MAP_PROVIDER=google` repository variable. If the secret is absent and neither backend Google data provider is selected, release builds deliberately fall back to OpenFreeMap. Set `TRANSPORTER_PLACES_PROVIDER` and `TRANSPORTER_ROUTING_PROVIDER` to match the backend's provider settings. Google Places/Routes results must be displayed on Google Maps under Google's platform terms. Backend Places/Routes keys are separate server-side secrets and must never be embedded in the APK.
+
+The Google Places adapter currently uses Text Search because the existing app result contract requires coordinates before a result is selected. Text Search is billed per request (not as an autocomplete session); keep the app's debounce, monitor quotas, and revisit a session-token Autocomplete + Place Details flow before scaling.
 
 Restrict the Google Maps key to the Android package and signing certificate. Do not put a server Places/Routes key in the Android app. The app does not require a customer-facing web map; the admin dashboard remains map-free.
 
