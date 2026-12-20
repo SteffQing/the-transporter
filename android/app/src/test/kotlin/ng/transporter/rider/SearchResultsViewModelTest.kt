@@ -54,8 +54,8 @@ class SearchResultsViewModelTest {
     @Test
     fun load_queriesTripsWithTheRouteAndPickedCoordinates_andShowsResults() = runTest(dispatcher) {
         var args: List<Any?>? = null
-        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng ->
-            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng)
+        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng, radius ->
+            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng, radius)
             SearchResultsResponse(listOf(result()))
         }
         val vm = SearchResultsViewModel(
@@ -95,7 +95,7 @@ class SearchResultsViewModelTest {
 
     @Test
     fun load_failure_showsTheMessage() = runTest(dispatcher) {
-        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> throw IOException("offline") }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, _ -> throw IOException("offline") }
         val vm = vm()
         runCurrent()
         val s = vm.state.value
