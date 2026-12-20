@@ -11,6 +11,10 @@ import kotlinx.serialization.json.JsonObject
 import ng.transporter.auth.Passkeys
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverInfo
+import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.model.DriverTripsResponse
+import ng.transporter.model.DriverBookingRequestsResponse
+import ng.transporter.model.RouteAlternativesResponse
 import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
@@ -43,6 +47,7 @@ import ng.transporter.network.PasskeyLoginBegin
 import ng.transporter.network.PasskeyRegisterBegin
 import ng.transporter.network.PasskeysResponse
 import ng.transporter.network.PointsResponse
+import ng.transporter.network.PublishTripBody
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.RequestTripBody
@@ -253,6 +258,10 @@ class FakeTransporterApi : TransporterApi {
     }
     var onReversePlace: suspend (Double, Double) -> ReversePlaceResponse = { _, _ -> ReversePlaceResponse() }
     var onRoute: suspend (Double, Double, Double, Double) -> RouteResponse = { _, _, _, _ -> RouteResponse() }
+    var onRouteAlternatives: suspend (Double, Double, Double, Double) -> RouteAlternativesResponse = { _, _, _, _ -> RouteAlternativesResponse() }
+    var onPublishTrip: suspend (PublishTripBody) -> DriverPublishedTrip = { DriverPublishedTrip(id = "published-1") }
+    var onDriverTrips: suspend () -> DriverTripsResponse = { DriverTripsResponse() }
+    var onDriverTripBookings: suspend (String) -> DriverBookingRequestsResponse = { DriverBookingRequestsResponse() }
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
     var onSearchTrips: suspend (String, String, String, Int, Double?, Double?, Double?, Double?, Int) -> SearchResultsResponse = { _, _, _, _, _, _, _, _, _ ->
         SearchResultsResponse()
@@ -302,6 +311,13 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun route(
         fromLat: Double, fromLng: Double, toLat: Double, toLng: Double,
     ): RouteResponse = onRoute(fromLat, fromLng, toLat, toLng)
+    override suspend fun routeAlternatives(fromLat: Double, fromLng: Double, toLat: Double, toLng: Double): RouteAlternativesResponse =
+        onRouteAlternatives(fromLat, fromLng, toLat, toLng)
+    override suspend fun publishTrip(body: PublishTripBody): DriverPublishedTrip = onPublishTrip(body)
+    override suspend fun driverTrips(): DriverTripsResponse = onDriverTrips()
+    override suspend fun driverTripBookings(id: String): DriverBookingRequestsResponse = onDriverTripBookings(id)
+    override suspend fun approveBooking(id: String): JsonObject = JsonObject(emptyMap())
+    override suspend fun declineBooking(id: String): JsonObject = JsonObject(emptyMap())
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,
