@@ -52,7 +52,25 @@ internal fun GoogleTransporterMap(
     requestedDestination: LatLng? = null,
 ) {
     val context = LocalContext.current
-    val webView = remember(context) {
+    var pageReady by remember(context) { mutableStateOf(false) }
+    var mapStatus by remember(context) { mutableStateOf("Google Maps loading") }
+    val statusBridge = remember(context) {
+        object {
+            @JavascriptInterface fun onMapTilesLoaded() {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    mapStatus = "Google Maps tiles loaded"
+                }
+                Log.i(TAG, "Google Maps tiles loaded")
+            }
+            @JavascriptInterface fun onMapError(message: String) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    mapStatus = "Google Maps error: $message"
+                }
+                Log.e(TAG, "Google Maps error: $message")
+            }
+        }
+    }
+    val webView = remember(context, statusBridge) {
         WebView(context).apply {
             setBackgroundColor(Color.TRANSPARENT)
             settings.javaScriptEnabled = true
@@ -76,22 +94,6 @@ internal fun GoogleTransporterMap(
             }
         }
     }
-    var pageReady by remember(webView) { mutableStateOf(false) }
-    var mapStatus by remember(webView) { mutableStateOf("Google Maps loading") }
-
-    val statusBridge = remember(webView) {
-        object {
-            @JavascriptInterface fun onMapTilesLoaded() {
-                webView.post { mapStatus = "Google Maps tiles loaded" }
-                Log.i(TAG, "Google Maps tiles loaded")
-            }
-            @JavascriptInterface fun onMapError(message: String) {
-                webView.post { mapStatus = "Google Maps error: $message" }
-                Log.e(TAG, "Google Maps error: $message")
-            }
-        }
-    }
-
     DisposableEffect(webView) {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
