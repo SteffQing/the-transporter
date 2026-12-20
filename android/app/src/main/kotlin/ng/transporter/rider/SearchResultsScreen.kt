@@ -204,7 +204,7 @@ private fun SelectedTripPreview(
         }
         Spacer(Modifier.height(TSpace.xs))
         Text(
-            "Faint line: driver's route · Bold markers: suggested meeting points · Grey markers: your requested locations",
+            "Faint line: estimated road route · Bold markers: suggested meeting points · Grey markers: your requested locations",
             style = TText.caption.copy(color = TColor.textMuted),
         )
         Spacer(Modifier.height(TSpace.sm))
