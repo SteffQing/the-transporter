@@ -1,16 +1,21 @@
 package ng.transporter.app
 
+import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.io.FileOutputStream
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Launches a debug-only Activity containing the real MapLibre native view
- * and waits for the remote OpenFreeMap style callback.
+ * Runs the production Google Maps WebView renderer on an API 30 emulator.
+ * It waits for actual map tiles, not merely WebView page or JS initialisation,
+ * then saves a screenshot for visual inspection in the workflow artifacts.
  */
 @RunWith(AndroidJUnit4::class)
 class MapRenderSmokeTest {
@@ -18,16 +23,28 @@ class MapRenderSmokeTest {
     val compose = createAndroidComposeRule<MapRenderTestActivity>()
 
     @Test
-    fun mapLibreLoadsItsStyleOnTheEmulator() {
-        compose.waitUntil(timeoutMillis = 60_000) {
-            compose.onAllNodesWithContentDescription("Map loaded")
+    fun googleMapsLoadsTilesAndCapturesEmulatorScreenshot() {
+        compose.waitUntil(timeoutMillis = 90_000) {
+            compose.onAllNodesWithContentDescription("Google Maps tiles loaded")
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
         assertTrue(
-            "MapLibre did not report a loaded OpenFreeMap style within 60 seconds",
-            compose.onAllNodesWithContentDescription("Map loaded")
+            "Google Maps did not load map tiles within 90 seconds. Inspect TransporterMap WebView console/resource logs for API-key, billing, referrer, or network errors.",
+            compose.onAllNodesWithContentDescription("Google Maps tiles loaded")
                 .fetchSemanticsNodes().isNotEmpty(),
         )
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val screenshot: Bitmap = instrumentation.uiAutomation.takeScreenshot()
+        val output = File(
+            instrumentation.targetContext.getExternalFilesDir(null),
+            "google-maps-emulator.png",
+        )
+        FileOutputStream(output).use { stream ->
+            screenshot.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }
+        screenshot.recycle()
+        assertTrue("Emulator screenshot was not written: ${output.absolutePath}", output.exists() && output.length() > 0)
     }
 }
