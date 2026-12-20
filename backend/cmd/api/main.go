@@ -128,16 +128,15 @@ func run() error {
 		return errors.New("ROUTING_PROVIDER must be google, ors or osrm")
 	}
 	router := routing.NewRouterWithProvider(cfg.RoutingProvider, cfg.RoutesAPIKey, cfg.ORSAPIKey, cfg.RoutingBaseURL, nil)
+	if strings.EqualFold(cfg.RoutingProvider, "osrm") && cfg.RoutingBaseURL == "" {
+		return errors.New("ROUTING_PROVIDER=osrm requires ROUTING_BASE_URL")
+	}
 	if strings.EqualFold(cfg.RoutingProvider, "google") && cfg.RoutesAPIKey == "" {
 		return errors.New("ROUTING_PROVIDER=google requires GOOGLE_ROUTES_API_KEY")
 	}
-	var snapper routing.Snapper = routing.NewOverpass(cfg.OverpassURL)
-	if strings.EqualFold(cfg.RoutingProvider, "google") {
-		// User-selected origin/destination coordinates should be routed directly;
-		// highway snapping was only useful for the retired pickup-point workflow.
-		snapper = nil
-	}
-	routeSvc := routing.NewService(router, snapper)
+// Route providers snap selected coordinates to their own road network.
+	// The retired pickup-point feature no longer needs a separate Overpass snap.
+	routeSvc := routing.NewService(router, nil)
 	consents := consent.NewService(pool)
 	var hosted identity.Provider
 	switch cfg.IdentityProvider {
