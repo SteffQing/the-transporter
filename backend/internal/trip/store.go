@@ -154,11 +154,11 @@ func (s *store) searchCandidates(ctx context.Context, from, to time.Time) ([]Tri
 func (s *store) nearbyCandidates(ctx context.Context, userID string, from, to time.Time, lat, lng float64, radiusM float64, limit int) ([]Trip, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+tripCols+", COALESCE(ST_AsGeoJSON(route), '') FROM trips "+
-		"WHERE status = 'published' AND driver_id <> $1 "+
-		"AND departure_at >= $2 AND departure_at < $3 "+
-		"AND (route IS NULL OR ST_DWithin(route::geography, "+
-		"ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6)) "+
-		"ORDER BY departure_at LIMIT $7",
+			"WHERE status = 'published' AND driver_id <> $1 "+
+			"AND departure_at >= $2 AND departure_at < $3 "+
+			"AND (route IS NULL OR ST_DWithin(route::geography, "+
+			"ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6)) "+
+			"ORDER BY departure_at LIMIT $7",
 		userID, from, to, lng, lat, radiusM, limit)
 	if err != nil {
 		return nil, err
