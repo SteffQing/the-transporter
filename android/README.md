@@ -15,8 +15,8 @@ app/                     the whole app (one module)
     onboarding/          splash, intro, create account, email code, passkey offer,
                          login, driver ID check, your car, done screens
     auth/                passkeys (Android Credential Manager)
-    rider/               passenger dashboard placeholders (old on-demand flow)
-    driver/              driver dashboard placeholders, LocationService (foreground GPS)
+    rider/               shared DashboardScreen, passenger search and trip flows
+    driver/              driver trip/location support; planned-journey dashboard work
     model/               data classes matching docs/api.md
     network/             Retrofit API, WebSocket client, session + token refresh
     ui/                  theme, tokens, forms, onboarding art, TransporterMap
@@ -71,7 +71,7 @@ Set `transporter.sentryDsn` in `gradle.properties` (or in
 
 ## Heads-up
 
-- Library versions are pinned to a known-good late-2024 set. Android Studio
-  will offer upgrades; take them one at a time.
-- Package names are `ng.transporter.*` placeholders. Change `applicationId`
-  before the first Play Store upload, because it can't change afterwards.
+- rider/HomeScreen.kt was the retired stop-based, on-demand screen and has been removed. Do not recreate that flow.
+- driver/DriverHomeScreen.kt is not the active home destination; both roles use rider/DashboardScreen.kt.
+- Library versions are pinned to a known-good set. Android Studio will offer upgrades; take them one at a time.
+- Package names are `ng.transporter.*` placeholders. Change applicationId before the first Play Store upload, because it cannot change afterwards.
