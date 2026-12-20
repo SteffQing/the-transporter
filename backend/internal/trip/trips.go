@@ -474,8 +474,8 @@ func (s *Service) Nearby(ctx context.Context, passengerID string, q NearbyQuery)
 		from, to := t.Stops[0], t.Stops[len(t.Stops)-1]
 		out = append(out, NearbyResult{
 			TripID: t.ID, Approval: t.Approval,
-			From: Place{Name: from.Name, Area: from.Area, City: from.City, Lat: from.Lat, Lng: from.Lng},
-			To: Place{Name: to.Name, Area: to.Area, City: to.City, Lat: to.Lat, Lng: to.Lng},
+			From:        Place{Name: from.Name, Area: from.Area, City: from.City, Lat: from.Lat, Lng: from.Lng},
+			To:          Place{Name: to.Name, Area: to.Area, City: to.City, Lat: to.Lat, Lng: to.Lng},
 			DepartureAt: t.DepartureAt, ArrivalAt: to.At,
 			NearestRoutePoint: t.route.pointAt(along), DistanceFromUserM: int(math.Round(off)),
 			SeatsLeft: seatsLeft, ContributionKobo: t.ContributionKobo, Driver: card,
