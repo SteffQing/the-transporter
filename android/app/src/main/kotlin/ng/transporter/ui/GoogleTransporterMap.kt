@@ -48,6 +48,8 @@ internal fun GoogleTransporterMap(
     route: List<LatLng> = emptyList(),
     requestedOrigin: LatLng? = null,
     requestedDestination: LatLng? = null,
+    alternativeRoutes: List<List<LatLng>> = emptyList(),
+    selectedRouteIndex: Int = 0,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -90,7 +92,7 @@ internal fun GoogleTransporterMap(
 
     AndroidView(factory = { mapView }, modifier = modifier.semantics { contentDescription = mapStatus })
 
-    LaunchedEffect(googleMap, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination) {
+    LaunchedEffect(googleMap, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex) {
         val map = googleMap ?: return@LaunchedEffect
         map.clear()
         val bounds = LatLngBounds.Builder()
@@ -118,6 +120,20 @@ internal fun GoogleTransporterMap(
         addMarker(routeDestination?.let { GoogleLatLng(it.lat, it.lng) }, "Route destination", BitmapDescriptorFactory.HUE_RED)
         addMarker(requestedOrigin?.let { GoogleLatLng(it.lat, it.lng) }, "Requested origin", BitmapDescriptorFactory.HUE_ORANGE)
         addMarker(requestedDestination?.let { GoogleLatLng(it.lat, it.lng) }, "Requested destination", BitmapDescriptorFactory.HUE_ORANGE)
+
+        val alternativePoints = alternativeRoutes.mapIndexedNotNull { index, points ->
+            if (index == selectedRouteIndex || points.size < 2) null
+            else points.map { GoogleLatLng(it.lat, it.lng) }
+        }
+        alternativePoints.forEach { alternative ->
+            map.addPolyline(
+                PolylineOptions()
+                    .addAll(alternative)
+                    .color(Color.argb(110, 120, 120, 120))
+                    .width(4f),
+            )
+            alternative.forEach { bounds.include(it); hasBounds = true }
+        }
 
         val routePoints = route.map { GoogleLatLng(it.lat, it.lng) }
         if (routePoints.size >= 2) {
