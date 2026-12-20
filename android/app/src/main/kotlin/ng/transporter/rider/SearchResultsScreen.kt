@@ -103,7 +103,7 @@ fun SearchResultsScreen(onBack: () -> Unit, vm: SearchResultsViewModel = hiltVie
                 CircleIconButton(AppIcon.Close, "Close", onClick = onBack)
             }
             Spacer(Modifier.height(TSpace.md))
-            Text("Select a trip", style = TText.heading)
+            Text(if (s.selectedTrip == null) "Select a trip" else "Review meeting points", style = TText.heading)
             Spacer(Modifier.height(TSpace.md))
             Row(
                 Modifier.fillMaxWidth()
