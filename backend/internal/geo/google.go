@@ -21,6 +21,8 @@ type GooglePlaces struct {
 	Client *http.Client
 }
 
+func (g *GooglePlaces) SinglePassSearch() bool { return true }
+
 func NewGooglePlaces(apiKey string) *GooglePlaces {
 	return &GooglePlaces{APIKey: strings.TrimSpace(apiKey), Client: &http.Client{Timeout: 6 * time.Second}}
 }
@@ -36,11 +38,10 @@ type googleTextSearchResponse struct {
 
 func (g *GooglePlaces) Search(ctx context.Context, q string, limit int, lat, lng *float64) ([]Place, error) {
 	body := map[string]any{"textQuery": q, "pageSize": limit, "regionCode": "NG", "languageCode": "en"}
-	if lat != nil && lng != nil {
-		body["locationBias"] = map[string]any{"circle": map[string]any{
-			"center": map[string]float64{"latitude": *lat, "longitude": *lng}, "radius": 50000.0,
-		}}
-	}
+	// Destination searches are nationwide for inter-city trips; do not bias
+	// results to the rider's current city.
+	_ = lat
+	_ = lng
 	raw, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, googlePlacesURL, bytes.NewReader(raw))
 	if err != nil { return nil, err }
