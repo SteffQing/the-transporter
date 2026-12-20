@@ -9,6 +9,8 @@ package routing
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -42,12 +44,24 @@ type Stand struct {
 }
 
 type Route struct {
+	ID        string  `json:"id,omitempty"`
 	DistanceM int     `json:"distance_m"`
 	DurationS int     `json:"duration_s"`
 	Geometry  []Point `json:"geometry"`
 }
 
 // Router is the road routing provider.
+// RouteID fingerprints a provider's route geometry. Publishing recalculates
+// alternatives and matches this ID, so a driver cannot accidentally publish a
+// different route if provider ordering changes between preview and submit.
+func RouteID(route Route) string {
+	h := sha256.New()
+	for _, point := range route.Geometry {
+		fmt.Fprintf(h, "%.6f,%.6f;", point.Lat, point.Lng)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
 type Router interface {
 	Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error)
 }
@@ -111,6 +125,7 @@ func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL str
 
 // Result is the route plus the highway stand points at both ends.
 type Result struct {
+	ID        string  `json:"id"`
 	DistanceM int     `json:"distance_m"`
 	DurationS int     `json:"duration_s"`
 	Geometry  []Point `json:"geometry"`
@@ -157,7 +172,7 @@ func (s *Service) Alternatives(ctx context.Context, fromLat, fromLng, toLat, toL
 			from, to = s.snap(ctx, fromLat, fromLng), s.snap(ctx, toLat, toLng)
 		}
 		out = append(out, Result{
-			DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
+			ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
 			From: from, To: to,
 		})
 	}
