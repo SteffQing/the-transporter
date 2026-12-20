@@ -374,7 +374,7 @@ private fun AnimatedPlaceValue(text: String, placeholder: String, enterFromBelow
         targetState = text,
         transitionSpec = {
             if (reduced) {
-                fadeIn(tween(enterMs, Motion.standard)) togetherWith fadeOut(tween(durationMillis = exitMs, easing = Motion.exit))
+                fadeIn(tween(durationMillis = enterMs, easing = Motion.standard)) togetherWith fadeOut(tween(durationMillis = exitMs, easing = Motion.exit))
             } else {
                 val direction = if (enterFromBelow) 1 else -1
                 (slideInVertically(tween(durationMillis = enterMs, easing = Motion.outExpo)) { it * direction } + fadeIn(tween(durationMillis = enterMs, easing = Motion.standard))) togetherWith
