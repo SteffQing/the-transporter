@@ -82,7 +82,20 @@ npm run deploy                  # build + wrangler deploy (Worker + custom domai
 | `MAIL_DRIVER` | `log` (codes print in the console), `resend` (Resend HTTP API, needs `RESEND_API_KEY`), or `smtp` (any SMTP relay) |
 | `PAYMENT_PROVIDER` | `mock` or `kuda` |
 | `IDENTITY_PROVIDER` | `manual` (NIN slip reviewed in admin) or `ninja` (hosted NIN + selfie + liveness) |
-| `ROUTING_BASE_URL` | Empty uses hosted OpenRouteService (needs `ORS_API_KEY`); set it (e.g. `http://osrm:5000`) to use a self-hosted OSRM with the same API. Place search uses HeiGIT Pelias with the same `ORS_API_KEY` plus an Overpass pass (`OVERPASS_URL`, optional); set `GEOCODER_BASE_URL` to a self-hosted Photon to use that instead (the public photon.komoot.io demo is throttled and ignored) |
+| `PLACES_PROVIDER` | `pelias` (default; uses `ORS_API_KEY` plus optional Overpass) or `google` (requires `GOOGLE_PLACES_API_KEY`; enable Places API and Geocoding API) |
+| `ROUTING_PROVIDER` | `ors` (default), `osrm` (uses `ROUTING_BASE_URL`), or `google` (requires `GOOGLE_ROUTES_API_KEY`; enable Routes API) |
+| `ROUTING_BASE_URL` | Optional self-hosted OSRM URL. Used when `ROUTING_PROVIDER=osrm`. |
+| `OVERPASS_URL` / `GEOCODER_BASE_URL` | OpenStreetMap supplements/configuration for the Pelias/Photon and ORS/OSRM paths. Google Routes uses the selected coordinates directly. |
+
+### Mobile map renderer
+
+The native map renderer is selected at Android build time, independently of backend Places and Routes:
+- Google Maps (default): `./gradlew assembleDebug -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey=YOUR_ANDROID_RESTRICTED_KEY`
+- OpenFreeMap/MapLibre fallback: `./gradlew assembleDebug -Ptransporter.mapProvider=openmap`
+
+Restrict the Google Maps key to the Android package and signing certificate. Do not put a server Places/Routes key in the Android app. The app does not require a customer-facing web map; the admin dashboard remains map-free.
+
+Backend switches live in `backend/.env` and are independent: for example, Google Maps + Pelias + ORS is valid, as is OpenMap + Google Places + Google Routes.
 
 **First Kuda sandbox run: set `KUDA_DEBUG=1`.** It logs Kuda's raw replies
 so we can confirm their field names. Turn it off after.
