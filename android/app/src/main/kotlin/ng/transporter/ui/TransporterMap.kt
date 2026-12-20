@@ -10,12 +10,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import ng.transporter.app.BuildConfig
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -90,6 +95,7 @@ fun TransporterMap(
         MapView(context).also { it.onCreate(null) }
     }
     val holder = remember { MapHolder() }
+    var mapStatus by remember(mapView) { mutableStateOf("Map loading") }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -104,12 +110,9 @@ fun TransporterMap(
         }
         lifecycle.addObserver(observer)
 
-        // Registering an observer does not replay lifecycle events that happened
-        // before this composable entered composition. Bring the MapView up to the
-        // host's current state, then let the observer handle future transitions.
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
-
+        // LifecycleRegistry dispatches the host's current state to a newly
+        // registered observer. Do not manually replay START/RESUME here: doing
+        // so double-starts MapView when Compose enters after Activity.onResume.
         onDispose {
             lifecycle.removeObserver(observer)
             // A screen can leave composition while its Activity is still resumed.
@@ -122,7 +125,7 @@ fun TransporterMap(
         }
     }
 
-    Box(modifier) {
+    Box(modifier.semantics { contentDescription = mapStatus }) {
         AndroidView(factory = {
             mapView.apply {
                 getMapAsync { map ->
@@ -133,6 +136,7 @@ fun TransporterMap(
                         ?: LOKOJA
                     map.cameraPosition = CameraPosition.Builder().target(start).zoom(12.5).build()
                     map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
+                        mapStatus = "Map loaded"
                         style.addSource(GeoJsonSource("route"))
                         style.addSource(GeoJsonSource("route-origin"))
                         style.addSource(GeoJsonSource("route-destination"))
