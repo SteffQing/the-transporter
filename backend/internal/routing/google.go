@@ -28,12 +28,12 @@ func NewGoogleRoutes(apiKey string, client *http.Client) *GoogleRoutes {
 // Routes requests up to two alternative routes from Google Routes API.
 func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
 	body := map[string]any{
-		"origin": map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": fromLat, "longitude": fromLng}}},
-		"destination": map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": toLat, "longitude": toLng}}},
-		"travelMode": "DRIVE",
-		"routingPreference": "TRAFFIC_AWARE",
+		"origin":                   map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": fromLat, "longitude": fromLng}}},
+		"destination":              map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": toLat, "longitude": toLng}}},
+		"travelMode":               "DRIVE",
+		"routingPreference":        "TRAFFIC_AWARE",
 		"computeAlternativeRoutes": true,
-		"polylineEncoding": "ENCODED_POLYLINE",
+		"polylineEncoding":         "ENCODED_POLYLINE",
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -80,8 +80,9 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 			return nil, err
 		}
 		out = append(out, Route{
-			DistanceM: r.Distance, DurationS: int(seconds + 0.5),
-			Geometry: downsample(pts, maxGeometryPoints),
+			DistanceM: r.Distance,
+			DurationS: int(seconds + 0.5),
+			Geometry:  downsample(pts, maxGeometryPoints),
 		})
 	}
 	return out, nil
