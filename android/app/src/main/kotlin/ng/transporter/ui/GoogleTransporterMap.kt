@@ -35,6 +35,8 @@ internal fun GoogleTransporterMap(
     routeOrigin: LatLng? = null,
     routeDestination: LatLng? = null,
     route: List<LatLng> = emptyList(),
+    requestedOrigin: LatLng? = null,
+    requestedDestination: LatLng? = null,
 ) {
     val context = LocalContext.current
     val webView = remember(context) {
@@ -75,10 +77,10 @@ internal fun GoogleTransporterMap(
     }
 
     AndroidView(factory = { webView }, modifier = modifier)
-    LaunchedEffect(pageReady, points, selectedIds, driver, center, routeOrigin, routeDestination, route) {
+    LaunchedEffect(pageReady, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination) {
         if (pageReady) {
             webView.evaluateJavascript(
-                "window.renderTransporterMap && window.renderTransporterMap(${mapPayload(points, selectedIds, driver, center, routeOrigin, routeDestination, route)})",
+                "window.renderTransporterMap && window.renderTransporterMap(${mapPayload(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination)})",
                 null,
             )
         }
@@ -93,6 +95,8 @@ private fun mapPayload(
     origin: LatLng?,
     destination: LatLng?,
     route: List<LatLng>,
+    requestedOrigin: LatLng?,
+    requestedDestination: LatLng?,
 ): String {
     fun point(p: LatLng?): JSONObject? = p?.let { JSONObject().put("lat", it.lat).put("lng", it.lng) }
     return JSONObject()
@@ -105,6 +109,8 @@ private fun mapPayload(
         .put("center", point(center) ?: JSONObject.NULL)
         .put("origin", point(origin) ?: JSONObject.NULL)
         .put("destination", point(destination) ?: JSONObject.NULL)
+        .put("requestedOrigin", point(requestedOrigin) ?: JSONObject.NULL)
+        .put("requestedDestination", point(requestedDestination) ?: JSONObject.NULL)
         .put("route", JSONArray().apply {
             route.forEach { put(JSONObject().put("lat", it.lat).put("lng", it.lng)) }
         })
@@ -163,6 +169,8 @@ function initTransporterMap() {
     addMarker(data.driver, "Driver", "#2563eb", 8);
     addMarker(data.origin, "Pickup point", "#16a34a", 9);
     addMarker(data.destination, "Drop-off point", "#dc2626", 9);
+    addMarker(data.requestedOrigin, "Your requested starting point", "#64748b", 5);
+    addMarker(data.requestedDestination, "Your requested destination", "#64748b", 5);
     const path = (data.route || []).map(p => ({lat:p.lat,lng:p.lng}));
     if (path.length < 2 && data.origin && data.destination) path.push(data.origin, data.destination);
     if (path.length >= 2) {
