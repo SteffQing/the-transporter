@@ -132,6 +132,7 @@ fun DashboardScreen(
     onDrive: () -> Unit,
     onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
+    onPublishTrip: () -> Unit = {},
     vm: DashboardViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -164,6 +165,7 @@ fun DashboardScreen(
                         onOpenTrips = { tabName = DashboardTab.TRIPS.name },
                         onSearch = onSearch,
                         onPickLocation = onPickLocation,
+                        onPublishTrip = onPublishTrip,
                         driverMode = driverMode,
                         onSwitchToDriver = { driverMode = !driverMode },
                     )
@@ -197,6 +199,7 @@ private fun HomeTab(
     onOpenTrips: () -> Unit,
     onSearch: (TripSearch) -> Unit,
     onPickLocation: (LocationField, String) -> Unit,
+    onPublishTrip: () -> Unit,
     driverMode: Boolean,
     onSwitchToDriver: () -> Unit,
 ) {
@@ -237,7 +240,7 @@ private fun HomeTab(
         ) {
             ErrorText(s.error)
             if (driverMode) {
-                DriverWorkspaceSection(s)
+                DriverWorkspaceSection(s, onPublishTrip)
             } else {
                 SearchCard(s, vm, onPickLocation, onSearch)
                 s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
@@ -252,7 +255,7 @@ private fun HomeTab(
  * available preview switch; driver verification is enforced by publishing APIs.
  */
 @Composable
-private fun DriverWorkspaceSection(s: DashboardState) {
+private fun DriverWorkspaceSection(s: DashboardState, onPublishTrip: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(TSpace.md)) {
         Text("Your driver workspace", style = TText.heading)
         if (!s.isDriver) {
@@ -291,6 +294,11 @@ private fun DriverWorkspaceSection(s: DashboardState) {
         } else {
             PublishedJourneyCard(published)
         }
+
+        PrimaryButton(
+            if (s.isDriver) "Publish a journey" else "Preview publishing flow",
+            onClick = onPublishTrip,
+        )
     }
 }
 
