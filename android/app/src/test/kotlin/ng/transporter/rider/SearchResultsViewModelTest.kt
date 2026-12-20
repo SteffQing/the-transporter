@@ -84,13 +84,28 @@ class SearchResultsViewModelTest {
     @Test
     fun load_withoutCoordinates_sendsNoCoordinates() = runTest(dispatcher) {
         var args: List<Any?>? = null
-        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng ->
-            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng)
+        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng, radius ->
+            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng, radius)
             SearchResultsResponse()
         }
         val vm = vm()
         runCurrent()
-        assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null), args)
+        assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null, 25), args)
+    }
+
+    @Test
+    fun changingPickupSearchRadiusRepeatsSearchWithNewRadius() = runTest(dispatcher) {
+        val radii = mutableListOf<Int>()
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, radius ->
+            radii += radius
+            SearchResultsResponse()
+        }
+        val vm = vm()
+        runCurrent()
+        vm.setSearchRadius(50)
+        runCurrent()
+        assertEquals(listOf(25, 50), radii)
+        assertEquals(50, vm.state.value.searchRadiusKm)
     }
 
     @Test
@@ -107,7 +122,7 @@ class SearchResultsViewModelTest {
     @Test
     fun retry_loadsAgainAfterAFailure() = runTest(dispatcher) {
         var fail = true
-        api.onSearchTrips = { _, _, _, _, _, _, _, _ ->
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, _ ->
             if (fail) throw IOException("offline") else SearchResultsResponse(listOf(result()))
         }
         val vm = vm()
