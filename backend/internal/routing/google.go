@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+var googleRoutesURL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+
 // GoogleRoutes implements Routes API (New) with traffic-aware driving estimates.
 type GoogleRoutes struct {
 	APIKey string
@@ -29,7 +31,7 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 		"polylineEncoding":"ENCODED_POLYLINE",
 	}
 	raw, err := json.Marshal(body); if err != nil { return Route{}, err }
-	req, err := http.NewRequestWithContext(ctx,http.MethodPost,"https://routes.googleapis.com/directions/v2:computeRoutes",bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx,http.MethodPost,googleRoutesURL,bytes.NewReader(raw))
 	if err != nil { return Route{},err }
 	req.Header.Set("Content-Type","application/json")
 	req.Header.Set("X-Goog-Api-Key",g.APIKey)
