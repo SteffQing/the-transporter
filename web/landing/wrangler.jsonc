@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "transporter-landing",
+  "compatibility_date": "2026-11-01",
+  // Static-only Worker: Workers Assets serves ./dist directly, with no Worker
+  // script in front. Every file in dist/ is public, including
+  // /.well-known/assetlinks.json (needed for Android passkeys on this domain).
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "transporter.robin-syndicate.xyz", "custom_domain": true }],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}

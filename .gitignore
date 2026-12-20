@@ -23,6 +23,7 @@ captures/
 node_modules/
 dist/
 .astro/
+.wrangler/
 web/landing/public/.well-known/
 
 # OS

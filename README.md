@@ -72,6 +72,7 @@ at build time — so Android passkeys are tied to that domain
 cd web/landing
 npm install && npm run dev      # http://localhost:4321
 npm run build                   # static output in dist/
+npm run deploy                  # build + wrangler deploy (Worker + custom domain)
 ```
 
 ## Switches (in .env)

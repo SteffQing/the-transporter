@@ -11,6 +11,8 @@
     "prebuild": "npm run tokens && npm run assetlinks",
     "build": "astro check && astro build && node scripts/verify-dist.mjs",
     "preview": "astro preview",
+    "preview:worker": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
     "check": "astro check"
   },
   "dependencies": {
@@ -22,6 +24,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@types/node": "^22.0.0",
-    "typescript": "^6.0.0"
+    "typescript": "^6.0.0",
+    "wrangler": "^4.176.0"
   }
 }
