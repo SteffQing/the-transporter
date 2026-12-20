@@ -119,6 +119,9 @@ func run() error {
 	if !strings.EqualFold(cfg.PlacesProvider, "google") && !strings.EqualFold(cfg.PlacesProvider, "pelias") && !strings.EqualFold(cfg.PlacesProvider, "photon") && !strings.EqualFold(cfg.PlacesProvider, "openmap") {
 		return errors.New("PLACES_PROVIDER must be google, pelias or photon")
 	}
+	if strings.EqualFold(cfg.PlacesProvider, "photon") && strings.TrimSpace(cfg.GeocoderBaseURL) == "" {
+		return errors.New("PLACES_PROVIDER=photon requires GEOCODER_BASE_URL")
+	}
 	places := geo.NewProvider(cfg.PlacesProvider, cfg.PlacesAPIKey, cfg.ORSAPIKey, cfg.GeocoderBaseURL)
 	if strings.EqualFold(cfg.PlacesProvider, "google") && cfg.PlacesAPIKey == "" {
 		return errors.New("PLACES_PROVIDER=google requires GOOGLE_PLACES_API_KEY")
