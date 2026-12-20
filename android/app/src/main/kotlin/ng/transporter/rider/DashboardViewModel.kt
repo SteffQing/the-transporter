@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.PassengerBooking
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
@@ -44,6 +45,7 @@ data class DashboardState(
     val userPhone: String = "",
     val role: String = "",
     val bookings: List<PassengerBooking> = emptyList(),
+    val driverTrips: List<DriverPublishedTrip> = emptyList(),
     val error: String? = null,
     // Search card. All four must be set before Search trips is enabled;
     // From and To are picked on the map + location search screen.
@@ -96,8 +98,9 @@ class DashboardViewModel @Inject constructor(
         runCatching {
             val me = api.me()
             val bookings = api.bookings().bookings
-            me to bookings
-        }.onSuccess { (me, bookings) ->
+            val driverTrips = if (me.role == "driver") runCatching { api.driverTrips().trips }.getOrDefault(emptyList()) else emptyList()
+            Triple(me, bookings, driverTrips)
+        }.onSuccess { (me, bookings, driverTrips) ->
             _state.update {
                 it.copy(
                     loading = false,
@@ -106,6 +109,7 @@ class DashboardViewModel @Inject constructor(
                     userPhone = me.phone.orEmpty(),
                     role = me.role,
                     bookings = bookings,
+                    driverTrips = driverTrips,
                 )
             }
         }.onFailure { e ->

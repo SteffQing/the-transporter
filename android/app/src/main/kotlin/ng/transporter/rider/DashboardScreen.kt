@@ -76,6 +76,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import ng.transporter.app.R
+import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.formatDayOfMonth
 import ng.transporter.model.formatNaira
@@ -117,8 +118,6 @@ enum class DashboardTab(val label: String, val icon: AppIcon) {
 
 private enum class SearchPanel { NONE, DATE, SEATS }
 
-private const val TOOLTIP_MS = 4000L
-
 /**
  * Shared rider/driver dashboard. Rider and driver mode-specific sections live here.
  *
@@ -133,6 +132,8 @@ fun DashboardScreen(
     onDrive: () -> Unit,
     onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
+    onPublishTrip: () -> Unit = {},
+    onOpenDriverRequests: (String) -> Unit = {},
     vm: DashboardViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -165,10 +166,12 @@ fun DashboardScreen(
                         onOpenTrips = { tabName = DashboardTab.TRIPS.name },
                         onSearch = onSearch,
                         onPickLocation = onPickLocation,
+                        onPublishTrip = onPublishTrip,
+                        onOpenDriverRequests = onOpenDriverRequests,
                         driverMode = driverMode,
-                        onSwitchToDriver = { if (s.isDriver) driverMode = !driverMode },
+                        onSwitchToDriver = { driverMode = !driverMode },
                     )
-                    DashboardTab.TRIPS -> TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
+                    DashboardTab.TRIPS -> if (driverMode) DriverTripsTab(s, onOpenDriverRequests) else TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
                     DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
                 }
             }
@@ -198,6 +201,8 @@ private fun HomeTab(
     onOpenTrips: () -> Unit,
     onSearch: (TripSearch) -> Unit,
     onPickLocation: (LocationField, String) -> Unit,
+    onPublishTrip: () -> Unit,
+    onOpenDriverRequests: (String) -> Unit,
     driverMode: Boolean,
     onSwitchToDriver: () -> Unit,
 ) {
@@ -222,7 +227,6 @@ private fun HomeTab(
                     Text(if (driverMode) "Ready to share a journey?" else "Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
                 }
                 SteeringWheelButton(
-                    isDriver = s.isDriver,
                     driverMode = driverMode,
                     onSwitchToDriver = onSwitchToDriver,
                 )
@@ -239,7 +243,7 @@ private fun HomeTab(
         ) {
             ErrorText(s.error)
             if (driverMode) {
-                DriverWorkspaceSection()
+                DriverWorkspaceSection(s, onPublishTrip, onOpenDriverRequests)
             } else {
                 SearchCard(s, vm, onPickLocation, onSearch)
                 s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
@@ -250,64 +254,104 @@ private fun HomeTab(
 }
 
 /**
- * Steering wheel where the notification bell used to be. Drivers tap it to
- * switch to driving; anyone else sees a tooltip pointing at Profile.
+ * Steering wheel where the notification bell used to be. It is an always-
+ * available preview switch; driver verification is enforced by publishing APIs.
  */
 @Composable
-private fun DriverWorkspaceSection() {
-    Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+private fun DriverWorkspaceSection(s: DashboardState, onPublishTrip: () -> Unit, onOpenDriverRequests: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(TSpace.md)) {
         Text("Your driver workspace", style = TText.heading)
-        Text(
-            "Your planned journeys, passenger requests and trip management will live here. " +
-                "The driver journey is being built around trips you already intend to make, not on-demand dispatch.",
-            style = TText.body.copy(color = TColor.textMuted),
+        if (!s.isDriver) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(TRadius.card))
+                    .background(TColor.primaryTint)
+                    .padding(TSpace.md),
+                verticalArrangement = Arrangement.spacedBy(TSpace.xs),
+            ) {
+                Text("PREVIEW MODE", style = TText.caption.copy(color = TColor.primary))
+                Text("You're viewing the driver home.", style = TText.bodyStrong)
+                Text(
+                    "You can explore this side of Transporter. Driver verification is still required before you can publish a journey or manage passengers.",
+                    style = TText.body.copy(color = TColor.textMuted),
+                )
+            }
+        }
+
+        val published = s.driverTrips.firstOrNull { it.status == "published" || it.status == "in_progress" }
+        if (published == null) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(TRadius.card))
+                    .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
+                    .padding(TSpace.md),
+                verticalArrangement = Arrangement.spacedBy(TSpace.xs),
+            ) {
+                Text("No published journey yet", style = TText.bodyStrong)
+                Text(
+                    if (s.isDriver) "Your next planned journey will appear here."
+                    else "A driver's published journey will appear here once one is available.",
+                    style = TText.body.copy(color = TColor.textMuted),
+                )
+            }
+        } else {
+            PublishedJourneyCard(published, onClick = { onOpenDriverRequests(published.id) })
+        }
+
+        PrimaryButton(
+            if (s.isDriver) "Publish a journey" else "Preview publishing flow",
+            onClick = onPublishTrip,
         )
     }
 }
 
 @Composable
-private fun SteeringWheelButton(isDriver: Boolean, driverMode: Boolean, onSwitchToDriver: () -> Unit) {
-    var tipVisible by remember { mutableStateOf(false) }
+private fun PublishedJourneyCard(trip: DriverPublishedTrip, onClick: (() -> Unit)? = null) {
+    val from = trip.origin?.name.orEmpty()
+    val to = trip.destination?.name.orEmpty()
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(TRadius.card))
+            .background(TColor.surface)
+            .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(TSpace.md),
+        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Your published trip", style = TText.bodyStrong, modifier = Modifier.weight(1f))
+            Badge(if (trip.status == "in_progress") "In progress" else "Published", if (trip.status == "in_progress") Tone.Success else Tone.Primary)
+        }
+        Text("$from  →  $to", style = TText.lead)
+        Text(formatRideWhen(trip.departureAt), style = TText.caption.copy(color = TColor.textMuted))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${trip.seatsConfirmed} / ${trip.seatsTotal} seats confirmed", style = TText.body)
+            if (trip.pendingRequests > 0) {
+                Text("${trip.pendingRequests} pending requests", style = TText.bodyStrong.copy(color = TColor.primary))
+            }
+        }
+        Text(formatNaira(trip.contributionKobo) + " per seat", style = TText.bodyStrong)
+    }
+}
+
+@Composable
+private fun SteeringWheelButton(driverMode: Boolean, onSwitchToDriver: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    Box {
-        Box(
-            Modifier.size(TTouch.min).clip(CircleShape)
-                .background(TColor.onPrimary.copy(alpha = if (isDriver) 0.16f else 0.10f))
-                .clickable(interactionSource = interaction, indication = LocalIndication.current) {
-                    if (isDriver) onSwitchToDriver() else tipVisible = true
-                }
-                .pressFeedback(interaction)
-                .semantics {
-                    contentDescription = if (!isDriver) "Become a driver" else if (driverMode) "Switch to riding" else "Switch to driving"
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            AppIcon(
-                AppIcon.SteeringWheel,
-                tint = TColor.onPrimary.copy(alpha = if (isDriver) 1f else 0.45f),
-                modifier = Modifier.size(TSpace.lg),
-            )
-        }
-        if (tipVisible) {
-            val density = LocalDensity.current
-            LaunchedEffect(Unit) {
-                delay(TOOLTIP_MS)
-                tipVisible = false
-            }
-            Popup(
-                alignment = Alignment.TopEnd,
-                offset = IntOffset(0, with(density) { (TTouch.min + TSpace.xs).roundToPx() }),
-                onDismissRequest = { tipVisible = false },
-            ) {
-                Text(
-                    "Create a driver account in Profile to start driving.",
-                    style = TText.caption.copy(color = TColor.onPrimary),
-                    modifier = Modifier.widthIn(max = TSpace.xl * 7f)
-                        .background(TColor.text, RoundedCornerShape(TRadius.button))
-                        .padding(TSpace.sm),
-                )
-            }
-        }
+    Box(
+        Modifier.size(TTouch.min).clip(CircleShape)
+            .background(TColor.onPrimary.copy(alpha = 0.16f))
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onSwitchToDriver)
+            .pressFeedback(interaction)
+            .semantics {
+                contentDescription = if (driverMode) "Switch to riding" else "Switch to driving"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIcon(
+            AppIcon.SteeringWheel,
+            tint = TColor.onPrimary,
+            modifier = Modifier.size(TSpace.lg),
+        )
     }
 }
 
@@ -751,6 +795,28 @@ private fun TripsTab(s: DashboardState, onFindTrip: () -> Unit) {
                 }
                 list.forEach { b -> RideRow(b) }
             }
+        }
+    }
+}
+
+@Composable
+private fun DriverTripsTab(s: DashboardState, onOpenDriverRequests: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = TSpace.screen)
+            .padding(top = TSpace.md, bottom = TSpace.lg),
+        verticalArrangement = Arrangement.spacedBy(TSpace.md),
+    ) {
+        Text("Your published trips", style = TText.heading)
+        if (s.driverTrips.isEmpty()) {
+            Text(
+                if (s.isDriver) "You haven't published a journey yet."
+                else "This is a preview. Published journeys will appear here when you're using a driver account.",
+                style = TText.body.copy(color = TColor.textMuted),
+            )
+        } else {
+            s.driverTrips.forEach { trip -> PublishedJourneyCard(trip, onClick = { onOpenDriverRequests(trip.id) }) }
         }
     }
 }

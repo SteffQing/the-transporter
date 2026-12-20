@@ -47,6 +47,8 @@ internal fun GoogleTransporterMap(
     route: List<LatLng> = emptyList(),
     requestedOrigin: LatLng? = null,
     requestedDestination: LatLng? = null,
+    alternativeRoutes: List<List<LatLng>> = emptyList(),
+    selectedRouteIndex: Int = 0,
 ) {
     val context = LocalContext.current
     val webView = remember(context) {
@@ -100,12 +102,12 @@ internal fun GoogleTransporterMap(
     }
 
     AndroidView(factory = { webView }, modifier = modifier)
-    LaunchedEffect(pageReady, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination) {
+    LaunchedEffect(pageReady, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex) {
         if (pageReady) {
             // The page keeps the payload until the Maps API has initialised, so
             // this is safe even when it runs before the script has loaded.
             webView.evaluateJavascript(
-                "window.renderTransporterMap && window.renderTransporterMap(${mapPayload(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination)})",
+                "window.renderTransporterMap && window.renderTransporterMap(${mapPayload(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex)})",
                 null,
             )
         }
@@ -122,6 +124,8 @@ private fun mapPayload(
     route: List<LatLng>,
     requestedOrigin: LatLng?,
     requestedDestination: LatLng?,
+    alternativeRoutes: List<List<LatLng>>,
+    selectedRouteIndex: Int,
 ): String {
     fun point(p: LatLng?): JSONObject? = p?.let { JSONObject().put("lat", it.lat).put("lng", it.lng) }
     return JSONObject()
@@ -139,6 +143,12 @@ private fun mapPayload(
         .put("route", JSONArray().apply {
             route.forEach { put(JSONObject().put("lat", it.lat).put("lng", it.lng)) }
         })
+        .put("alternatives", JSONArray().apply {
+            alternativeRoutes.forEach { points ->
+                put(JSONArray().apply { points.forEach { put(JSONObject().put("lat", it.lat).put("lng", it.lng)) } })
+            }
+        })
+        .put("selectedRouteIndex", selectedRouteIndex)
         .toString()
 }
 
@@ -174,7 +184,7 @@ window.onerror = function(message) {
   if (!window.__transporterMapReady) transporterShowError("Map error: " + message);
 };
 let markers = [];
-let routeLine;
+let routeLines = [];
 function initTransporterMap() {
   try {
     const map = new google.maps.Map(document.getElementById("map"), {
@@ -200,7 +210,8 @@ window.renderTransporterMap = function(data) {
   if (!map) return;
   markers.forEach(marker => marker.setMap(null));
   markers = [];
-  if (routeLine) routeLine.setMap(null);
+  routeLines.forEach(line => line.setMap(null));
+  routeLines = [];
   const bounds = new google.maps.LatLngBounds();
   let hasBounds = false;
   const addMarker = (point, title, color, scale) => {
@@ -228,18 +239,38 @@ window.renderTransporterMap = function(data) {
   addMarker(data.destination, "Drop-off point", "#dc2626", 9);
   addMarker(data.requestedOrigin, "Your requested starting point", "#64748b", 5);
   addMarker(data.requestedDestination, "Your requested destination", "#64748b", 5);
-  const path = (data.route || []).map(p => ({lat:p.lat,lng:p.lng}));
-  if (path.length < 2 && data.origin && data.destination) path.push(data.origin, data.destination);
-  if (path.length >= 2) {
-    routeLine = new google.maps.Polyline({
-      map,
-      path,
-      geodesic: false,
-      strokeColor: "#2563eb",
-      strokeOpacity: 0.38,
-      strokeWeight: 5
+  const alternatives = data.alternatives || [];
+  if (alternatives.length) {
+    alternatives.forEach((points, index) => {
+      const path = points.map(p => ({lat:p.lat,lng:p.lng}));
+      if (path.length < 2) return;
+      const selected = index === data.selectedRouteIndex;
+      const line = new google.maps.Polyline({
+        map,
+        path,
+        geodesic: false,
+        strokeColor: selected ? "#2563eb" : "#9aa5b1",
+        strokeOpacity: selected ? 0.96 : 0.78,
+        strokeWeight: selected ? 6 : 4
+      });
+      routeLines.push(line);
+      path.forEach(p => { bounds.extend(p); hasBounds = true; });
     });
-    path.forEach(p => { bounds.extend(p); hasBounds = true; });
+  } else {
+    const path = (data.route || []).map(p => ({lat:p.lat,lng:p.lng}));
+    if (path.length < 2 && data.origin && data.destination) path.push(data.origin, data.destination);
+    if (path.length >= 2) {
+      const line = new google.maps.Polyline({
+        map,
+        path,
+        geodesic: false,
+        strokeColor: "#2563eb",
+        strokeOpacity: 0.38,
+        strokeWeight: 5
+      });
+      routeLines.push(line);
+      path.forEach(p => { bounds.extend(p); hasBounds = true; });
+    }
   }
   if (hasBounds) map.fitBounds(bounds, 64);
   else if (data.center) { map.setCenter(data.center); map.setZoom(12.5); }

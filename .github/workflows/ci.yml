@@ -33,7 +33,7 @@ jobs:
           cache-dependency-path: backend/go.mod
       # go.mod and go.sum are committed; fail if tidy would change them.
       - run: go mod tidy && git diff --exit-code -- go.mod go.sum
-      - run: gofmt -l . && test -z "$(gofmt -l .)"
+      - run: gofmt -d . && test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go build ./...
       # Includes the money and trip tests, which run against the Postgres above.

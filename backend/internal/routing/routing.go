@@ -9,6 +9,8 @@ package routing
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -42,14 +44,31 @@ type Stand struct {
 }
 
 type Route struct {
+	ID        string  `json:"id,omitempty"`
 	DistanceM int     `json:"distance_m"`
 	DurationS int     `json:"duration_s"`
 	Geometry  []Point `json:"geometry"`
 }
 
 // Router is the road routing provider.
+// RouteID fingerprints a provider's route geometry. Publishing recalculates
+// alternatives and matches this ID, so a driver cannot accidentally publish a
+// different route if provider ordering changes between preview and submit.
+func RouteID(route Route) string {
+	h := sha256.New()
+	for _, point := range route.Geometry {
+		fmt.Fprintf(h, "%.6f,%.6f;", point.Lat, point.Lng)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
 type Router interface {
 	Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error)
+}
+
+// AlternativeRouter returns multiple valid driving routes in preference order.
+type AlternativeRouter interface {
+	Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error)
 }
 
 // Snapper finds the nearest highway point to a coordinate.
@@ -106,6 +125,7 @@ func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL str
 
 // Result is the route plus the highway stand points at both ends.
 type Result struct {
+	ID        string  `json:"id"`
 	DistanceM int     `json:"distance_m"`
 	DurationS int     `json:"duration_s"`
 	Geometry  []Point `json:"geometry"`
@@ -122,6 +142,58 @@ type Service struct {
 
 func NewService(router Router, snapper Snapper) *Service {
 	return &Service{router: router, snapper: snapper, cache: map[string]Stand{}}
+}
+
+// Alternatives returns the provider's alternative driving routes, keeping
+// the same highway-corridor snapping used by the single-route endpoint.
+func (s *Service) Alternatives(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Result, error) {
+	if s.router == nil {
+		return nil, ErrNotConfigured
+	}
+	provider, ok := s.router.(AlternativeRouter)
+	if !ok {
+		one, err := s.Route(ctx, fromLat, fromLng, toLat, toLng)
+		if err != nil {
+			return nil, err
+		}
+		return []Result{one}, nil
+	}
+	routes, err := provider.Routes(ctx, fromLat, fromLng, toLat, toLng)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Result, 0, len(routes))
+	for _, route := range routes {
+		from, to := Stand{Lat: fromLat, Lng: fromLng}, Stand{Lat: toLat, Lng: toLng}
+		if corridor, ok := s.snapper.(CorridorSnapper); ok && len(route.Geometry) >= 2 {
+			from = s.snapOnRoute(ctx, corridor, fromLat, fromLng, route.Geometry)
+			to = s.snapOnRoute(ctx, corridor, toLat, toLng, route.Geometry)
+		} else if s.snapper != nil {
+			from, to = s.snap(ctx, fromLat, fromLng), s.snap(ctx, toLat, toLng)
+		}
+		out = append(out, Result{
+			ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
+			From: from, To: to,
+		})
+	}
+	return out, nil
+}
+
+// Routes adapts the service's snapped alternative results to the router
+// interface consumed by trip publishing.
+func (s *Service) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
+	results, err := s.Alternatives(ctx, fromLat, fromLng, toLat, toLng)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Route, 0, len(results))
+	for _, result := range results {
+		out = append(out, Route{
+			ID: result.ID, DistanceM: result.DistanceM, DurationS: result.DurationS,
+			Geometry: result.Geometry,
+		})
+	}
+	return out, nil
 }
 
 // Route snaps both ends to the nearest highway (falling back to the raw
@@ -152,7 +224,7 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 			}()
 			wg.Wait()
 		}
-		return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+		return Result{ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
 	}
 
 	// Compatibility path for older snap providers: snap first, then route.
@@ -161,7 +233,7 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+	return Result{ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
 }
 
 func (s *Service) snapOnRoute(ctx context.Context, snapper CorridorSnapper, lat, lng float64, route []Point) Stand {

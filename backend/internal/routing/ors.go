@@ -33,6 +33,65 @@ type orsResponse struct {
 	} `json:"error"`
 }
 
+// Routes asks ORS for up to two distinct driving alternatives.
+func (o *ORS) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
+	base := o.BaseURL
+	if base == "" {
+		base = ORSBaseURL
+	}
+	body, err := json.Marshal(map[string]any{
+		"coordinates":        [][]float64{{fromLng, fromLat}, {toLng, toLat}},
+		"instructions":       false,
+		"alternative_routes": map[string]any{"target_count": 2, "share_factor": 0.6, "weight_factor": 1.4},
+	})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(base, "/")+"/v2/directions/driving-car", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", o.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := o.Client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("ors: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // read-only
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	var parsed orsResponse
+	_ = json.Unmarshal(raw, &parsed)
+	if resp.StatusCode != http.StatusOK {
+		msg := strings.TrimSpace(string(raw))
+		if parsed.Error != nil && parsed.Error.Message != "" {
+			msg = parsed.Error.Message
+		}
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		return nil, fmt.Errorf("ors: status %d: %s", resp.StatusCode, msg)
+	}
+	if len(parsed.Routes) == 0 {
+		return nil, fmt.Errorf("ors: no route returned")
+	}
+	out := make([]Route, 0, len(parsed.Routes))
+	for _, r := range parsed.Routes {
+		pts, err := decodePolyline(r.Geometry, 5)
+		if err != nil {
+			return nil, fmt.Errorf("ors: %w", err)
+		}
+		out = append(out, Route{
+			DistanceM: int(r.Summary.Distance + 0.5),
+			DurationS: int(r.Summary.Duration + 0.5),
+			Geometry:  downsample(pts, maxGeometryPoints),
+		})
+	}
+	return out, nil
+}
+
 func (o *ORS) Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error) {
 	base := o.BaseURL
 	if base == "" {

@@ -32,12 +32,17 @@ data class RoutePoint(val lat: Double = 0.0, val lng: Double = 0.0)
 /** GET /v1/routes: driving route plus the snapped highway points at both ends. */
 @Serializable
 data class RouteResponse(
+    val id: String = "",
     @SerialName("distance_m") val distanceM: Int = 0,
     @SerialName("duration_s") val durationS: Int = 0,
     val geometry: List<RoutePoint> = emptyList(),
     val from: RouteStand = RouteStand(),
     val to: RouteStand = RouteStand(),
 )
+
+/** Alternatives returned when a driver is publishing a journey. */
+@Serializable
+data class RouteAlternativesResponse(val routes: List<RouteResponse> = emptyList())
 
 /** "45m", "1h", "4h 47m", "< 1m" for a drive duration in seconds. */
 fun formatDuration(seconds: Int): String {

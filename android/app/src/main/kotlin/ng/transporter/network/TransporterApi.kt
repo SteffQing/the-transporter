@@ -4,11 +4,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverMe
+import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.model.DriverBookingRequestsResponse
+import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
 import ng.transporter.model.ReversePlaceResponse
 import ng.transporter.model.RouteResponse
+import ng.transporter.model.RouteAlternativesResponse
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.Session
 import ng.transporter.model.Trip
@@ -66,6 +70,14 @@ interface TransporterApi {
     suspend fun reversePlace(@Query("lat") lat: Double, @Query("lng") lng: Double): ReversePlaceResponse
 
     // Driving route with both ends snapped to the nearest highway.
+    @GET("v1/routes/alternatives")
+    suspend fun routeAlternatives(
+        @Query("from_lat") fromLat: Double,
+        @Query("from_lng") fromLng: Double,
+        @Query("to_lat") toLat: Double,
+        @Query("to_lng") toLng: Double,
+    ): RouteAlternativesResponse
+
     @GET("v1/routes")
     suspend fun route(
         @Query("from_lat") fromLat: Double,
@@ -75,6 +87,11 @@ interface TransporterApi {
     ): RouteResponse
 
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
+    @POST("v1/trips") suspend fun publishTrip(@Body body: PublishTripBody): DriverPublishedTrip
+    @GET("v1/driver/trips") suspend fun driverTrips(): DriverTripsResponse
+    @GET("v1/trips/{id}/bookings") suspend fun driverTripBookings(@Path("id") id: String): DriverBookingRequestsResponse
+    @POST("v1/bookings/{id}/approve") suspend fun approveBooking(@Path("id") id: String): JsonObject
+    @POST("v1/bookings/{id}/decline") suspend fun declineBooking(@Path("id") id: String): JsonObject
     @GET("v1/trips/search")
     suspend fun searchTrips(
         @Query("from_city") fromCity: String,
@@ -120,6 +137,18 @@ interface TransporterApi {
 @Serializable data class UpdateMeBody(@SerialName("full_name") val fullName: String? = null, val phone: String? = null)
 @Serializable data class PointsResponse(val points: List<PickupPoint>)
 @Serializable data class TripsResponse(val trips: List<Trip>)
+@Serializable data class PublishPlace(val name: String, val area: String = "", val city: String = "", val lat: Double, val lng: Double)
+@Serializable data class PublishTripBody(
+    val from: PublishPlace,
+    val to: PublishPlace,
+    @SerialName("departure_at") val departureAt: String,
+    val seats: Int,
+    @SerialName("contribution_kobo") val contributionKobo: Long,
+    val notes: String = "",
+    val approval: String = "manual",
+    @SerialName("route_index") val routeIndex: Int = 0,
+    @SerialName("route_id") val routeId: String = "",
+)
 @Serializable data class CancelBody(val reason: String = "")
 @Serializable data class LatLngBody(val lat: Double, val lng: Double)
 

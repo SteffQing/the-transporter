@@ -39,6 +39,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
 import ng.transporter.driver.DriverTripScreen
+import ng.transporter.driver.DriverPublishRouteScreen
+import ng.transporter.driver.DriverRequestsScreen
 import ng.transporter.driver.LocationService
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.SessionState
@@ -295,9 +297,64 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                     nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
                 },
                 onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
+                onPublishTrip = { nav.navigate(Routes.driverPublishLocation()) },
+                onOpenDriverRequests = { id -> nav.navigate(Routes.driverRequests(id)) },
                 vm = vm,
             )
         }
+        composable(
+            Routes.DRIVER_PUBLISH_LOCATION_PATTERN,
+            arguments = listOf(
+                navArgument("field") { type = NavType.StringType; defaultValue = "FROM" },
+                navArgument("origin") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) {
+            LocationSearchScreen(
+                onBack = { nav.popBackStack() },
+                onPicked = { picked ->
+                    val fromLat = picked.fromLat
+                    val fromLng = picked.fromLng
+                    val toLat = picked.toLat
+                    val toLng = picked.toLng
+                    if (fromLat != null && fromLng != null && toLat != null && toLng != null && picked.from != null) {
+                        nav.navigate(Routes.driverPublishRoute(picked.from, picked.to, fromLat, fromLng, toLat, toLng))
+                    }
+                },
+            )
+        }
+        composable(
+            Routes.DRIVER_REQUESTS_PATTERN,
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) {
+            val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
+            val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)
+            DriverRequestsScreen(onBack = {
+                dashboardVm.load()
+                nav.popBackStack()
+            })
+        }
+        composable(
+            Routes.DRIVER_PUBLISH_ROUTE_PATTERN,
+            arguments = listOf(
+                navArgument("from") { type = NavType.StringType; defaultValue = "" },
+                navArgument("to") { type = NavType.StringType; defaultValue = "" },
+                navArgument("fromLat") { type = NavType.StringType; defaultValue = "0" },
+                navArgument("fromLng") { type = NavType.StringType; defaultValue = "0" },
+                navArgument("toLat") { type = NavType.StringType; defaultValue = "0" },
+                navArgument("toLng") { type = NavType.StringType; defaultValue = "0" },
+            ),
+        ) {
+            val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
+            val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)
+            DriverPublishRouteScreen(
+                onBack = { nav.popBackStack() },
+                onPublished = {
+                    dashboardVm.load()
+                    nav.popBackStack(Routes.RIDER_HOME, inclusive = false)
+                },
+            )
+        }
+
         composable(
             Routes.RIDER_LOCATION_PATTERN,
             arguments = listOf(navArgument("origin") { type = NavType.StringType; defaultValue = "" }),

@@ -99,16 +99,18 @@ class DashboardScreenTest {
         compose.onNodeWithText("Home").assertExists()
         compose.onNodeWithText("Trips").assertExists()
         compose.onNodeWithText("Profile").assertExists()
-        // A non-driver sees the muted steering wheel that opens a tooltip.
-        compose.onNodeWithContentDescription("Become a driver").assertExists()
+        // Every signed-in user can preview the driver workspace.
+        compose.onNodeWithContentDescription("Switch to driving").assertExists()
     }
 
     @Test
-    fun steeringWheel_forNonDriver_showsTooltip_aboutCreatingADriverAccountInProfile() {
+    fun steeringWheel_forNonDriver_switchesToDriverPreview() {
         render(vm())
         waitForText("Where to today?")
-        compose.onNodeWithContentDescription("Become a driver").performClick()
-        waitForText("Create a driver account in Profile to start driving.")
+        compose.onNodeWithContentDescription("Switch to driving").performClick()
+        waitForText("Your driver workspace")
+        waitForText("PREVIEW MODE")
+        waitForText("Preview publishing flow")
     }
 
     @Test

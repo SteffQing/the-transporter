@@ -78,7 +78,10 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/v1/routes?from_lat=&from_lng=&to_lat=&to_lng=` | user | Driving route between two points. Both ends are snapped to the nearest highway (`motorway`, `trunk` or `primary` road) via Overpass; if no highway is near, the raw coordinate is kept. `{distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}` (`highway`: OSM road name or class like "Primary road"; `ref`: road number like "F119"; `distance_m`: how far the original point is from the highway). Uses OpenRouteService while `ORS_API_KEY` is set, or a self-hosted OSRM when `ROUTING_BASE_URL` is set (same response). 503 `routing_unavailable` when neither is configured |
+| GET | `/v1/routes?from_lat=&from_lng=&to_lat=&to_lng=` | user | One driving route between two points, with both ends snapped to the nearest highway. |
+| GET | `/v1/routes/alternatives?from_lat=&from_lng=&to_lat=&to_lng=` | user | Up to two driving alternatives, each with distance, duration, geometry and snapped endpoints. Drivers send the returned `id` as `route_id` when publishing; the backend matches that geometry against freshly calculated alternatives and stores the exact selected route. `route_index` remains a backwards-compatible fallback. |
+
+Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}`. The snapper prefers nearby `motorway`, `trunk` or `primary` roads and keeps the raw coordinate when no suitable highway is near. The routing provider is OpenRouteService by default, Google Routes when `ROUTING_PROVIDER=google`, or self-hosted OSRM when `ROUTING_BASE_URL` is set. Providers without alternatives return one route. 503 `routing_unavailable` when routing is not configured.
 
 ## Trips (passengers)
 
@@ -98,7 +101,7 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/trips` | `{from: {name, area?, city?, lat, lng}, to: {name, area?, city?, lat, lng}, departure_at, seats, contribution_kobo, notes?, approval?}` — drivers don't list stops: the driving route between origin and destination is planned with the routing provider and stored (503 `routing_unavailable` if it can't be). Departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away). The origin and destination are the trip's two stops; arrival is the drive time the router reports |
+| POST | `/v1/trips` | `{from: {name, area?, city?, lat, lng}, to: {name, area?, city?, lat, lng}, departure_at, seats, contribution_kobo, notes?, approval?, route_id?}` (`route_id` is the stable ID returned by `/v1/routes/alternatives`; the backend verifies it against freshly calculated alternatives and stores the selected geometry) — drivers don't list stops: the driving route between origin and destination is planned with the routing provider and stored (503 `routing_unavailable` if it can't be). Departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away). The origin and destination are the trip's two stops; arrival is the drive time the router reports |
 | GET | `/v1/driver/trips` | My trips with pending requests and seats confirmed |
 | GET | `/v1/trips/{id}/bookings` | Requests and bookings on my trip |
 | POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window |

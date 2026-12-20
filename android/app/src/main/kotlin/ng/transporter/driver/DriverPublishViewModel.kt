@@ -1,0 +1,135 @@
+package ng.transporter.driver
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.model.PlaceResult
+import ng.transporter.model.RouteResponse
+import ng.transporter.network.PublishPlace
+import ng.transporter.network.PublishTripBody
+import ng.transporter.network.TransporterApi
+import ng.transporter.network.userMessage
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import javax.inject.Inject
+
+data class DriverPublishState(
+    val from: PlaceResult,
+    val to: PlaceResult,
+    val routes: List<RouteResponse> = emptyList(),
+    val selectedRouteIndex: Int = 0,
+    val loadingRoutes: Boolean = true,
+    val publishing: Boolean = false,
+    val maxSeats: Int = 0,
+    val date: String = LocalDate.now().plusDays(1).toString(),
+    val time: String = "08:00",
+    val seats: String = "1",
+    val contributionNaira: String = "",
+    val notes: String = "",
+    val approval: String = "manual",
+    val error: String? = null,
+    val publishedTrip: DriverPublishedTrip? = null,
+) {
+    val selectedRoute: RouteResponse? get() = routes.getOrNull(selectedRouteIndex)
+    val canPublish: Boolean get() {
+        val count = seats.toIntOrNull()
+        val contribution = contributionNaira.toLongOrNull()
+        return selectedRoute != null && maxSeats > 0 && count != null &&
+            count in 1..maxSeats && contribution != null && contribution > 0
+    }
+}
+
+@HiltViewModel
+class DriverPublishViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val api: TransporterApi,
+) : ViewModel() {
+    private val from = PlaceResult(
+        name = savedState.get<String>("from").orEmpty(),
+        lat = savedState.get<String>("fromLat")?.toDoubleOrNull() ?: 0.0,
+        lng = savedState.get<String>("fromLng")?.toDoubleOrNull() ?: 0.0,
+    )
+    private val to = PlaceResult(
+        name = savedState.get<String>("to").orEmpty(),
+        lat = savedState.get<String>("toLat")?.toDoubleOrNull() ?: 0.0,
+        lng = savedState.get<String>("toLng")?.toDoubleOrNull() ?: 0.0,
+    )
+    private val _state = MutableStateFlow(DriverPublishState(from = from, to = to))
+    val state: StateFlow<DriverPublishState> = _state
+
+    init { load() }
+
+    private fun load() = viewModelScope.launch {
+        _state.update { it.copy(loadingRoutes = true, error = null) }
+        runCatching {
+            val routes = api.routeAlternatives(from.lat, from.lng, to.lat, to.lng).routes
+            val seats = runCatching { api.driverMe().driver.seats }.getOrDefault(0)
+            routes to seats
+        }.onSuccess { (routes, seats) ->
+            _state.update { it.copy(routes = routes, maxSeats = seats, loadingRoutes = false) }
+        }.onFailure { e ->
+            _state.update { it.copy(loadingRoutes = false, error = e.userMessage()) }
+        }
+    }
+
+    fun selectRoute(index: Int) {
+        if (index !in _state.value.routes.indices) return
+        _state.update { it.copy(selectedRouteIndex = index, error = null) }
+    }
+
+    fun updateDate(value: String) = _state.update { it.copy(date = value) }
+    fun updateTime(value: String) = _state.update { it.copy(time = value) }
+    fun updateSeats(value: String) = _state.update { it.copy(seats = value.filter { it.isDigit() }.take(2)) }
+    fun updateContribution(value: String) = _state.update { it.copy(contributionNaira = value.filter { it.isDigit() }.take(8)) }
+    fun updateNotes(value: String) = _state.update { it.copy(notes = value.take(300)) }
+    fun updateApproval(value: String) = _state.update { it.copy(approval = value) }
+
+    fun publish() = viewModelScope.launch {
+        val s = _state.value
+        if (s.maxSeats == 0) {
+            _state.update { it.copy(error = "Preview only. Complete driver verification before publishing a journey.") }
+            return@launch
+        }
+        val route = s.selectedRoute ?: return@launch
+        val departure = runCatching {
+            LocalDate.parse(s.date).atTime(LocalTime.parse(s.time))
+                .atZone(ZoneId.systemDefault()).toOffsetDateTime().toString()
+        }.getOrElse {
+            _state.update { it.copy(error = "Enter a valid departure date (YYYY-MM-DD) and time (HH:MM).") }
+            return@launch
+        }
+        val seats = s.seats.toIntOrNull()
+        val contribution = s.contributionNaira.toLongOrNull()
+        if (seats == null || seats !in 1..s.maxSeats || contribution == null || contribution <= 0) {
+            _state.update { it.copy(error = "Check the seat count and contribution per seat.") }
+            return@launch
+        }
+        _state.update { it.copy(publishing = true, error = null) }
+        runCatching {
+            api.publishTrip(
+                PublishTripBody(
+                    from = PublishPlace(from.name, from.area, from.state, from.lat, from.lng),
+                    to = PublishPlace(to.name, to.area, to.state, to.lat, to.lng),
+                    departureAt = departure,
+                    seats = seats,
+                    contributionKobo = contribution * 100,
+                    notes = s.notes,
+                    approval = s.approval,
+                    routeIndex = s.selectedRouteIndex,
+                    routeId = route.id,
+                ),
+            )
+        }.onSuccess { trip ->
+            _state.update { it.copy(publishing = false, publishedTrip = trip) }
+        }.onFailure { e ->
+            _state.update { it.copy(publishing = false, error = e.userMessage()) }
+        }
+    }
+}

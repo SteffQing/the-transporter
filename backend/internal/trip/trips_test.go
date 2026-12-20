@@ -31,6 +31,39 @@ func (r stubRouter) Route(_ context.Context, fromLat, fromLng, toLat, toLng floa
 	}, nil
 }
 
+type stubAlternativeRouter struct{ routes []routing.Route }
+
+func (r stubAlternativeRouter) Route(_ context.Context, _, _, _, _ float64) (routing.Route, error) {
+	return r.routes[0], nil
+}
+
+func (r stubAlternativeRouter) Routes(_ context.Context, _, _, _, _ float64) ([]routing.Route, error) {
+	return r.routes, nil
+}
+
+func TestPlanRouteStoresTheSelectedAlternative(t *testing.T) {
+	routes := []routing.Route{
+		{DistanceM: 180000, DurationS: 8500, Geometry: []routing.Point{{Lat: 9.0, Lng: 7.0}, {Lat: 8.0, Lng: 6.0}}},
+		{DistanceM: 191000, DurationS: 9000, Geometry: []routing.Point{{Lat: 9.0, Lng: 7.0}, {Lat: 8.4, Lng: 6.7}, {Lat: 8.0, Lng: 6.0}}},
+	}
+	s := &Service{router: stubAlternativeRouter{routes: routes}}
+	points := []LatLng{{Lat: 9.0, Lng: 7.0}, {Lat: 8.0, Lng: 6.0}}
+	selected, minutes, err := s.planRoute(context.Background(), points, 0, routing.RouteID(routes[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int(math.Round(selected.total)) != 191000 || minutes != 150 {
+		t.Fatalf("selected distance=%v duration=%d; want 191000m and 150m", selected.total, minutes)
+	}
+	if len(selected.pts) != 3 || selected.pts[1] != (LatLng{Lat: 8.4, Lng: 6.7}) {
+		t.Fatalf("stored geometry is not the selected alternative: %+v", selected.pts)
+	}
+
+	if _, _, err := s.planRoute(context.Background(), points, 0, "not-a-route"); httpStatus(err) != http.StatusBadRequest {
+		t.Fatalf("stale route ID error = %v, want 400", err)
+	}
+}
+
 // validationService returns a Service with no database: Publish and Search
 // reject bad input before they touch the store, which is what these tests check.
 func validationService() *Service {
