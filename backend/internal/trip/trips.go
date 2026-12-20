@@ -90,9 +90,9 @@ type PublishInput struct {
 	To               Place     `json:"to"`
 	DepartureAt      time.Time `json:"departure_at"`
 	Seats            int       `json:"seats"`
-	ContributionKobo int64     `json:"contribution_kobo"` // per seat, whole route
+	ContributionKobo int64     `json:"contribution_kobo"`
 	Notes            string    `json:"notes"`
-	Approval         string    `json:"approval"` // "manual" (default) or "auto"
+	Approval         string    `json:"approval"`
 	RouteIndex       int       `json:"route_index"`
 	RouteID          string    `json:"route_id"`
 }
