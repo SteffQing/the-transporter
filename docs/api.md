@@ -65,13 +65,19 @@ Passengers don't need any check to book; the NIN check is optional for them
 and shows as `passenger_verified` on the requests a driver reviews. Drivers
 need `nin`, `licence` and `vehicle` approved before they can publish.
 
+## Places
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/v1/places/search?q=&lat=&lng=` | user | Towns, cities and areas in Nigeria: `{results: [{name, area?, state?, lat, lng}]}`. `lat`/`lng` (the rider's location, optional) add a nearby lookup and rank places in their state first; a second lookup covers the whole country. Fewer than 2 characters returns an empty list |
+
 ## Trips (passengers)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=` | Trips with a stop in `from_city` before a stop in `to_city` (case-insensitive). Results: board and alight stops, driver card, `seats_left`, `price_kobo` per seat |
+| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=` | Trips with a stop in `from_city` before a stop in `to_city` (case-insensitive). Results: `approval` (`manual` or `auto`), board and alight stops, driver card, `seats_left`, `price_kobo` per seat |
 | GET | `/v1/trips/{id}?board=0&alight=2` | Stops, driver card, and for the chosen segment: seats left and price. `location` while in progress, for people on the trip |
-| POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking |
+| POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
 | POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
@@ -82,7 +88,7 @@ need `nin`, `licence` and `vehicle` approved before they can publish.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/trips` | `{departure_at, seats, contribution_kobo, notes?, stops: [{name, area?, city, lat, lng, minutes_after_start}]}` — 2 to 8 stops, first with offset 0, each later than the one before, no two at the same coordinates. Stop distances are estimated from straight-line distance until routing is wired in |
+| POST | `/v1/trips` | `{departure_at, seats, contribution_kobo, notes?, approval?, stops: [{name, area?, city, lat, lng, minutes_after_start}]}` — departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away); 2 to 8 stops, first with offset 0, each later than the one before, no two at the same coordinates. Stop distances are estimated from straight-line distance until routing is wired in |
 | GET | `/v1/driver/trips` | My trips with pending requests and seats confirmed |
 | GET | `/v1/trips/{id}/bookings` | Requests and bookings on my trip |
 | POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window |

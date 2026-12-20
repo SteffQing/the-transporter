@@ -77,6 +77,7 @@ type PublishInput struct {
 	Seats            int           `json:"seats"`
 	ContributionKobo int64         `json:"contribution_kobo"` // per seat, whole route
 	Notes            string        `json:"notes"`
+	Approval         string        `json:"approval"` // "manual" (default) or "auto"
 	Stops            []PublishStop `json:"stops"`
 }
 
@@ -84,6 +85,10 @@ type PublishInput struct {
 func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput) (Trip, error) {
 	if err := s.gate.CanPublish(ctx, driverID); err != nil {
 		return Trip{}, err
+	}
+	approval := strings.ToLower(strings.TrimSpace(in.Approval))
+	if approval == "" {
+		approval = ApprovalManual
 	}
 	now := time.Now()
 	switch {
@@ -95,6 +100,8 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 		return Trip{}, httpx.BadRequest("a trip needs a start, an end, and at most 6 stops in between")
 	case len(in.Notes) > 300:
 		return Trip{}, httpx.BadRequest("notes can be at most 300 characters")
+	case approval != ApprovalManual && approval != ApprovalAuto:
+		return Trip{}, httpx.BadRequest("approval must be manual or auto")
 	}
 	maxSeats, err := s.gate.VehicleSeats(ctx, driverID)
 	if err != nil {
@@ -104,7 +111,7 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 		return Trip{}, httpx.BadRequest("seats must be between 1 and your vehicle's passenger seats")
 	}
 
-	t := Trip{DriverID: driverID, DepartureAt: in.DepartureAt, SeatsTotal: in.Seats, ContributionKobo: in.ContributionKobo, Notes: in.Notes}
+	t := Trip{DriverID: driverID, Approval: approval, DepartureAt: in.DepartureAt, SeatsTotal: in.Seats, ContributionKobo: in.ContributionKobo, Notes: in.Notes}
 	type coord struct{ lat, lng float64 }
 	seen := map[coord]bool{}
 	for i, st := range in.Stops {
@@ -178,6 +185,7 @@ type SearchQuery struct {
 // Result is one trip card in search results.
 type Result struct {
 	TripID    string     `json:"trip_id"`
+	Approval  string     `json:"approval"` // "manual" or "auto"
 	Board     Stop       `json:"board"`
 	Alight    Stop       `json:"alight"`
 	Driver    DriverCard `json:"driver"`
@@ -221,7 +229,7 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 		}
 		board, alight := t.Stops[m.boardSeq], t.Stops[m.alightSeq]
 		out = append(out, Result{
-			TripID: t.ID, Board: board, Alight: alight, Driver: card,
+			TripID: t.ID, Approval: t.Approval, Board: board, Alight: alight, Driver: card,
 			SeatsLeft: seatsFree(t.SeatsTotal, holds, m.boardSeq, m.alightSeq),
 			PriceKobo: pricing.SegmentFare(t.ContributionKobo, alight.DistanceFromStart-board.DistanceFromStart, t.TotalDistanceM, 1),
 		})

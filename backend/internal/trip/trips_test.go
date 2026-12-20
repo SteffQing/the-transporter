@@ -58,6 +58,7 @@ func TestPublishValidatesStops(t *testing.T) {
 		"notes too long":     func(in *PublishInput) { in.Notes = strings.Repeat("a", 301) },
 		"zero contribution":  func(in *PublishInput) { in.ContributionKobo = 0 },
 		"above the cost cap": func(in *PublishInput) { in.ContributionKobo = math.MaxInt64 },
+		"unknown approval":   func(in *PublishInput) { in.Approval = "sometimes" },
 	}
 	for name, mutate := range cases {
 		in := validPublish()

@@ -53,6 +53,15 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 	case !t.Stops[in.BoardSeq].At.After(time.Now()):
 		return Booking{}, httpx.Conflict("the driver has already passed that pickup stop")
 	}
+	if t.Approval == ApprovalAuto {
+		b, err := s.requestApproved(ctx, passengerID, tripID, in)
+		if err != nil {
+			return Booking{}, err
+		}
+		s.notify.Send(t.DriverID, "booking.requested", map[string]string{"trip_id": t.ID, "booking_id": b.ID})
+		s.notify.Send(passengerID, "booking.approved", map[string]any{"booking_id": b.ID, "pay_by": b.PayBy})
+		return b, nil // auto-approved: the seat is theirs, so the boarding code stays visible
+	}
 	holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
 	if err != nil {
 		return Booking{}, err
@@ -61,10 +70,10 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 		return Booking{}, httpx.Conflict("trip full on that stretch")
 	}
 	seg := t.Stops[in.AlightSeq].DistanceFromStart - t.Stops[in.BoardSeq].DistanceFromStart
-	b, err := s.store.insertBooking(ctx, Booking{
+	b, err := s.store.insertBooking(ctx, s.pool, Booking{
 		TripID: t.ID, PassengerID: passengerID, BoardSeq: in.BoardSeq, AlightSeq: in.AlightSeq, Seats: in.Seats,
 		AmountKobo:   pricing.SegmentFare(t.ContributionKobo, seg, t.TotalDistanceM, in.Seats),
-		BoardingCode: boardingCode(),
+		BoardingCode: boardingCode(), Status: Pending,
 	})
 	if err != nil {
 		return Booking{}, err
@@ -72,6 +81,46 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 	s.notify.Send(t.DriverID, "booking.requested", map[string]string{"trip_id": t.ID, "booking_id": b.ID})
 	b.BoardingCode = "" // shown once the seat is theirs
 	return b, nil
+}
+
+// requestApproved books a seat on an auto-approval trip: the request is
+// approved straight away, the seat is held and the passenger can pay at once.
+// The trip row is locked so two requests can't both take the last seat.
+func (s *Service) requestApproved(ctx context.Context, passengerID, tripID string, in RequestInput) (Booking, error) {
+	var b Booking
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.store.getTrip(ctx, tx, tripID, true)
+		if err != nil {
+			return err
+		}
+		switch {
+		case t.Status != Published:
+			return httpx.Conflict("this trip isn't taking requests")
+		case t.Approval != ApprovalAuto:
+			return httpx.Conflict("this trip changed in the meantime; refresh and try again")
+		case !t.Stops[in.BoardSeq].At.After(time.Now()):
+			return httpx.Conflict("the driver has already passed that pickup stop")
+		}
+		holds, err := s.store.heldSeats(ctx, tx, t.ID)
+		if err != nil {
+			return err
+		}
+		if seatsFree(t.SeatsTotal, holds, in.BoardSeq, in.AlightSeq) < in.Seats {
+			return httpx.Conflict("trip full on that stretch")
+		}
+		payBy := time.Now().Add(s.cfg.PayWindow)
+		if boardAt := t.Stops[in.BoardSeq].At; boardAt.Before(payBy) {
+			payBy = boardAt // can't pay after the car has left
+		}
+		seg := t.Stops[in.AlightSeq].DistanceFromStart - t.Stops[in.BoardSeq].DistanceFromStart
+		b, err = s.store.insertBooking(ctx, tx, Booking{
+			TripID: t.ID, PassengerID: passengerID, BoardSeq: in.BoardSeq, AlightSeq: in.AlightSeq, Seats: in.Seats,
+			AmountKobo:   pricing.SegmentFare(t.ContributionKobo, seg, t.TotalDistanceM, in.Seats),
+			BoardingCode: boardingCode(), Status: Approved, PayBy: &payBy,
+		})
+		return err
+	})
+	return b, err
 }
 
 // Approve holds the seat and starts the payment window. The trip row is

@@ -66,10 +66,17 @@ type Stop struct {
 	DistanceFromStart int       `json:"distance_from_start_m"`
 }
 
+// How a trip handles booking requests.
+const (
+	ApprovalManual = "manual" // the driver approves each request
+	ApprovalAuto   = "auto"   // requests are approved straight away; the passenger can pay at once
+)
+
 type Trip struct {
 	ID               string     `json:"id"`
 	DriverID         string     `json:"driver_id"`
 	Status           TripStatus `json:"status"`
+	Approval         string     `json:"approval"`
 	DepartureAt      time.Time  `json:"departure_at"`
 	SeatsTotal       int        `json:"seats_total"`
 	ContributionKobo int64      `json:"contribution_kobo"`

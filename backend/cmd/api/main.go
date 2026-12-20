@@ -18,6 +18,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/config"
 	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/drivers"
+	"github.com/steffqing/the-transporter/backend/internal/geo"
 	"github.com/steffqing/the-transporter/backend/internal/identity"
 	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
@@ -114,6 +115,7 @@ func run() error {
 		return err
 	}
 	moneySvc := money.NewService(pool, provider, box, rates)
+	geoSvc := geo.NewService(geo.NewPhoton(cfg.GeocoderBaseURL))
 	consents := consent.NewService(pool)
 	var hosted identity.Provider
 	switch cfg.IdentityProvider {
@@ -159,6 +161,7 @@ func run() error {
 	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool).Routes(mux, guards)
+	geo.NewHandler(geoSvc).Routes(mux, guards)
 	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
 	consent.NewHandler(consents).Routes(mux, guards)
 	verification.NewHandler(checks).Routes(mux, guards)

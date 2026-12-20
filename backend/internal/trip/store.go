@@ -16,10 +16,10 @@ type store struct{ pool *pgxpool.Pool }
 
 // ---------- trips ----------
 
-const tripCols = `id, driver_id, status, departure_at, seats_total, contribution_kobo, total_distance_m, notes, cancel_reason`
+const tripCols = `id, driver_id, status, approval, departure_at, seats_total, contribution_kobo, total_distance_m, notes, cancel_reason`
 
 func tripDest(t *Trip) []any {
-	return []any{&t.ID, &t.DriverID, &t.Status, &t.DepartureAt, &t.SeatsTotal, &t.ContributionKobo,
+	return []any{&t.ID, &t.DriverID, &t.Status, &t.Approval, &t.DepartureAt, &t.SeatsTotal, &t.ContributionKobo,
 		&t.TotalDistanceM, &t.Notes, &t.CancelReason}
 }
 
@@ -31,9 +31,9 @@ func scanTrip(row pgx.Row) (Trip, error) {
 
 func (s *store) insertTrip(ctx context.Context, tx pgx.Tx, t Trip) (string, error) {
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO trips (driver_id, departure_at, seats_total, contribution_kobo, total_distance_m, notes)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-		t.DriverID, t.DepartureAt, t.SeatsTotal, t.ContributionKobo, t.TotalDistanceM, t.Notes).Scan(&id)
+	err := tx.QueryRow(ctx, `INSERT INTO trips (driver_id, departure_at, seats_total, contribution_kobo, total_distance_m, notes, approval)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		t.DriverID, t.DepartureAt, t.SeatsTotal, t.ContributionKobo, t.TotalDistanceM, t.Notes, t.Approval).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -201,11 +201,14 @@ func collectBookings(rows pgx.Rows, err error) ([]Booking, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Booking, error) { return scanBooking(row) })
 }
 
-func (s *store) insertBooking(ctx context.Context, b Booking) (Booking, error) {
-	out, err := scanBooking(s.pool.QueryRow(ctx, `
-		INSERT INTO bookings (trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, boarding_code)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+bookingCols,
-		b.TripID, b.PassengerID, b.BoardSeq, b.AlightSeq, b.Seats, b.AmountKobo, b.BoardingCode))
+func (s *store) insertBooking(ctx context.Context, q db.DBTX, b Booking) (Booking, error) {
+	if b.Status == "" {
+		b.Status = Pending
+	}
+	out, err := scanBooking(q.QueryRow(ctx, `
+		INSERT INTO bookings (trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, boarding_code, status, pay_by, decided_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $8 = 'approved' THEN now() END) RETURNING `+bookingCols,
+		b.TripID, b.PassengerID, b.BoardSeq, b.AlightSeq, b.Seats, b.AmountKobo, b.BoardingCode, b.Status, b.PayBy))
 	if db.IsUniqueViolation(err) {
 		return out, httpx.Conflict("you already have a request on this trip")
 	}
@@ -351,7 +354,7 @@ type AdminTrip struct {
 }
 
 func (s *store) recentTrips(ctx context.Context, status string) ([]AdminTrip, error) {
-	rows, err := s.pool.Query(ctx, `SELECT trips.id, driver_id, trips.status, departure_at, seats_total, contribution_kobo,
+	rows, err := s.pool.Query(ctx, `SELECT trips.id, driver_id, trips.status, approval, departure_at, seats_total, contribution_kobo,
 			total_distance_m, notes, cancel_reason, u.full_name, u.phone,
 			COALESCE((SELECT SUM(seats) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show')), 0),
 			(SELECT count(*) FROM bookings b WHERE b.trip_id = trips.id AND b.status = 'pending'),

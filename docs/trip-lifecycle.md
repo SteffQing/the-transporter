@@ -7,10 +7,15 @@ already making, passengers book seats on part or all of the route.
 
 A driver picks, in order, 2 to 8 stops (start, intermediate stops, end), each
 with a name, city and coordinates, a departure time, a time offset for each
-stop, seats (up to their vehicle's passenger seats) and a contribution per
-seat for the whole route. There is no fixed list of pickup points; stops are
-free-form for now (curated highway stand points come with the routing work).
+stop, seats (up to their vehicle's passenger seats), a contribution per seat
+for the whole route and an approval mode. The departure must be at least 30
+minutes from now and at most 30 days ahead. There is no fixed list of pickup
+points; stops are free-form for now (curated highway stand points come with
+the routing work).
 
+- **Approval mode:** every trip is either `manual` (the driver approves each
+  request) or `auto` (a request is approved straight away, the seat is held
+  and the passenger can pay immediately, with the same payment window).
 - Passengers can only board and alight at those stops. That's how the
   **no-detour rule** is enforced: the driver never goes anywhere unplanned.
 - The contribution is capped at `MAX_KOBO_PER_KM` (default N150/km per seat)

@@ -77,6 +77,10 @@ type Config struct {
 	ORSAPIKey      string
 	RoutingBaseURL string
 
+	// Location search (towns, cities and areas). Photon serves the place data;
+	// point GeocoderBaseURL at a self-hosted Photon later.
+	GeocoderBaseURL string
+
 	// Error tracking. Empty DSN disables Sentry.
 	SentryDSN string
 	Release   string
@@ -125,6 +129,7 @@ func Load() (Config, error) {
 		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),
 		ORSAPIKey:        get("ORS_API_KEY", ""),
 		RoutingBaseURL:   get("ROUTING_BASE_URL", ""),
+		GeocoderBaseURL:  get("GEOCODER_BASE_URL", "https://photon.komoot.io"),
 		SentryDSN:        get("SENTRY_DSN", ""),
 		Release:          get("RELEASE", "dev"),
 	}
