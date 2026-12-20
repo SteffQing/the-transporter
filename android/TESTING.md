@@ -27,7 +27,7 @@ Decided so far:
 
 ### What is already written
 
-217 JVM tests + 1 emulator smoke test:
+234 JVM tests + 1 emulator smoke test:
 
 **Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
@@ -85,9 +85,10 @@ Decided so far:
 **Rider dashboard (planned-trips home)**
 - `model/PlannedTripsTest` (5) — date badge weekday/day, `formatTripDay`, driver vehicle
   string, booking `isUpcoming` rules, status labels.
-- `rider/DashboardViewModelTest` (17) — load name + soonest upcoming booking (skips
+- `rider/DashboardViewModelTest` (19) — load name + soonest upcoming booking (skips
   completed/cancelled), no bookings leaves the Search card defaults, load failure;
-  location picker: loads points once (filters inactive, sorted), filters by query,
+  location picker: loads points once (filters inactive, sorted), gated loading state,
+  filters by query,
   picks a point (label + id) or free-text city (no id), prefill, dismiss, load failure +
   retry, no refetch; swap labels/ids; date + seats; search dates; search with picked
   points sends point ids (and empty cities), with typed cities sends city names, with

@@ -1,5 +1,6 @@
 package ng.transporter.rider
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -138,7 +139,6 @@ class DashboardViewModelTest {
         runCurrent()
         vm.openPicker(LocationField.TO)
         assertEquals(LocationField.TO, vm.state.value.picker?.field)
-        assertTrue(vm.state.value.placesLoading)
         runCurrent()
         val loaded = vm.state.value
         assertNull(cityArg)
@@ -159,6 +159,25 @@ class DashboardViewModelTest {
         assertEquals(2L, chosen.toPointId)
         assertNull(chosen.picker)
         assertTrue(chosen.canSearch)
+    }
+
+    @Test
+    fun openPicker_showsLoadingUntilPlacesArrive() = runTest(dispatcher) {
+        val gate = CompletableDeferred<PointsResponse>()
+        api.onPickupPoints = { gate.await() }
+        val vm = vm()
+        runCurrent()
+        vm.openPicker(LocationField.TO)
+        runCurrent()
+        assertTrue(vm.state.value.placesLoading)
+        assertFalse(vm.state.value.placesLoaded)
+        assertTrue(vm.state.value.places.isEmpty())
+        gate.complete(PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))))
+        runCurrent()
+        val s = vm.state.value
+        assertFalse(s.placesLoading)
+        assertTrue(s.placesLoaded)
+        assertEquals(listOf("Jabi Park"), s.places.map { it.name })
     }
 
     @Test
