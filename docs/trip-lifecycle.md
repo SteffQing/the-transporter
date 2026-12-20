@@ -5,36 +5,46 @@ already making, passengers book seats on part or all of the route.
 
 ## Publishing a trip
 
-A driver picks, in order, 2 to 8 stops (start, intermediate stops, end), each
-with a name, city and coordinates, a departure time, a time offset for each
-stop, seats (up to their vehicle's passenger seats), a contribution per seat
-for the whole route and an approval mode. The departure must be at least 30
-minutes from now and at most 30 days ahead. There is no fixed list of pickup
-points; stops are free-form for now (curated highway stand points come with
-the routing work).
+Drivers don't list stops. A driver picks where they are leaving from and
+where they are going to (each with coordinates), a departure time, seats (up
+to their vehicle's passenger seats), a contribution per seat for the whole
+route and an approval mode. The departure must be at least 30 minutes from now
+and at most 30 days ahead. The API plans the driving route between origin and
+destination with the routing provider and stores it with the trip; the origin
+and destination are the trip's two stops, and arrival time is the drive time
+the router reports. (Trips published before routes were stored keep their
+stops as timetable anchors; their route is planned the first time they are
+searched.)
 
 - **Approval mode:** every trip is either `manual` (the driver approves each
   request) or `auto` (a request is approved straight away, the seat is held
   and the passenger can pay immediately, with the same payment window).
-- Passengers can only board and alight at those stops. That's how the
-  **no-detour rule** is enforced: the driver never goes anywhere unplanned.
-  Trip search matches a stop by city name or by the passenger's picked
-  coordinates being within 25 km of it (so picking a town or landmark near a
-  stop, e.g. Zariagi for the Lokoja stop, finds the trip and boards at the stop).
+- Passengers board and alight along the driver's route, not only at the
+  trip's stops: the **no-detour rule** is enforced by riders meeting the car on
+  the road it was already taking. Trip search projects the passenger's picked
+  origin and destination onto each trip's route: the origin must be within the
+  pickup radius (`search_radius_km`, default 25 km) of the route and the
+  destination within 25 km, with the destination further along the route and
+  the pickup still ahead. So Zariagi → Lapai finds a Kabba → Minna trip (board
+  on the route near Zariagi, get off where the route passes Lapai), while a
+  destination well off the route (Suleja, Abaji) does not match.
 - The contribution is capped at `MAX_KOBO_PER_KM` (default N150/km per seat)
   to keep it cost-sharing, not a commercial fare.
 - Publishing needs: privacy notice accepted, identity, licence and vehicle checks approved.
 
 ## Segment price and seats
 
-Stops have a distance from the start (straight-line distance x 1.3 for now,
-until the routing service supplies road distances). A passenger riding from
-stop A to stop B pays `contribution x (distance A to B / total distance)` per
+Positions are metres along the trip's road route from its start (0 = origin,
+the trip's total distance at the end). A passenger riding from `board_m` to
+`alight_m` pays `contribution x (alight_m - board_m) / total distance` per
 seat, rounded up to N50. Riding the whole route costs exactly the contribution.
+The time at any position is interpolated between the surrounding stops by
+distance.
 
-Seats are counted per **segment** (the stretch between two consecutive
-stops). Someone getting off at stop 2 frees their seat for someone boarding
-at stop 2. "Seats left" is the smallest count across the passenger's segments.
+Seats are counted along the route: a booking occupies its seat from the metre
+the passenger boards to the metre they get off. Someone getting off frees
+their seat for anyone boarding after that point. "Seats left" is the smallest
+count at any point of the passenger's stretch.
 
 ## Booking states
 

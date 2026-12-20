@@ -2,7 +2,9 @@ package trip
 
 import (
 	"context"
+	"log/slog"
 	"math"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
+	"github.com/steffqing/the-transporter/backend/internal/routing"
 )
 
 // Notifier pushes realtime events to a user's apps (the realtime hub).
@@ -28,6 +31,12 @@ type Gatekeeper interface {
 	VehicleSeats(ctx context.Context, driverID string) (int, error)
 }
 
+// Router plans the driving route between two coordinates. The routing
+// service satisfies it; nil when no routing provider is configured.
+type Router interface {
+	Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (routing.Route, error)
+}
+
 type Config struct {
 	PayWindow time.Duration
 	Rates     pricing.Rates
@@ -40,11 +49,12 @@ type Service struct {
 	money  *money.Service
 	notify Notifier
 	gate   Gatekeeper
+	router Router
 	track  *tracker
 }
 
-func NewService(cfg Config, pool *pgxpool.Pool, m *money.Service, n Notifier, g Gatekeeper) *Service {
-	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, money: m, notify: n, gate: g}
+func NewService(cfg Config, pool *pgxpool.Pool, m *money.Service, n Notifier, g Gatekeeper, r Router) *Service {
+	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, money: m, notify: n, gate: g, router: r}
 	s.track = newTracker(s)
 	return s
 }
@@ -61,27 +71,91 @@ func mustLoad(name string) *time.Location {
 
 // ---------- publishing ----------
 
-// PublishStop is one stop the driver enters on the way: where it is, what to
-// call it, and how long after departure the car gets there.
-type PublishStop struct {
-	Name              string  `json:"name"`
-	Area              string  `json:"area"`
-	City              string  `json:"city"`
-	Lat               float64 `json:"lat"`
-	Lng               float64 `json:"lng"`
-	MinutesAfterStart int     `json:"minutes_after_start"`
+// Place is where a trip starts or ends: what the driver picked on the map
+// with its coordinates.
+type Place struct {
+	Name string  `json:"name"`
+	Area string  `json:"area"`
+	City string  `json:"city"`
+	Lat  float64 `json:"lat"`
+	Lng  float64 `json:"lng"`
 }
 
+// PublishInput is what a driver posts: where they are going from and to, when,
+// how many seats and the contribution per seat for the whole route. Drivers
+// don't list stops; the driving route between origin and destination is
+// planned for them, and passengers board and get off along it.
 type PublishInput struct {
-	DepartureAt      time.Time     `json:"departure_at"`
-	Seats            int           `json:"seats"`
-	ContributionKobo int64         `json:"contribution_kobo"` // per seat, whole route
-	Notes            string        `json:"notes"`
-	Approval         string        `json:"approval"` // "manual" (default) or "auto"
-	Stops            []PublishStop `json:"stops"`
+	From             Place     `json:"from"`
+	To               Place     `json:"to"`
+	DepartureAt      time.Time `json:"departure_at"`
+	Seats            int       `json:"seats"`
+	ContributionKobo int64     `json:"contribution_kobo"` // per seat, whole route
+	Notes            string    `json:"notes"`
+	Approval         string    `json:"approval"` // "manual" (default) or "auto"
 }
 
-// Publish creates a trip the driver is already planning to make.
+// routingUnavailable is the 503 drivers and searchers get when the router
+// can't plan a route right now.
+func routingUnavailable() error {
+	return &httpx.Error{
+		Status:  http.StatusServiceUnavailable,
+		Code:    "routing_unavailable",
+		Message: "Route planning is having trouble right now. Try again.",
+	}
+}
+
+func cleanPlace(p Place, which string) (Place, error) {
+	p.Name, p.Area, p.City = strings.TrimSpace(p.Name), strings.TrimSpace(p.Area), strings.TrimSpace(p.City)
+	if p.Name == "" {
+		return Place{}, httpx.BadRequest("name the " + which)
+	}
+	if len([]rune(p.Name)) > 120 || len([]rune(p.Area)) > 120 || len([]rune(p.City)) > 120 {
+		return Place{}, httpx.BadRequest("place names can be at most 120 characters")
+	}
+	if outOfRange(p.Lat, p.Lng) {
+		return Place{}, httpx.BadRequest("the " + which + " needs a valid lat and lng")
+	}
+	return p, nil
+}
+
+// planRoute asks the router for the driving route through points, one leg
+// between each consecutive pair, and returns the stitched route and the total
+// drive time in minutes.
+func (s *Service) planRoute(ctx context.Context, points []LatLng) (*tripRoute, int, error) {
+	if s.router == nil {
+		return nil, 0, routingUnavailable()
+	}
+	legs := make([]routeLeg, 0, len(points)-1)
+	seconds := 0
+	for i := 0; i+1 < len(points); i++ {
+		r, err := s.router.Route(ctx, points[i].Lat, points[i].Lng, points[i+1].Lat, points[i+1].Lng)
+		if err != nil {
+			slog.Warn("trip route planning failed", "err", err)
+			return nil, 0, routingUnavailable()
+		}
+		leg := routeLeg{distanceM: r.DistanceM}
+		for _, p := range r.Geometry {
+			leg.pts = append(leg.pts, LatLng{Lat: p.Lat, Lng: p.Lng})
+		}
+		legs = append(legs, leg)
+		seconds += r.DurationS
+	}
+	route, err := newTripRoute(legs)
+	if err != nil {
+		return nil, 0, httpx.BadRequest("we couldn't find a driving route between those places")
+	}
+	minutes := int(math.Round(float64(seconds) / 60))
+	if minutes < 1 {
+		minutes = 1
+	}
+	return route, minutes, nil
+}
+
+// Publish creates a trip the driver is already planning to make. The driving
+// route between origin and destination is planned now and stored with the
+// trip; the origin and destination become the trip's two stops (the timetable
+// anchors), with arrival at the drive time the router reports.
 func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput) (Trip, error) {
 	if err := s.gate.CanPublish(ctx, driverID); err != nil {
 		return Trip{}, err
@@ -96,12 +170,23 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 		return Trip{}, httpx.BadRequest("departure must be at least 30 minutes from now")
 	case in.DepartureAt.After(now.Add(30 * 24 * time.Hour)):
 		return Trip{}, httpx.BadRequest("you can publish trips up to 30 days ahead")
-	case len(in.Stops) < 2 || len(in.Stops) > 8:
-		return Trip{}, httpx.BadRequest("a trip needs a start, an end, and at most 6 stops in between")
 	case len(in.Notes) > 300:
 		return Trip{}, httpx.BadRequest("notes can be at most 300 characters")
 	case approval != ApprovalManual && approval != ApprovalAuto:
 		return Trip{}, httpx.BadRequest("approval must be manual or auto")
+	case in.ContributionKobo <= 0:
+		return Trip{}, httpx.BadRequest("contribution per seat must be above zero")
+	}
+	from, err := cleanPlace(in.From, "origin")
+	if err != nil {
+		return Trip{}, err
+	}
+	to, err := cleanPlace(in.To, "destination")
+	if err != nil {
+		return Trip{}, err
+	}
+	if from.Lat == to.Lat && from.Lng == to.Lng {
+		return Trip{}, httpx.BadRequest("the origin and destination can't be the same place")
 	}
 	maxSeats, err := s.gate.VehicleSeats(ctx, driverID)
 	if err != nil {
@@ -110,45 +195,24 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 	if in.Seats < 1 || in.Seats > maxSeats {
 		return Trip{}, httpx.BadRequest("seats must be between 1 and your vehicle's passenger seats")
 	}
-
-	t := Trip{DriverID: driverID, Approval: approval, DepartureAt: in.DepartureAt, SeatsTotal: in.Seats, ContributionKobo: in.ContributionKobo, Notes: in.Notes}
-	type coord struct{ lat, lng float64 }
-	seen := map[coord]bool{}
-	for i, st := range in.Stops {
-		name, area, city := strings.TrimSpace(st.Name), strings.TrimSpace(st.Area), strings.TrimSpace(st.City)
-		if name == "" || city == "" {
-			return Trip{}, httpx.BadRequest("each stop needs a name and a city")
-		}
-		if st.Lat < -90 || st.Lat > 90 || st.Lng < -180 || st.Lng > 180 {
-			return Trip{}, httpx.BadRequest("each stop needs a valid lat and lng")
-		}
-		c := coord{st.Lat, st.Lng}
-		if seen[c] {
-			return Trip{}, httpx.BadRequest("each stop can appear only once")
-		}
-		seen[c] = true
-		if i == 0 && st.MinutesAfterStart != 0 {
-			return Trip{}, httpx.BadRequest("the first stop is the departure, so its time offset must be 0")
-		}
-		if i > 0 && st.MinutesAfterStart <= in.Stops[i-1].MinutesAfterStart {
-			return Trip{}, httpx.BadRequest("each stop must come later than the one before it")
-		}
-		dist := 0
-		if i > 0 {
-			prev := t.Stops[i-1]
-			dist = prev.DistanceFromStart + int(haversineM(prev.Lat, prev.Lng, st.Lat, st.Lng)*1.3)
-		}
-		t.Stops = append(t.Stops, Stop{
-			Seq: i, Name: name, Area: area, City: city, Lat: st.Lat, Lng: st.Lng,
-			MinutesAfterStart: st.MinutesAfterStart, DistanceFromStart: dist,
-		})
+	route, minutes, err := s.planRoute(ctx, []LatLng{{from.Lat, from.Lng}, {to.Lat, to.Lng}})
+	if err != nil {
+		return Trip{}, err
 	}
-	t.TotalDistanceM = t.Stops[len(t.Stops)-1].DistanceFromStart
-	if t.TotalDistanceM <= 0 {
-		return Trip{}, httpx.BadRequest("the stops are too close together")
-	}
-	if max := s.cfg.Rates.MaxContribution(t.TotalDistanceM); in.ContributionKobo <= 0 || in.ContributionKobo > max {
+	total := int(math.Round(route.total))
+	if max := s.cfg.Rates.MaxContribution(total); in.ContributionKobo > max {
 		return Trip{}, httpx.BadRequest("contribution per seat must be above zero and at most the cost-sharing limit for this distance")
+	}
+
+	t := Trip{
+		DriverID: driverID, Approval: approval, DepartureAt: in.DepartureAt, SeatsTotal: in.Seats,
+		ContributionKobo: in.ContributionKobo, TotalDistanceM: total, Notes: strings.TrimSpace(in.Notes), route: route,
+	}
+	t.Stops = []Stop{
+		{Seq: 0, Name: from.Name, Area: from.Area, City: from.City, Lat: from.Lat, Lng: from.Lng,
+			MinutesAfterStart: 0, At: t.DepartureAt, DistanceFromStart: 0},
+		{Seq: 1, Name: to.Name, Area: to.Area, City: to.City, Lat: to.Lat, Lng: to.Lng,
+			MinutesAfterStart: minutes, At: t.DepartureAt.Add(time.Duration(minutes) * time.Minute), DistanceFromStart: total},
 	}
 
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -160,6 +224,41 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 		return Trip{}, err
 	}
 	return s.store.getTrip(ctx, s.pool, t.ID, false)
+}
+
+// ensureRoute plans and saves the driving route for a trip published before
+// routes were stored (trips published now already have theirs). It fills in
+// t.route and the route distances of its stops. Called best-effort from
+// search and booking so old trips keep working.
+func (s *Service) ensureRoute(ctx context.Context, t *Trip) error {
+	if t.route != nil || s.router == nil || len(t.Stops) < 2 {
+		return nil
+	}
+	points := make([]LatLng, len(t.Stops))
+	for i, st := range t.Stops {
+		points[i] = LatLng{Lat: st.Lat, Lng: st.Lng}
+	}
+	route, _, err := s.planRoute(ctx, points)
+	if err != nil {
+		return err
+	}
+	total := int(math.Round(route.total))
+	distances := stopDistances(route, t.Stops)
+	geo, err := route.geoJSON()
+	if err != nil {
+		return err
+	}
+	if err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.store.saveRoute(ctx, tx, t.ID, geo, total, distances)
+	}); err != nil {
+		return err
+	}
+	t.route = route
+	t.TotalDistanceM = total
+	for i := range t.Stops {
+		t.Stops[i].DistanceFromStart = distances[i]
+	}
+	return nil
 }
 
 func outOfRange(lat, lng float64) bool {
@@ -179,33 +278,41 @@ func haversineM(lat1, lng1, lat2, lng2 float64) float64 {
 
 // ---------- searching ----------
 
-// stopMatchRadiusM is how close a picked place must be to a trip stop to
-// count as boarding/alighting there. Towns and landmarks from place search are
-// often near a stop without sharing its city name (Zariagi is 11 km from the
-// Lokoja stop).
+// stopMatchRadiusM is how close a picked destination must be to the driver's
+// route to count as being served by it, and how close a picked origin must be
+// to a stop on trips without a stored route.
 const stopMatchRadiusM = 25000
 
 type SearchQuery struct {
-	FromCity       string `json:"from_city"`
+	FromCity       string `json:"from_city"` // the picked place's name; also matched against stop cities when no coordinates are given
 	ToCity         string `json:"to_city"`
 	Date           string `json:"date"` // YYYY-MM-DD, Lagos time
 	Seats          int    `json:"seats"`
-	SearchRadiusKm int    `json:"search_radius_km"` // pickup search horizon; destination matching stays fixed
-	// Optional coordinates of the places the passenger picked. When set, stops
-	// within stopMatchRadiusM also match (in addition to the city names).
+	SearchRadiusKm int    `json:"search_radius_km"` // how far off the route the pickup may be
+	// Optional coordinates of the places the passenger picked. When set, the
+	// trip's driving route is matched: the pickup and drop-off are anywhere
+	// along it, in order, and the result boards/alights at those points.
 	FromLat, FromLng *float64 `json:"-"`
 	ToLat, ToLng     *float64 `json:"-"`
 }
 
 // Result is one trip card in search results.
 type Result struct {
-	TripID    string     `json:"trip_id"`
-	Approval  string     `json:"approval"` // "manual" or "auto"
-	Board     Stop       `json:"board"`
-	Alight    Stop       `json:"alight"`
-	Driver    DriverCard `json:"driver"`
-	SeatsLeft int        `json:"seats_left"` // on this segment
-	PriceKobo int64      `json:"price_kobo"` // per seat, for this segment
+	TripID   string     `json:"trip_id"`
+	Approval string     `json:"approval"` // "manual" or "auto"
+	Board    Stop       `json:"board"`    // boarding point along the route
+	Alight   Stop       `json:"alight"`   // alighting point along the route
+	Driver   DriverCard `json:"driver"`
+	// SeatsLeft is free on the stretch between Board and Alight; PriceKobo is
+	// per seat for that stretch.
+	SeatsLeft int   `json:"seats_left"`
+	PriceKobo int64 `json:"price_kobo"`
+}
+
+// searchMatch is a trip that serves the searched-for stretch, with the points
+// along its route where the passenger boards and gets off.
+type searchMatch struct {
+	board, alight Stop
 }
 
 func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
@@ -235,16 +342,21 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 	if q.SearchRadiusKm < 5 || q.SearchRadiusKm > 100 {
 		return nil, httpx.BadRequest("search_radius_km must be between 5 and 100")
 	}
-	matches, err := s.store.search(ctx, q, day, day.Add(24*time.Hour))
+	trips, err := s.store.searchCandidates(ctx, day, day.Add(24*time.Hour))
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Result, 0, len(matches))
+	now := time.Now()
+	out := make([]Result, 0, len(trips))
 	cards := map[string]DriverCard{}
-	for _, m := range matches {
-		t, err := s.store.getTrip(ctx, s.pool, m.tripID, false)
-		if err != nil {
-			return nil, err
+	for i := range trips {
+		t := &trips[i]
+		if err := s.ensureRoute(ctx, t); err != nil {
+			slog.Warn("search: could not plan legacy trip route", "trip", t.ID, "err", err)
+		}
+		m, ok := matchTrip(t, q, now)
+		if !ok {
+			continue
 		}
 		holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
 		if err != nil {
@@ -257,15 +369,118 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 			}
 			cards[t.DriverID] = card
 		}
-		board, alight := t.Stops[m.boardSeq], t.Stops[m.alightSeq]
+		boardM, alightM := m.board.DistanceFromStart, m.alight.DistanceFromStart
 		out = append(out, Result{
-			TripID: t.ID, Approval: t.Approval, Board: board, Alight: alight, Driver: card,
-			SeatsLeft: seatsFree(t.SeatsTotal, holds, m.boardSeq, m.alightSeq),
-			PriceKobo: pricing.SegmentFare(t.ContributionKobo, alight.DistanceFromStart-board.DistanceFromStart, t.TotalDistanceM, 1),
+			TripID: t.ID, Approval: t.Approval, Board: m.board, Alight: m.alight, Driver: card,
+			SeatsLeft: seatsFree(t.SeatsTotal, holds, boardM, alightM),
+			PriceKobo: pricing.SegmentFare(t.ContributionKobo, alightM-boardM, t.TotalDistanceM, 1),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Board.At.Before(out[j].Board.At) })
 	return out, nil
+}
+
+// matchTrip matches a published trip against a search: the trip must pass
+// within the pickup radius of the passenger's origin and within
+// stopMatchRadiusM of their destination, with the drop-off further along the
+// route than the pickup, and the driver must not have passed the pickup yet.
+func matchTrip(t *Trip, q SearchQuery, now time.Time) (searchMatch, bool) {
+	if t.route == nil {
+		// A trip published before routes were stored and routing is
+		// unavailable: fall back to matching its stops.
+		return matchStops(t, q, now)
+	}
+	board, ok := matchPoint(t, q.FromLat, q.FromLng, q.FromCity, "Pick-up", float64(q.SearchRadiusKm)*1000)
+	if !ok {
+		return searchMatch{}, false
+	}
+	alight, ok := matchPoint(t, q.ToLat, q.ToLng, q.ToCity, "Drop-off", stopMatchRadiusM)
+	if !ok {
+		return searchMatch{}, false
+	}
+	if alight.DistanceFromStart <= board.DistanceFromStart || !board.At.After(now) {
+		return searchMatch{}, false
+	}
+	return searchMatch{board: board, alight: alight}, true
+}
+
+// matchPoint matches one end of a search: with coordinates, the point on the
+// trip's route nearest the picked place, if it is within radiusM of the road;
+// with a city name only, the stop in that city.
+func matchPoint(t *Trip, lat, lng *float64, city, fallbackName string, radiusM float64) (Stop, bool) {
+	if t.route != nil && lat != nil && lng != nil {
+		along, off := t.route.project(*lat, *lng)
+		if off > radiusM {
+			return Stop{}, false
+		}
+		return routeStop(t, along, city, fallbackName), true
+	}
+	return stopByCity(t, city)
+}
+
+// routeStop is a boarding or alighting point at distance along the trip's
+// route. Its name is the picked place it serves ("Zariagi", "Lapai").
+func routeStop(t *Trip, along float64, name, fallback string) Stop {
+	d := int(math.Round(along))
+	if d < 0 {
+		d = 0
+	}
+	if d > t.TotalDistanceM {
+		d = t.TotalDistanceM
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = fallback
+	}
+	minutes := interpolateMinutes(t.Stops, float64(d))
+	at := t.route.pointAt(float64(d))
+	return Stop{
+		Seq: anchorSeq(t.Stops, float64(d)), Name: name, Lat: at.Lat, Lng: at.Lng,
+		MinutesAfterStart: minutes, At: t.DepartureAt.Add(time.Duration(minutes) * time.Minute),
+		DistanceFromStart: d,
+	}
+}
+
+// stopByCity finds the first stop in a city (case-insensitive).
+func stopByCity(t *Trip, city string) (Stop, bool) {
+	city = strings.TrimSpace(city)
+	if city == "" {
+		return Stop{}, false
+	}
+	for _, st := range t.Stops {
+		if strings.EqualFold(strings.TrimSpace(st.City), city) {
+			return st, true
+		}
+	}
+	return Stop{}, false
+}
+
+// matchStops is stop-based matching for trips without a stored route: the
+// earliest stop in the searched city, or within the radius of the picked
+// coordinates, and any later stop that matches the destination the same way.
+func matchStops(t *Trip, q SearchQuery, now time.Time) (searchMatch, bool) {
+	hits := func(st Stop, city string, lat, lng *float64, radiusM float64) bool {
+		if lat != nil && lng != nil {
+			return haversineM(*lat, *lng, st.Lat, st.Lng) <= radiusM
+		}
+		return strings.TrimSpace(city) != "" && strings.EqualFold(strings.TrimSpace(st.City), strings.TrimSpace(city))
+	}
+	boardIdx := -1
+	for i, st := range t.Stops {
+		if hits(st, q.FromCity, q.FromLat, q.FromLng, float64(q.SearchRadiusKm)*1000) {
+			boardIdx = i
+			break
+		}
+	}
+	if boardIdx < 0 || !t.Stops[boardIdx].At.After(now) {
+		return searchMatch{}, false
+	}
+	for j := boardIdx + 1; j < len(t.Stops); j++ {
+		if hits(t.Stops[j], q.ToCity, q.ToLat, q.ToLng, stopMatchRadiusM) {
+			return searchMatch{board: t.Stops[boardIdx], alight: t.Stops[j]}, true
+		}
+	}
+	return searchMatch{}, false
 }
 
 // ---------- viewing ----------
@@ -280,13 +495,13 @@ type Detail struct {
 }
 
 type SegmentInfo struct {
-	BoardSeq  int   `json:"board_seq"`
-	AlightSeq int   `json:"alight_seq"`
+	BoardM    int   `json:"board_m"`
+	AlightM   int   `json:"alight_m"`
 	SeatsLeft int   `json:"seats_left"`
 	PriceKobo int64 `json:"price_kobo"` // per seat
 }
 
-func (s *Service) Detail(ctx context.Context, caller httpx.Identity, tripID string, board, alight *int) (Detail, error) {
+func (s *Service) Detail(ctx context.Context, caller httpx.Identity, tripID string, boardM, alightM *int) (Detail, error) {
 	t, err := s.store.getTrip(ctx, s.pool, tripID, false)
 	if err != nil {
 		return Detail{}, err
@@ -295,19 +510,18 @@ func (s *Service) Detail(ctx context.Context, caller httpx.Identity, tripID stri
 	if d.Driver, err = s.store.driverCard(ctx, t.DriverID); err != nil {
 		return d, err
 	}
-	if board != nil && alight != nil {
-		if *board < 0 || *alight >= len(t.Stops) || *board >= *alight {
-			return d, httpx.BadRequest("pick a pickup stop before your drop-off stop")
+	if boardM != nil && alightM != nil {
+		if *boardM < 0 || *alightM > t.TotalDistanceM || *boardM >= *alightM {
+			return d, httpx.BadRequest("pick a pickup point before your drop-off point")
 		}
 		holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
 		if err != nil {
 			return d, err
 		}
-		seg := t.Stops[*alight].DistanceFromStart - t.Stops[*board].DistanceFromStart
 		d.Segment = &SegmentInfo{
-			BoardSeq: *board, AlightSeq: *alight,
-			SeatsLeft: seatsFree(t.SeatsTotal, holds, *board, *alight),
-			PriceKobo: pricing.SegmentFare(t.ContributionKobo, seg, t.TotalDistanceM, 1),
+			BoardM: *boardM, AlightM: *alightM,
+			SeatsLeft: seatsFree(t.SeatsTotal, holds, *boardM, *alightM),
+			PriceKobo: pricing.SegmentFare(t.ContributionKobo, *alightM-*boardM, t.TotalDistanceM, 1),
 		}
 	}
 	if t.Status == InProgress && s.onTrip(ctx, caller, t) {

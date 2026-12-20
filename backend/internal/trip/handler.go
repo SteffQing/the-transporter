@@ -84,14 +84,14 @@ func coordPair(latStr, lngStr, latName, lngName string) (*float64, *float64, err
 }
 
 func (h *Handler) detail(w http.ResponseWriter, r *http.Request) error {
-	var board, alight *int
-	if b, err := strconv.Atoi(r.URL.Query().Get("board")); err == nil {
-		board = &b
+	var boardM, alightM *int
+	if b, err := strconv.Atoi(r.URL.Query().Get("board_m")); err == nil {
+		boardM = &b
 	}
-	if a, err := strconv.Atoi(r.URL.Query().Get("alight")); err == nil {
-		alight = &a
+	if a, err := strconv.Atoi(r.URL.Query().Get("alight_m")); err == nil {
+		alightM = &a
 	}
-	d, err := h.svc.Detail(r.Context(), caller(r), r.PathValue("id"), board, alight)
+	d, err := h.svc.Detail(r.Context(), caller(r), r.PathValue("id"), boardM, alightM)
 	if err != nil {
 		return err
 	}

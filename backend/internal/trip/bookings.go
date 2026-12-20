@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"strings"
 	"time"
@@ -23,10 +24,56 @@ import (
 // Not paid in time: the seat is released. Driver doesn't answer before the
 // trip leaves: the request expires.
 
+// RequestInput is a request for seats on a stretch of a trip: from BoardM to
+// AlightM, positions in metres along the trip's route (the board/alight
+// distances that search results return). BoardName/AlightName are what the
+// passenger calls those places ("Zariagi", "Lapai").
 type RequestInput struct {
-	BoardSeq  int `json:"board_seq"`
-	AlightSeq int `json:"alight_seq"`
-	Seats     int `json:"seats"`
+	BoardM     int    `json:"board_m"`
+	AlightM    int    `json:"alight_m"`
+	BoardName  string `json:"board_name"`
+	AlightName string `json:"alight_name"`
+	Seats      int    `json:"seats"`
+}
+
+const maxPointNameLen = 80
+
+// newBookingRequest validates a request against the trip's route and builds
+// the pending booking: the fare for the stretch, and the snapshots of where
+// and when the passenger boards and gets off.
+func (s *Service) newBookingRequest(t *Trip, passengerID string, in RequestInput) (Booking, error) {
+	if in.BoardM < 0 || in.AlightM > t.TotalDistanceM || in.BoardM >= in.AlightM {
+		return Booking{}, httpx.BadRequest("pick a pickup point before your drop-off point")
+	}
+	if t.route == nil {
+		return Booking{}, httpx.Conflict("this trip can't take bookings right now")
+	}
+	boardName, alightName := strings.TrimSpace(in.BoardName), strings.TrimSpace(in.AlightName)
+	if boardName == "" {
+		boardName = "Pick-up"
+	}
+	if alightName == "" {
+		alightName = "Drop-off"
+	}
+	if len([]rune(boardName)) > maxPointNameLen || len([]rune(alightName)) > maxPointNameLen {
+		return Booking{}, httpx.BadRequest("place names can be at most 80 characters")
+	}
+	amount := pricing.SegmentFare(t.ContributionKobo, in.AlightM-in.BoardM, t.TotalDistanceM, in.Seats)
+	if amount <= 0 {
+		return Booking{}, httpx.BadRequest("pick a longer stretch")
+	}
+	boardMin := interpolateMinutes(t.Stops, float64(in.BoardM))
+	alightMin := interpolateMinutes(t.Stops, float64(in.AlightM))
+	boardAt := t.route.pointAt(float64(in.BoardM))
+	alightAt := t.route.pointAt(float64(in.AlightM))
+	return Booking{
+		TripID: t.ID, PassengerID: passengerID,
+		BoardM: in.BoardM, AlightM: in.AlightM, BoardName: boardName, AlightName: alightName,
+		BoardAt:  t.DepartureAt.Add(time.Duration(boardMin) * time.Minute),
+		AlightAt: t.DepartureAt.Add(time.Duration(alightMin) * time.Minute),
+		BoardLat: boardAt.Lat, BoardLng: boardAt.Lng, AlightLat: alightAt.Lat, AlightLng: alightAt.Lng,
+		Seats: in.Seats, AmountKobo: amount, BoardingCode: boardingCode(), Status: Pending,
+	}, nil
 }
 
 func (s *Service) Request(ctx context.Context, passengerID, tripID string, in RequestInput) (Booking, error) {
@@ -48,10 +95,16 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 		return Booking{}, httpx.Conflict("this trip isn't taking requests")
 	case t.DriverID == passengerID:
 		return Booking{}, httpx.BadRequest("you can't book your own trip")
-	case in.BoardSeq < 0 || in.AlightSeq >= len(t.Stops) || in.BoardSeq >= in.AlightSeq:
-		return Booking{}, httpx.BadRequest("pick a pickup stop before your drop-off stop")
-	case !t.Stops[in.BoardSeq].At.After(time.Now()):
-		return Booking{}, httpx.Conflict("the driver has already passed that pickup stop")
+	}
+	if err := s.ensureRoute(ctx, &t); err != nil {
+		slog.Warn("booking: could not plan legacy trip route", "trip", t.ID, "err", err)
+	}
+	b, err := s.newBookingRequest(&t, passengerID, in)
+	if err != nil {
+		return Booking{}, err
+	}
+	if !b.BoardAt.After(time.Now()) {
+		return Booking{}, httpx.Conflict("the driver has already passed that pickup point")
 	}
 	if t.Approval == ApprovalAuto {
 		b, err := s.requestApproved(ctx, passengerID, tripID, in)
@@ -66,15 +119,10 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 	if err != nil {
 		return Booking{}, err
 	}
-	if seatsFree(t.SeatsTotal, holds, in.BoardSeq, in.AlightSeq) < in.Seats {
+	if seatsFree(t.SeatsTotal, holds, in.BoardM, in.AlightM) < in.Seats {
 		return Booking{}, httpx.Conflict("trip full on that stretch")
 	}
-	seg := t.Stops[in.AlightSeq].DistanceFromStart - t.Stops[in.BoardSeq].DistanceFromStart
-	b, err := s.store.insertBooking(ctx, s.pool, Booking{
-		TripID: t.ID, PassengerID: passengerID, BoardSeq: in.BoardSeq, AlightSeq: in.AlightSeq, Seats: in.Seats,
-		AmountKobo:   pricing.SegmentFare(t.ContributionKobo, seg, t.TotalDistanceM, in.Seats),
-		BoardingCode: boardingCode(), Status: Pending,
-	})
+	b, err = s.store.insertBooking(ctx, s.pool, b)
 	if err != nil {
 		return Booking{}, err
 	}
@@ -98,26 +146,27 @@ func (s *Service) requestApproved(ctx context.Context, passengerID, tripID strin
 			return httpx.Conflict("this trip isn't taking requests")
 		case t.Approval != ApprovalAuto:
 			return httpx.Conflict("this trip changed in the meantime; refresh and try again")
-		case !t.Stops[in.BoardSeq].At.After(time.Now()):
-			return httpx.Conflict("the driver has already passed that pickup stop")
+		}
+		nb, err := s.newBookingRequest(&t, passengerID, in)
+		if err != nil {
+			return err
+		}
+		if !nb.BoardAt.After(time.Now()) {
+			return httpx.Conflict("the driver has already passed that pickup point")
 		}
 		holds, err := s.store.heldSeats(ctx, tx, t.ID)
 		if err != nil {
 			return err
 		}
-		if seatsFree(t.SeatsTotal, holds, in.BoardSeq, in.AlightSeq) < in.Seats {
+		if seatsFree(t.SeatsTotal, holds, in.BoardM, in.AlightM) < in.Seats {
 			return httpx.Conflict("trip full on that stretch")
 		}
 		payBy := time.Now().Add(s.cfg.PayWindow)
-		if boardAt := t.Stops[in.BoardSeq].At; boardAt.Before(payBy) {
-			payBy = boardAt // can't pay after the car has left
+		if nb.BoardAt.Before(payBy) {
+			payBy = nb.BoardAt // can't pay after the car has left
 		}
-		seg := t.Stops[in.AlightSeq].DistanceFromStart - t.Stops[in.BoardSeq].DistanceFromStart
-		b, err = s.store.insertBooking(ctx, tx, Booking{
-			TripID: t.ID, PassengerID: passengerID, BoardSeq: in.BoardSeq, AlightSeq: in.AlightSeq, Seats: in.Seats,
-			AmountKobo:   pricing.SegmentFare(t.ContributionKobo, seg, t.TotalDistanceM, in.Seats),
-			BoardingCode: boardingCode(), Status: Approved, PayBy: &payBy,
-		})
+		nb.Status, nb.PayBy = Approved, &payBy
+		b, err = s.store.insertBooking(ctx, tx, nb)
 		return err
 	})
 	return b, err
@@ -143,12 +192,12 @@ func (s *Service) Approve(ctx context.Context, driverID, bookingID string) (Book
 		if err != nil {
 			return err
 		}
-		if seatsFree(t.SeatsTotal, holds, cur.BoardSeq, cur.AlightSeq) < cur.Seats {
+		if seatsFree(t.SeatsTotal, holds, cur.BoardM, cur.AlightM) < cur.Seats {
 			return httpx.Conflict("not enough seats left on that stretch")
 		}
 		payBy := time.Now().Add(s.cfg.PayWindow)
-		if boardAt := t.Stops[cur.BoardSeq].At; boardAt.Before(payBy) {
-			payBy = boardAt // can't pay after the car has left
+		if cur.BoardAt.Before(payBy) {
+			payBy = cur.BoardAt // can't pay after the car has left
 		}
 		b, err = s.store.moveBooking(ctx, tx, bookingID, Pending, bookingChange{to: Approved, payBy: &payBy})
 		return err
@@ -355,7 +404,6 @@ func (s *Service) NoShow(ctx context.Context, driverID, bookingID string) (Booki
 		if err != nil {
 			return httpx.NotFound("booking not found")
 		}
-		stop := t.Stops[cur.BoardSeq]
 		switch {
 		case cur.Status != Confirmed:
 			return httpx.Conflict("only a confirmed booking can be reported as a no-show")
@@ -366,15 +414,15 @@ func (s *Service) NoShow(ctx context.Context, driverID, bookingID string) (Booki
 		case cur.NoShowAt != nil:
 			b = cur // already reported: doing it twice is harmless
 			return nil
-		case time.Now().Before(stop.At.Add(noShowWait)):
-			return httpx.Conflict("wait at " + stop.Name + " until 10 minutes after the planned pickup time before reporting a no-show")
+		case time.Now().Before(cur.BoardAt.Add(noShowWait)):
+			return httpx.Conflict("wait at " + cur.BoardName + " until 10 minutes after the planned pickup time before reporting a no-show")
 		}
 		loc := s.track.last(t.ID)
 		if loc == nil || time.Since(loc.At) > locationFresh {
 			return httpx.Conflict("we can't see where you are; keep the app open with location on and try again")
 		}
-		if haversineM(loc.Lat, loc.Lng, stop.Lat, stop.Lng) > noShowRadiusM {
-			return httpx.Conflict("you need to be at " + stop.Name + " to report a no-show")
+		if haversineM(loc.Lat, loc.Lng, cur.BoardLat, cur.BoardLng) > noShowRadiusM {
+			return httpx.Conflict("you need to be at " + cur.BoardName + " to report a no-show")
 		}
 		b, err = s.store.markNoShow(ctx, tx, bookingID)
 		return err
@@ -497,9 +545,20 @@ func (s *Service) passengerViews(ctx context.Context, bs []Booking) ([]Passenger
 		if !b.Status.holdsSeat() && b.Status != Completed {
 			b.BoardingCode = "" // only useful while the seat is yours
 		}
-		out = append(out, PassengerBooking{Booking: b, Board: t.Stops[b.BoardSeq], Alight: t.Stops[b.AlightSeq], Trip: t.Status, Driver: card})
+		out = append(out, PassengerBooking{Booking: b, Board: bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
+			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt), Trip: t.Status, Driver: card})
 	}
 	return out, nil
+}
+
+// bookingStop is the stop view of a boarding or alighting point remembered
+// on a booking.
+func bookingStop(t Trip, m int, name string, lat, lng float64, at time.Time) Stop {
+	return Stop{
+		Seq: anchorSeq(t.Stops, float64(m)), Name: name, Lat: lat, Lng: lng,
+		MinutesAfterStart: int(at.Sub(t.DepartureAt).Round(time.Minute) / time.Minute),
+		At:                at, DistanceFromStart: m,
+	}
 }
 
 // Request is a row on the driver's booking-request screen.
@@ -543,7 +602,9 @@ func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, erro
 			return nil, err
 		}
 		b.BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
-		out = append(out, RequestView{Booking: b, PassengerName: name, PassengerRating: rating, PassengerVerified: verified, Board: t.Stops[b.BoardSeq], Alight: t.Stops[b.AlightSeq]})
+		out = append(out, RequestView{Booking: b, PassengerName: name, PassengerRating: rating, PassengerVerified: verified,
+			Board:  bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
+			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt)})
 	}
 	return out, nil
 }

@@ -160,7 +160,7 @@ func run() error {
 	}
 	hub := realtime.NewHub(origins)
 	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates},
-		pool, moneySvc, hub, verification.NewGate(pool, consents))
+		pool, moneySvc, hub, verification.NewGate(pool, consents), router)
 	moneySvc.SetBookings(tripSvc)
 	go tripSvc.RunWorker(ctx)
 	go moneySvc.RunWorker(ctx)

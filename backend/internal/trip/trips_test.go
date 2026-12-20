@@ -2,29 +2,49 @@ package trip
 
 import (
 	"context"
+	"errors"
 	"math"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
+	"github.com/steffqing/the-transporter/backend/internal/routing"
 )
+
+// stubRouter answers every route request with a straight line between the two
+// points and a fixed distance and drive time.
+type stubRouter struct {
+	distanceM int
+	durationS int
+	err       error
+}
+
+func (r stubRouter) Route(_ context.Context, fromLat, fromLng, toLat, toLng float64) (routing.Route, error) {
+	if r.err != nil {
+		return routing.Route{}, r.err
+	}
+	return routing.Route{
+		DistanceM: r.distanceM, DurationS: r.durationS,
+		Geometry: []routing.Point{{Lat: fromLat, Lng: fromLng}, {Lat: toLat, Lng: toLng}},
+	}, nil
+}
 
 // validationService returns a Service with no database: Publish and Search
 // reject bad input before they touch the store, which is what these tests check.
 func validationService() *Service {
-	return NewService(Config{Rates: pricing.Rates{MaxKoboPerKm: 15000}}, nil, nil, nil, openGate{})
+	return NewService(Config{Rates: pricing.Rates{MaxKoboPerKm: 15000}}, nil, nil, nil, openGate{},
+		stubRouter{distanceM: 10000, durationS: 3600})
 }
 
 func validPublish() PublishInput {
 	return PublishInput{
+		From:             Place{Name: "Jabi Park", Area: "Jabi", City: "Abuja", Lat: 9.0765, Lng: 7.3986},
+		To:               Place{Name: "Lokoja Main Market", Area: "Old Market", City: "Lokoja", Lat: 7.8023, Lng: 6.7429},
 		DepartureAt:      time.Now().Add(2 * time.Hour),
 		Seats:            2,
 		ContributionKobo: 100000,
-		Stops: []PublishStop{
-			{Name: "Jabi Park", Area: "Jabi", City: "Abuja", Lat: 9.0765, Lng: 7.3986, MinutesAfterStart: 0},
-			{Name: "Lokoja Main Market", Area: "Old Market", City: "Lokoja", Lat: 7.8023, Lng: 6.7429, MinutesAfterStart: 120},
-		},
 	}
 }
 
@@ -35,30 +55,25 @@ func wantBadRequest(t *testing.T, err error, why string) {
 	}
 }
 
-func TestPublishValidatesStops(t *testing.T) {
+func TestPublishValidatesOriginAndDestination(t *testing.T) {
 	ctx := context.Background()
 	s := validationService()
 
 	cases := map[string]func(*PublishInput){
-		"missing stop name":     func(in *PublishInput) { in.Stops[1].Name = "  " },
-		"missing stop city":     func(in *PublishInput) { in.Stops[0].City = "" },
-		"latitude out of range": func(in *PublishInput) { in.Stops[0].Lat = 91 },
-		"longitude out of range": func(in *PublishInput) {
-			in.Stops[1].Lng = -181
+		"missing origin name":          func(in *PublishInput) { in.From.Name = "  " },
+		"missing destination name":     func(in *PublishInput) { in.To.Name = "" },
+		"origin latitude out of range": func(in *PublishInput) { in.From.Lat = 91 },
+		"destination longitude out of range": func(in *PublishInput) {
+			in.To.Lng = -181
 		},
-		"duplicate coordinates": func(in *PublishInput) { in.Stops[1].Lat, in.Stops[1].Lng = in.Stops[0].Lat, in.Stops[0].Lng },
-		"first stop offset not zero": func(in *PublishInput) {
-			in.Stops[0].MinutesAfterStart = 5
-		},
-		"stops out of order": func(in *PublishInput) { in.Stops[1].MinutesAfterStart = 0; in.Stops[0].MinutesAfterStart = 0 },
-		"one stop":           func(in *PublishInput) { in.Stops = in.Stops[:1] },
-		"too early":          func(in *PublishInput) { in.DepartureAt = time.Now().Add(5 * time.Minute) },
-		"too far ahead":      func(in *PublishInput) { in.DepartureAt = time.Now().Add(60 * 24 * time.Hour) },
-		"too many seats":     func(in *PublishInput) { in.Seats = 9 },
-		"notes too long":     func(in *PublishInput) { in.Notes = strings.Repeat("a", 301) },
-		"zero contribution":  func(in *PublishInput) { in.ContributionKobo = 0 },
-		"above the cost cap": func(in *PublishInput) { in.ContributionKobo = math.MaxInt64 },
-		"unknown approval":   func(in *PublishInput) { in.Approval = "sometimes" },
+		"same origin and destination": func(in *PublishInput) { in.To.Lat, in.To.Lng = in.From.Lat, in.From.Lng },
+		"too early":                   func(in *PublishInput) { in.DepartureAt = time.Now().Add(5 * time.Minute) },
+		"too far ahead":               func(in *PublishInput) { in.DepartureAt = time.Now().Add(60 * 24 * time.Hour) },
+		"too many seats":              func(in *PublishInput) { in.Seats = 9 },
+		"notes too long":              func(in *PublishInput) { in.Notes = strings.Repeat("a", 301) },
+		"zero contribution":           func(in *PublishInput) { in.ContributionKobo = 0 },
+		"above the cost cap":          func(in *PublishInput) { in.ContributionKobo = math.MaxInt64 },
+		"unknown approval":            func(in *PublishInput) { in.Approval = "sometimes" },
 	}
 	for name, mutate := range cases {
 		in := validPublish()
@@ -66,6 +81,20 @@ func TestPublishValidatesStops(t *testing.T) {
 		_, err := s.Publish(ctx, "driver-1", in)
 		wantBadRequest(t, err, name)
 	}
+}
+
+func TestPublishNeedsARoute(t *testing.T) {
+	ctx := context.Background()
+	noRouter := NewService(Config{Rates: pricing.Rates{MaxKoboPerKm: 15000}}, nil, nil, nil, openGate{}, nil)
+	if _, err := noRouter.Publish(ctx, "driver-1", validPublish()); err == nil || httpStatus(err) != http.StatusServiceUnavailable {
+		t.Fatalf("publish without a router: got %v, want a 503", err)
+	}
+	down := NewService(Config{Rates: pricing.Rates{MaxKoboPerKm: 15000}}, nil, nil, nil, openGate{}, stubRouter{err: errors.New("down")})
+	if _, err := down.Publish(ctx, "driver-1", validPublish()); err == nil || httpStatus(err) != http.StatusServiceUnavailable {
+		t.Fatalf("publish while routing is down: got %v, want a 503", err)
+	}
+	bad := NewService(Config{Rates: pricing.Rates{MaxKoboPerKm: 15000}}, nil, nil, nil, openGate{}, stubRouter{distanceM: 0})
+	wantBadRequest(t, func() error { _, err := bad.Publish(ctx, "driver-1", validPublish()); return err }(), "no drivable route")
 }
 
 func TestSearchNeedsBothCitiesAndAValidDate(t *testing.T) {
@@ -77,6 +106,10 @@ func TestSearchNeedsBothCitiesAndAValidDate(t *testing.T) {
 	wantBadRequest(t, err, "blank to_city")
 	_, err = s.Search(ctx, SearchQuery{FromCity: "Abuja", ToCity: "Lokoja", Date: "21/12/2026"})
 	wantBadRequest(t, err, "bad date")
+	_, err = s.Search(ctx, SearchQuery{FromCity: "Abuja", ToCity: "Lokoja", Date: "2026-12-21", SearchRadiusKm: 3})
+	wantBadRequest(t, err, "radius below 5 km")
+	_, err = s.Search(ctx, SearchQuery{FromCity: "Abuja", ToCity: "Lokoja", Date: "2026-12-21", SearchRadiusKm: 150})
+	wantBadRequest(t, err, "radius above 100 km")
 }
 
 func TestSearchAcceptsCoordinatePairsInsteadOfCityNames(t *testing.T) {

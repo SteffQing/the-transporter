@@ -74,12 +74,23 @@ func User(t *testing.T, pool *pgxpool.Pool, name string) string {
 	return id
 }
 
+// Driver registers userID as an approved driver with a 4-seat car.
+func Driver(t *testing.T, pool *pgxpool.Pool, userID string) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), `INSERT INTO drivers (user_id, status, vehicle_make, vehicle_model, vehicle_color, plate_number, seats)
+		VALUES ($1, 'approved', 'Toyota', 'Corolla', 'White', 'KJA 482 XA', 4) ON CONFLICT (user_id) DO NOTHING`, userID)
+	if err != nil {
+		t.Fatalf("seed driver: %v", err)
+	}
+}
+
 // Trip creates a two-stop trip (Lokoja Main Market to Ganaja Junction, an
 // hour apart) for a new driver and returns (tripID, driverID).
 func Trip(t *testing.T, pool *pgxpool.Pool, status string, departure time.Time) (string, string) {
 	t.Helper()
 	ctx := context.Background()
 	driver := User(t, pool, "Dele Driver")
+	Driver(t, pool, driver)
 	var id string
 	err := pool.QueryRow(ctx, `INSERT INTO trips (driver_id, status, departure_at, seats_total, contribution_kobo, total_distance_m)
 		VALUES ($1, $2, $3, 4, 100000, 10000) RETURNING id`, driver, status, departure).Scan(&id)
@@ -102,12 +113,17 @@ type Booking struct {
 }
 
 // AddBooking puts a new passenger on a trip with a N1,000 booking in the
-// given status (boarding code 4321). Approved bookings get an hour to pay.
+// given status (boarding code 4321) for the whole trip: Lokoja Main Market
+// (0 m, at departure) to Ganaja Junction (10 km, an hour later). Approved
+// bookings get an hour to pay.
 func AddBooking(t *testing.T, pool *pgxpool.Pool, tripID, status string) Booking {
 	t.Helper()
 	b := Booking{PassengerID: User(t, pool, "Pat Passenger"), Code: "4321", AmountKobo: 100000}
-	err := pool.QueryRow(context.Background(), `INSERT INTO bookings (trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, status, pay_by, boarding_code)
-		VALUES ($1, $2, 0, 1, 1, $3, $4, CASE WHEN $4 = 'approved' THEN now() + interval '1 hour' END, $5) RETURNING id`,
+	err := pool.QueryRow(context.Background(), `INSERT INTO bookings (trip_id, passenger_id, board_m, alight_m, board_name, alight_name,
+			board_at, alight_at, board_lat, board_lng, alight_lat, alight_lng, seats, amount_kobo, status, pay_by, boarding_code)
+		SELECT t.id, $2, 0, 10000, 'Lokoja Main Market', 'Ganaja Junction', t.departure_at, t.departure_at + interval '60 minutes',
+			7.8023, 6.7429, 7.7820, 6.7230, 1, $3, $4, CASE WHEN $4 = 'approved' THEN now() + interval '1 hour' END, $5
+		FROM trips t WHERE t.id = $1 RETURNING id`,
 		tripID, b.PassengerID, b.AmountKobo, status, b.Code).Scan(&b.ID)
 	if err != nil {
 		t.Fatalf("seed booking: %v", err)

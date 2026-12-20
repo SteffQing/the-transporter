@@ -84,6 +84,9 @@ type Trip struct {
 	Notes            string     `json:"notes"`
 	CancelReason     *string    `json:"cancel_reason"`
 	Stops            []Stop     `json:"stops"`
+	// route is the driving road through the stops; loads from the trips.route
+	// column. Never serialised: riders pick positions along it via search.
+	route *tripRoute
 }
 
 // DriverCard is what a passenger sees about the driver: enough to decide.
@@ -102,11 +105,22 @@ type DriverCard struct {
 }
 
 type Booking struct {
-	ID           string        `json:"id"`
-	TripID       string        `json:"trip_id"`
-	PassengerID  string        `json:"passenger_id"`
-	BoardSeq     int           `json:"board_seq"`
-	AlightSeq    int           `json:"alight_seq"`
+	ID          string `json:"id"`
+	TripID      string `json:"trip_id"`
+	PassengerID string `json:"passenger_id"`
+	// Where the passenger boards and gets off: metres along the trip's route
+	// from its start (0 = origin). Name, time and coordinates are snapshotted
+	// when the request is made.
+	BoardM       int           `json:"board_m"`
+	AlightM      int           `json:"alight_m"`
+	BoardName    string        `json:"board_name"`
+	AlightName   string        `json:"alight_name"`
+	BoardAt      time.Time     `json:"board_at"`
+	AlightAt     time.Time     `json:"alight_at"`
+	BoardLat     float64       `json:"board_lat"`
+	BoardLng     float64       `json:"board_lng"`
+	AlightLat    float64       `json:"alight_lat"`
+	AlightLng    float64       `json:"alight_lng"`
 	Seats        int           `json:"seats"`
 	AmountKobo   int64         `json:"amount_kobo"`
 	Status       BookingStatus `json:"status"`

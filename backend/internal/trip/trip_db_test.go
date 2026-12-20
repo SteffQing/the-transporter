@@ -3,6 +3,7 @@ package trip
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
+	"github.com/steffqing/the-transporter/backend/internal/routing"
 )
 
 const testKey = "ZGV2LW9ubHktaW5zZWN1cmUtZGF0YS1rZXktMzJieSE=" // 32 bytes, tests only
@@ -55,6 +57,11 @@ func (openGate) VehicleSeats(context.Context, string) (int, error) { return 4, n
 
 func setup(t *testing.T) (*Service, *pgxpool.Pool, *events) {
 	t.Helper()
+	return setupWith(t, nil)
+}
+
+func setupWith(t *testing.T, router Router) (*Service, *pgxpool.Pool, *events) {
+	t.Helper()
 	pool := dbtest.New(t)
 	box, err := secret.New(testKey)
 	if err != nil {
@@ -63,9 +70,23 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool, *events) {
 	rates := pricing.Rates{CommissionPct: 15, MaxKoboPerKm: 15000, NoShowRefundPct: 50}
 	m := money.NewService(pool, &payment.Mock{}, box, rates)
 	ev := &events{}
-	s := NewService(Config{PayWindow: 30 * time.Minute, Rates: rates}, pool, m, ev, openGate{})
+	s := NewService(Config{PayWindow: 30 * time.Minute, Rates: rates}, pool, m, ev, openGate{}, router)
 	m.SetBookings(s)
 	return s, pool, ev
+}
+
+// bendRouter plans a route from A to B that bends slightly (0.005° of
+// latitude) at its midpoint, so points on the route can be told apart from
+// points merely near the straight line between the ends.
+type bendRouter struct{}
+
+func (bendRouter) Route(_ context.Context, fromLat, fromLng, toLat, toLng float64) (routing.Route, error) {
+	midLat, midLng := (fromLat+toLat)/2+0.005, (fromLng+toLng)/2
+	return routing.Route{
+		DistanceM: int(math.Round(haversineM(fromLat, fromLng, midLat, midLng) + haversineM(midLat, midLng, toLat, toLng))),
+		DurationS: 240 * 60,
+		Geometry:  []routing.Point{{Lat: fromLat, Lng: fromLng}, {Lat: midLat, Lng: midLng}, {Lat: toLat, Lng: toLng}},
+	}, nil
 }
 
 // paid puts a new passenger with a confirmed, fully paid booking on the trip.
@@ -463,5 +484,176 @@ func TestDriverSeesWhichPassengersAreVerified(t *testing.T) {
 	}
 	if len(reqs) != 2 || !seen[checked.ID] || seen[unchecked.ID] {
 		t.Fatalf("verified flags = %v, want only %s true", seen, checked.ID)
+	}
+}
+
+func TestPublishPlansTheRouteAndBooksAlongIt(t *testing.T) {
+	s, pool, _ := setupWith(t, bendRouter{})
+	ctx := context.Background()
+	driver := dbtest.User(t, pool, "Dele Driver")
+	dbtest.Driver(t, pool, driver)
+
+	from := Place{Name: "Kabba", City: "Kabba", Lat: 7.8287, Lng: 6.0731}
+	to := Place{Name: "Minna", City: "Minna", Lat: 9.6139, Lng: 6.5569}
+	midLat, midLng := (from.Lat+to.Lat)/2+0.005, (from.Lng+to.Lng)/2
+	dep := time.Now().Add(3 * time.Hour).Truncate(time.Second)
+	trip, err := s.Publish(ctx, driver, PublishInput{
+		From: from, To: to, DepartureAt: dep, Seats: 4, ContributionKobo: 800000, Approval: ApprovalAuto,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTotal := int(math.Round(haversineM(from.Lat, from.Lng, midLat, midLng) + haversineM(midLat, midLng, to.Lat, to.Lng)))
+	if trip.TotalDistanceM != wantTotal {
+		t.Fatalf("total distance = %d, want the road distance %d", trip.TotalDistanceM, wantTotal)
+	}
+	if len(trip.Stops) != 2 || trip.Stops[0].Name != "Kabba" || trip.Stops[1].Name != "Minna" ||
+		trip.Stops[0].DistanceFromStart != 0 || trip.Stops[1].DistanceFromStart != wantTotal {
+		t.Fatalf("stops = %+v", trip.Stops)
+	}
+	if got := trip.Stops[1].MinutesAfterStart; got < 239 || got > 241 {
+		t.Fatalf("arrival minutes = %d, want about 240", got)
+	}
+	if !dbtest.One[bool](t, pool, `SELECT route IS NOT NULL AND ST_GeometryType(route) = 'ST_LineString' FROM trips WHERE id = $1`, trip.ID) {
+		t.Fatal("the route should be stored with the trip")
+	}
+
+	// A pickup halfway down the first stretch of the route and a drop-off
+	// halfway down the second: neither is a stop.
+	lat1, lng1 := (from.Lat+midLat)/2, (from.Lng+midLng)/2
+	lat2, lng2 := (midLat+to.Lat)/2, (midLng+to.Lng)/2
+	wantBoard := int(math.Round(haversineM(from.Lat, from.Lng, lat1, lng1)))
+	date := dep.In(lagos).Format("2006-01-02")
+	find := func(q SearchQuery) []Result {
+		t.Helper()
+		res, err := s.Search(ctx, q)
+		if err != nil {
+			t.Fatalf("search: %v", err)
+		}
+		return res
+	}
+	res := find(SearchQuery{FromCity: "Zariagi", ToCity: "Lapai", Date: date, SearchRadiusKm: 25,
+		FromLat: &lat1, FromLng: &lng1, ToLat: &lat2, ToLng: &lng2})
+	if len(res) != 1 || res[0].TripID != trip.ID {
+		t.Fatalf("results = %+v, want the trip", res)
+	}
+	r := res[0]
+	if r.Board.Name != "Zariagi" || r.Alight.Name != "Lapai" {
+		t.Fatalf("points named %q → %q, want the picked places", r.Board.Name, r.Alight.Name)
+	}
+	if d := r.Board.DistanceFromStart - wantBoard; d < -150 || d > 150 {
+		t.Fatalf("board at %d m, want about %d m", r.Board.DistanceFromStart, wantBoard)
+	}
+	if r.Alight.DistanceFromStart <= wantBoard || r.Alight.DistanceFromStart >= trip.TotalDistanceM {
+		t.Fatalf("alight at %d m, want between %d and %d", r.Alight.DistanceFromStart, wantBoard, trip.TotalDistanceM)
+	}
+	if r.SeatsLeft != 4 {
+		t.Fatalf("seats left = %d, want 4", r.SeatsLeft)
+	}
+	wantFare := pricing.SegmentFare(800000, r.Alight.DistanceFromStart-r.Board.DistanceFromStart, trip.TotalDistanceM, 1)
+	if r.PriceKobo != wantFare {
+		t.Fatalf("fare = %d, want %d for the stretch along the route", r.PriceKobo, wantFare)
+	}
+
+	// Off the route on the destination side: no match. (8.0, 5.5) is about
+	// 65 km west of the route.
+	farLat, farLng := 8.0, 5.5
+	if got := find(SearchQuery{FromCity: "Zariagi", ToCity: "Abaji", Date: date, SearchRadiusKm: 25,
+		FromLat: &lat1, FromLng: &lng1, ToLat: &farLat, ToLng: &farLng}); len(got) != 0 {
+		t.Fatalf("destination far off the route matched: %+v", got)
+	}
+	// Reversed direction: no match.
+	if got := find(SearchQuery{FromCity: "Lapai", ToCity: "Zariagi", Date: date, SearchRadiusKm: 25,
+		FromLat: &lat2, FromLng: &lng2, ToLat: &lat1, ToLng: &lng1}); len(got) != 0 {
+		t.Fatalf("reversed search matched: %+v", got)
+	}
+	// A pickup about 30 km off the route (8.0, 6.4 is west of the first
+	// stretch) only matches with a wider pickup radius.
+	offLat, offLng := 8.0, 6.4
+	if got := find(SearchQuery{FromCity: "Off", ToCity: "Lapai", Date: date, SearchRadiusKm: 25,
+		FromLat: &offLat, FromLng: &offLng, ToLat: &lat2, ToLng: &lng2}); len(got) != 0 {
+		t.Fatalf("pickup 30 km off with a 25 km radius matched: %+v", got)
+	}
+	if got := find(SearchQuery{FromCity: "Off", ToCity: "Lapai", Date: date, SearchRadiusKm: 50,
+		FromLat: &offLat, FromLng: &offLng, ToLat: &lat2, ToLng: &lng2}); len(got) != 1 {
+		t.Fatalf("pickup 30 km off with a 50 km radius: %+v", got)
+	}
+	// City names alone still match the stops.
+	if got := find(SearchQuery{FromCity: "Kabba", ToCity: "Minna", Date: date, SearchRadiusKm: 25}); len(got) != 1 ||
+		got[0].Board.DistanceFromStart != 0 || got[0].Alight.DistanceFromStart != trip.TotalDistanceM {
+		t.Fatalf("city search = %+v, want the whole route", got)
+	}
+
+	// Booking the stretch along the route.
+	passenger := dbtest.User(t, pool, "Pat Passenger")
+	b, err := s.Request(ctx, passenger, trip.ID, RequestInput{
+		BoardM: r.Board.DistanceFromStart, AlightM: r.Alight.DistanceFromStart, BoardName: "Zariagi", AlightName: "Lapai", Seats: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Status != Approved || b.BoardingCode == "" {
+		t.Fatalf("auto-approval booking = %s, code %q", b.Status, b.BoardingCode)
+	}
+	if want := r.PriceKobo * 2; b.AmountKobo != want {
+		t.Fatalf("amount = %d, want %d for 2 seats", b.AmountKobo, want)
+	}
+	if b.BoardAt.Sub(dep) < 0 || !b.BoardAt.Before(b.AlightAt) || math.Abs(b.BoardLat-lat1) > 0.002 || math.Abs(b.BoardLng-lng1) > 0.002 {
+		t.Fatalf("booking snapshot: board at %v (%v, %v), alight at %v", b.BoardAt, b.BoardLat, b.BoardLng, b.AlightAt)
+	}
+	// Only 2 seats are left on that stretch.
+	other := dbtest.User(t, pool, "Another Passenger")
+	if _, err := s.Request(ctx, other, trip.ID, RequestInput{
+		BoardM: r.Board.DistanceFromStart, AlightM: r.Alight.DistanceFromStart, Seats: 3,
+	}); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("requesting 3 seats over the held stretch: %v, want a 409", err)
+	}
+	// The stretch after the first passenger gets off is empty again.
+	if _, err := s.Request(ctx, other, trip.ID, RequestInput{
+		BoardM: r.Alight.DistanceFromStart, AlightM: trip.TotalDistanceM, Seats: 4,
+	}); err != nil {
+		t.Fatalf("booking the stretch after the drop-off: %v", err)
+	}
+	views, err := s.MyBookings(ctx, passenger)
+	if err != nil || len(views) != 1 {
+		t.Fatalf("my bookings = %v, %v", views, err)
+	}
+	if v := views[0]; v.Board.Name != "Zariagi" || v.Alight.Name != "Lapai" ||
+		v.Board.DistanceFromStart != r.Board.DistanceFromStart || v.Board.City != "" {
+		t.Fatalf("booking view = %+v / %+v", v.Board, v.Alight)
+	}
+}
+
+func TestSearchPlansTheRouteForTripsPublishedBeforeRoutes(t *testing.T) {
+	s, pool, _ := setupWith(t, bendRouter{})
+	ctx := context.Background()
+	dep := time.Now().Add(3 * time.Hour).Truncate(time.Second)
+	tripID, _ := dbtest.Trip(t, pool, "published", dep)
+	if dbtest.One[bool](t, pool, `SELECT route IS NOT NULL FROM trips WHERE id = $1`, tripID) {
+		t.Fatal("the seeded trip should start without a route")
+	}
+	// dbtest.Trip's stops are Lokoja Main Market (7.8023, 6.7429) → Ganaja
+	// Junction (7.7820, 6.7230); bendRouter bends 0.005° north in between.
+	midLat, midLng := (7.8023+7.7820)/2+0.005, (6.7429+6.7230)/2
+	lat1, lng1 := (7.8023+midLat)/2, (6.7429+midLng)/2
+	lat2, lng2 := 7.7820, 6.7230
+	date := dep.In(lagos).Format("2006-01-02")
+	res, err := s.Search(ctx, SearchQuery{FromCity: "Zariagi", ToCity: "Ganaja", Date: date, SearchRadiusKm: 25,
+		FromLat: &lat1, FromLng: &lng1, ToLat: &lat2, ToLng: &lng2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].TripID != tripID {
+		t.Fatalf("results = %+v, want the old trip matched along its planned route", res)
+	}
+	wantBoard := int(math.Round(haversineM(7.8023, 6.7429, lat1, lng1)))
+	if d := res[0].Board.DistanceFromStart - wantBoard; d < -150 || d > 150 {
+		t.Fatalf("board at %d m, want about %d m", res[0].Board.DistanceFromStart, wantBoard)
+	}
+	if d := res[0].Alight.DistanceFromStart - res[0].Board.DistanceFromStart; d <= 0 {
+		t.Fatalf("alight %d m is not after board %d m", res[0].Alight.DistanceFromStart, res[0].Board.DistanceFromStart)
+	}
+	if !dbtest.One[bool](t, pool, `SELECT route IS NOT NULL FROM trips WHERE id = $1`, tripID) {
+		t.Fatal("the planned route should be saved on the trip")
 	}
 }

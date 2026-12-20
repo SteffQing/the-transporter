@@ -31,9 +31,17 @@ func scanTrip(row pgx.Row) (Trip, error) {
 
 func (s *store) insertTrip(ctx context.Context, tx pgx.Tx, t Trip) (string, error) {
 	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO trips (driver_id, departure_at, seats_total, contribution_kobo, total_distance_m, notes, approval)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-		t.DriverID, t.DepartureAt, t.SeatsTotal, t.ContributionKobo, t.TotalDistanceM, t.Notes, t.Approval).Scan(&id)
+	var geo any
+	if t.route != nil {
+		g, err := t.route.geoJSON()
+		if err != nil {
+			return "", err
+		}
+		geo = g
+	}
+	err := tx.QueryRow(ctx, `INSERT INTO trips (driver_id, departure_at, seats_total, contribution_kobo, total_distance_m, notes, approval, route)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::text IS NULL THEN NULL ELSE ST_SetSRID(ST_GeomFromGeoJSON($8::text), 4326) END) RETURNING id`,
+		t.DriverID, t.DepartureAt, t.SeatsTotal, t.ContributionKobo, t.TotalDistanceM, t.Notes, t.Approval, geo).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -48,22 +56,51 @@ func (s *store) insertTrip(ctx context.Context, tx pgx.Tx, t Trip) (string, erro
 	return id, nil
 }
 
-// getTrip loads a trip and its stops. forUpdate locks the trip row so seat
-// counts can't change underneath us (used when approving bookings).
+// getTrip loads a trip, its route and its stops. forUpdate locks the trip row
+// so seat counts can't change underneath us (used when approving bookings).
 func (s *store) getTrip(ctx context.Context, q db.DBTX, id string, forUpdate bool) (Trip, error) {
-	sql := `SELECT ` + tripCols + ` FROM trips WHERE id = $1`
+	sql := `SELECT ` + tripCols + `, COALESCE(ST_AsGeoJSON(route), '') FROM trips WHERE id = $1`
 	if forUpdate {
 		sql += ` FOR UPDATE`
 	}
-	t, err := scanTrip(q.QueryRow(ctx, sql, id))
+	t, geo, err := scanTripRoute(q.QueryRow(ctx, sql, id))
 	if db.IsNoRows(err) {
 		return t, httpx.NotFound("trip not found")
 	}
 	if err != nil {
 		return t, err
 	}
+	if geo != "" {
+		if r, err := parseRouteGeoJSON(geo, t.TotalDistanceM); err == nil {
+			t.route = r
+		}
+	}
 	t.Stops, err = s.stops(ctx, q, t)
 	return t, err
+}
+
+// scanTripRoute scans tripCols plus the trip's route as GeoJSON (empty when
+// no route has been stored yet).
+func scanTripRoute(row pgx.Row) (Trip, string, error) {
+	var t Trip
+	var geo string
+	err := row.Scan(append(tripDest(&t), &geo)...)
+	return t, geo, err
+}
+
+// saveRoute stores a trip's planned route and the stop distances along it.
+func (s *store) saveRoute(ctx context.Context, tx pgx.Tx, tripID, geoJSON string, totalM int, stops []int) error {
+	if _, err := tx.Exec(ctx, `UPDATE trips SET route = ST_SetSRID(ST_GeomFromGeoJSON($2), 4326), total_distance_m = $3 WHERE id = $1`,
+		tripID, geoJSON, totalM); err != nil {
+		return err
+	}
+	for seq, d := range stops {
+		if _, err := tx.Exec(ctx, `UPDATE trip_stops SET distance_from_start_m = $3 WHERE trip_id = $1 AND seq = $2`,
+			tripID, seq, d); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *store) stops(ctx context.Context, q db.DBTX, t Trip) ([]Stop, error) {
@@ -81,67 +118,45 @@ func (s *store) stops(ctx context.Context, q db.DBTX, t Trip) ([]Stop, error) {
 	})
 }
 
-// match is a trip that serves the searched-for segment.
-type match struct {
-	tripID              string
-	boardSeq, alightSeq int
-}
-
-// search finds published trips leaving within [from, to) with a boarding stop
-// before an alighting stop. A stop matches when its city matches the searched
-// city or (when the passenger's picked coordinates are given) when it is
-// within stopMatchRadiusM of that point.
-func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) ([]match, error) {
-	var fromLat, fromLng, toLat, toLng any
-	if q.FromLat != nil && q.FromLng != nil {
-		fromLat, fromLng = *q.FromLat, *q.FromLng
-	}
-	if q.ToLat != nil && q.ToLng != nil {
-		toLat, toLng = *q.ToLat, *q.ToLng
-	}
-	pickupRadiusM := q.SearchRadiusKm * 1000
-	if q.SearchRadiusKm <= 0 {
-		pickupRadiusM = stopMatchRadiusM
-	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT ON (t.id) t.id, b.seq, a.seq
-		FROM trips t
-		JOIN trip_stops b ON b.trip_id = t.id
-		JOIN trip_stops a ON a.trip_id = t.id AND a.seq > b.seq
-		WHERE t.status = 'published'
-		  AND t.departure_at >= $3 AND t.departure_at < $4
-		  AND t.departure_at + b.minutes_after_start * interval '1 minute' > now()
-		  AND (
-		    ($5::float8 IS NOT NULL AND ST_DWithin(b.location,
-		          ST_SetSRID(ST_MakePoint(COALESCE($6::float8, 0), COALESCE($5::float8, 0)), 4326)::geography, $7::float8))
-		    OR ($5::float8 IS NULL AND b.city ILIKE $1)
-		  )
-		  AND (
-		    a.city ILIKE $2
-		    OR ($8::float8 IS NOT NULL AND ST_DWithin(a.location,
-		          ST_SetSRID(ST_MakePoint(COALESCE($9::float8, 0), COALESCE($8::float8, 0)), 4326)::geography, $10::float8))
-		  )
-		ORDER BY t.id, b.seq, a.seq`,
-		q.FromCity, q.ToCity, from, to, fromLat, fromLng, pickupRadiusM, toLat, toLng, stopMatchRadiusM)
+// searchCandidates loads published trips departing in [from, to) with their
+// stops and stored route. The service matches the passenger's points along
+// each trip's route.
+func (s *store) searchCandidates(ctx context.Context, from, to time.Time) ([]Trip, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+tripCols+`, COALESCE(ST_AsGeoJSON(route), '') FROM trips
+		WHERE status = 'published' AND departure_at >= $1 AND departure_at < $2
+		ORDER BY departure_at`, from, to)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (match, error) {
-		var m match
-		err := row.Scan(&m.tripID, &m.boardSeq, &m.alightSeq)
-		return m, err
+	trips, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Trip, error) {
+		t, geo, err := scanTripRoute(row)
+		if err == nil && geo != "" {
+			if r, perr := parseRouteGeoJSON(geo, t.TotalDistanceM); perr == nil {
+				t.route = r
+			}
+		}
+		return t, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range trips {
+		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
+			return nil, err
+		}
+	}
+	return trips, nil
 }
 
 func (s *store) heldSeats(ctx context.Context, q db.DBTX, tripID string) ([]held, error) {
-	rows, err := q.Query(ctx, `SELECT board_seq, alight_seq, seats FROM bookings
+	rows, err := q.Query(ctx, `SELECT board_m, alight_m, seats FROM bookings
 		WHERE trip_id = $1 AND status IN ('approved', 'confirmed')`, tripID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (held, error) {
 		var h held
-		err := row.Scan(&h.board, &h.alight, &h.seats)
+		err := row.Scan(&h.boardM, &h.alightM, &h.seats)
 		return h, err
 	})
 }
@@ -206,11 +221,14 @@ func (s *store) setTripStatus(ctx context.Context, q db.DBTX, id string, from []
 
 // ---------- bookings ----------
 
-const bookingCols = `id, trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, status, pay_by, boarding_code, boarded_at, no_show_at, no_show_fee_kobo, cancel_reason, created_at`
+const bookingCols = `id, trip_id, passenger_id, board_m, alight_m, board_name, alight_name, board_at, alight_at,
+	board_lat, board_lng, alight_lat, alight_lng, seats, amount_kobo, status, pay_by, boarding_code, boarded_at,
+	no_show_at, no_show_fee_kobo, cancel_reason, created_at`
 
 func scanBooking(row pgx.Row) (Booking, error) {
 	var b Booking
-	err := row.Scan(&b.ID, &b.TripID, &b.PassengerID, &b.BoardSeq, &b.AlightSeq, &b.Seats, &b.AmountKobo,
+	err := row.Scan(&b.ID, &b.TripID, &b.PassengerID, &b.BoardM, &b.AlightM, &b.BoardName, &b.AlightName,
+		&b.BoardAt, &b.AlightAt, &b.BoardLat, &b.BoardLng, &b.AlightLat, &b.AlightLng, &b.Seats, &b.AmountKobo,
 		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.NoShowAt, &b.NoShowFeeKobo, &b.CancelReason, &b.CreatedAt)
 	return b, err
 }
@@ -227,9 +245,12 @@ func (s *store) insertBooking(ctx context.Context, q db.DBTX, b Booking) (Bookin
 		b.Status = Pending
 	}
 	out, err := scanBooking(q.QueryRow(ctx, `
-		INSERT INTO bookings (trip_id, passenger_id, board_seq, alight_seq, seats, amount_kobo, boarding_code, status, pay_by, decided_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CASE WHEN $8 = 'approved' THEN now() END) RETURNING `+bookingCols,
-		b.TripID, b.PassengerID, b.BoardSeq, b.AlightSeq, b.Seats, b.AmountKobo, b.BoardingCode, b.Status, b.PayBy))
+		INSERT INTO bookings (trip_id, passenger_id, board_m, alight_m, board_name, alight_name, board_at, alight_at,
+			board_lat, board_lng, alight_lat, alight_lng, seats, amount_kobo, boarding_code, status, pay_by, decided_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+			CASE WHEN $16 = 'approved' THEN now() END) RETURNING `+bookingCols,
+		b.TripID, b.PassengerID, b.BoardM, b.AlightM, b.BoardName, b.AlightName, b.BoardAt, b.AlightAt,
+		b.BoardLat, b.BoardLng, b.AlightLat, b.AlightLng, b.Seats, b.AmountKobo, b.BoardingCode, b.Status, b.PayBy))
 	if db.IsUniqueViolation(err) {
 		return out, httpx.Conflict("you already have a request on this trip")
 	}

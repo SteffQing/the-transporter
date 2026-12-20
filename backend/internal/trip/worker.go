@@ -61,11 +61,9 @@ func (s *Service) sweep(ctx context.Context) {
 	rows.Close()
 
 	rows, err = s.pool.Query(ctx, `
-		UPDATE bookings b SET status = 'expired', ended_at = now()
-		FROM trips t, trip_stops st
-		WHERE b.status = 'pending' AND t.id = b.trip_id AND st.trip_id = b.trip_id AND st.seq = b.board_seq
-		  AND t.departure_at + st.minutes_after_start * interval '1 minute' < now()
-		RETURNING b.id, b.passenger_id, b.status`)
+		UPDATE bookings SET status = 'expired', ended_at = now()
+		WHERE status = 'pending' AND board_at < now()
+		RETURNING id, passenger_id, status`)
 	if err != nil {
 		slog.Error("worker: expire pending", "err", err)
 		return

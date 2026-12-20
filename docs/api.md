@@ -84,9 +84,9 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=&from_lat=&from_lng=&to_lat=&to_lng=` | Trips with a boarding stop before an alighting stop. A stop matches its city name (case-insensitive) or, when the picked coordinates are given (`from_lat`/`from_lng`, `to_lat`/`to_lng`; city names may then be blank), when it is within 25 km of that point. Results: `approval` (`manual` or `auto`), board and alight stops (the trip's stops), driver card, `seats_left`, `price_kobo` per seat |
-| GET | `/v1/trips/{id}?board=0&alight=2` | Stops, driver card, and for the chosen segment: seats left and price. `location` while in progress, for people on the trip |
-| POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger |
+| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=&search_radius_km=&from_lat=&from_lng=&to_lat=&to_lng=` | Trips whose driving route passes the picked places in order (passengers board and get off anywhere along it, not only at stops). With coordinates (`from_lat`/`from_lng`, `to_lat`/`to_lng`; city names may then be blank), each picked place is projected onto the trip's route: the pickup must be within `search_radius_km` (default 25, 5–100) of the route and the drop-off within 25 km, with the drop-off further along and the pickup still ahead. Without coordinates, city names match the trip's origin/destination cities. Results: `approval` (`manual` or `auto`), `board` and `alight` points on the route (named after the picked places, `distance_from_start_m` = metres along the route, `at` interpolated from the drive time), driver card, `seats_left`, `price_kobo` per seat for that stretch |
+| GET | `/v1/trips/{id}?board_m=80000&alight_m=320000` | Route stops, driver card, and for the chosen stretch (metres along the route): seats left and price. `location` while in progress, for people on the trip |
+| POST | `/v1/trips/{id}/bookings` | `{board_m, alight_m, board_name?, alight_name?, seats}` (the positions and names from a search result) -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
 | POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
@@ -97,14 +97,14 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/trips` | `{departure_at, seats, contribution_kobo, notes?, approval?, stops: [{name, area?, city, lat, lng, minutes_after_start}]}` — departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away); 2 to 8 stops, first with offset 0, each later than the one before, no two at the same coordinates. Stop distances are estimated from straight-line distance until routing is wired in |
+| POST | `/v1/trips` | `{from: {name, area?, city?, lat, lng}, to: {name, area?, city?, lat, lng}, departure_at, seats, contribution_kobo, notes?, approval?}` — drivers don't list stops: the driving route between origin and destination is planned with the routing provider and stored (503 `routing_unavailable` if it can't be). Departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away). The origin and destination are the trip's two stops; arrival is the drive time the router reports |
 | GET | `/v1/driver/trips` | My trips with pending requests and seats confirmed |
 | GET | `/v1/trips/{id}/bookings` | Requests and bookings on my trip |
 | POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window |
 | POST | `/v1/bookings/{id}/decline` | |
 | POST | `/v1/trips/{id}/start` | From 2 hours before departure. Not started within 1 hour after departure: cancelled automatically, everyone refunded |
 | POST | `/v1/bookings/{id}/board` | `{code}`: the passenger's 4-digit boarding code, entered at pickup while the trip is in progress. 400 if it doesn't match; 429 after 5 wrong codes |
-| POST | `/v1/bookings/{id}/no-show` | The passenger isn't at the stop. Allowed from 10 minutes after the planned pickup time, with the driver's live location within 300 m of the stop (409 otherwise, with the reason). Boarding them later undoes it |
+| POST | `/v1/bookings/{id}/no-show` | The passenger isn't at the pickup point. Allowed from 10 minutes after the planned pickup time, with the driver's live location within 300 m of that point (409 otherwise, with the reason). Boarding them later undoes it |
 | POST | `/v1/trips/{id}/complete` | Pays the driver for boarded passengers. A reported no-show gets `NO_SHOW_REFUND_PCT` (default 50%) back and the rest is shared like a fare. Confirmed passengers neither boarded nor reported are refunded in full, so warn the driver before sending it |
 | POST | `/v1/trips/{id}/cancel` | `{reason?}`. Refunds everyone. Only before the trip starts |
 
