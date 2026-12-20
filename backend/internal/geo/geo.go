@@ -348,7 +348,11 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 		userState              string
 		wg                     sync.WaitGroup
 	)
-	if s.g != nil && lat != nil && lng != nil {
+	singlePass := false
+	if g, ok := s.g.(interface{ SinglePassSearch() bool }); ok {
+		singlePass = g.SinglePassSearch()
+	}
+	if s.g != nil && !singlePass && lat != nil && lng != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -359,7 +363,11 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+			if singlePass {
+				national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+			} else {
+				national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+			}
 		}()
 	}
 	if s.osm != nil {
