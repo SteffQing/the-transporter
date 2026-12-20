@@ -35,7 +35,7 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
-        buildConfigField("String", "MAP_PROVIDER", "\\"$mapProvider\\"")
+        buildConfigField("String", "MAP_PROVIDER", "\"$mapProvider\"")
         manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = googleMapsApiKey
         buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("transporter.sentryDsn").getOrElse("")}\"")
     }
