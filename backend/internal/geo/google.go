@@ -1,0 +1,124 @@
+package geo
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// GooglePlaces implements the Places API (New) using Text Search so each
+// suggestion already has coordinates, matching Transporter's Place contract.
+type GooglePlaces struct {
+	APIKey string
+	Client *http.Client
+}
+
+func NewGooglePlaces(apiKey string) *GooglePlaces {
+	return &GooglePlaces{APIKey: strings.TrimSpace(apiKey), Client: &http.Client{Timeout: 6 * time.Second}}
+}
+
+type googleTextSearchResponse struct {
+	Places []struct {
+		DisplayName struct { Text string `json:"text"` } `json:"displayName"`
+		FormattedAddress string `json:"formattedAddress"`
+		Location struct { Latitude float64 `json:"latitude"`; Longitude float64 `json:"longitude"` } `json:"location"`
+		Types []string `json:"types"`
+	} `json:"places"`
+}
+
+func (g *GooglePlaces) Search(ctx context.Context, q string, limit int, lat, lng *float64) ([]Place, error) {
+	body := map[string]any{"textQuery": q, "pageSize": limit, "regionCode": "NG", "languageCode": "en"}
+	if lat != nil && lng != nil {
+		body["locationBias"] = map[string]any{"circle": map[string]any{
+			"center": map[string]float64{"latitude": *lat, "longitude": *lng}, "radius": 50000.0,
+		}}
+	}
+	raw, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://places.googleapis.com/v1/places:searchText", bytes.NewReader(raw))
+	if err != nil { return nil, err }
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Goog-Api-Key", g.APIKey)
+	req.Header.Set("X-Goog-FieldMask", "places.displayName,places.formattedAddress,places.location,places.types")
+	resp, err := g.Client.Do(req)
+	if err != nil { return nil, err }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { return nil, fmt.Errorf("Google Places: status %d", resp.StatusCode) }
+	var parsed googleTextSearchResponse
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil { return nil, err }
+	out := make([]Place, 0, len(parsed.Places))
+	for _, p := range parsed.Places {
+		name := strings.TrimSpace(p.DisplayName.Text)
+		if name == "" { continue }
+		area, state := addressParts(p.FormattedAddress)
+		kind := "Landmark"
+		if len(p.Types) > 0 { kind = googlePlaceKind(p.Types[0]) }
+		out = append(out, Place{Name:name, Area:area, State:state, Kind:kind, Lat:p.Location.Latitude, Lng:p.Location.Longitude})
+	}
+	return out, nil
+}
+
+func (g *GooglePlaces) Reverse(ctx context.Context, lat, lng float64) (Place, error) {
+	u, _ := url.Parse("https://maps.googleapis.com/maps/api/geocode/json")
+	q := u.Query()
+	q.Set("latlng", strconv.FormatFloat(lat, 'f', 6, 64)+","+strconv.FormatFloat(lng, 'f', 6, 64))
+	q.Set("key", g.APIKey)
+	q.Set("language", "en")
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil { return Place{}, err }
+	resp, err := g.Client.Do(req)
+	if err != nil { return Place{}, err }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { return Place{}, fmt.Errorf("Google Geocoding: status %d", resp.StatusCode) }
+	var parsed struct {
+		Status string `json:"status"`
+		Results []struct {
+			FormattedAddress string `json:"formatted_address"`
+			AddressComponents []struct { LongName string `json:"long_name"`; Types []string `json:"types"` } `json:"address_components"`
+		} `json:"results"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil { return Place{}, err }
+	if parsed.Status != "OK" || len(parsed.Results)==0 { return Place{}, nil }
+	area, state := "", ""
+	for _, c := range parsed.Results[0].AddressComponents {
+		for _, t := range c.Types {
+			switch t { case "locality": if area=="" { area=c.LongName }; case "administrative_area_level_1": state=c.LongName }
+		}
+	}
+	name := area
+	if name=="" { name=parsed.Results[0].FormattedAddress }
+	return Place{Name:name, Area:area, State:state, Kind:"Area", Lat:lat, Lng:lng}, nil
+}
+
+func addressParts(address string) (area, state string) {
+	parts := strings.Split(address, ",")
+	for i := len(parts)-1; i >= 0; i-- {
+		p := strings.TrimSpace(parts[i])
+		if strings.EqualFold(p, "Nigeria") { continue }
+		if state == "" { state = strings.TrimSpace(strings.TrimSuffix(p, " State")) }
+		if area == "" && i < len(parts)-1 { area = p }
+	}
+	return
+}
+
+func googlePlaceKind(t string) string {
+	switch t {
+	case "university", "school", "secondary_school", "primary_school": return "School"
+	case "bus_station", "transit_station": return "Bus station"
+	case "airport": return "Airport"
+	case "hospital", "doctor": return "Hospital"
+	case "mosque", "church": return "Place of worship"
+	case "market", "shopping_mall", "supermarket": return "Market"
+	case "gas_station": return "Fuel station"
+	case "police": return "Police station"
+	case "restaurant": return "Restaurant"
+	case "lodging": return "Hotel"
+	default: return "Landmark"
+	}
+}
