@@ -57,6 +57,12 @@ type Snapper interface {
 	Nearest(ctx context.Context, lat, lng float64) (Stand, bool)
 }
 
+// CorridorSnapper chooses a legal, vehicle-accessible pickup point near the
+// requested coordinate and close to the route the driver is expected to use.
+type CorridorSnapper interface {
+	NearestOnRoute(ctx context.Context, lat, lng float64, route []Point) (Stand, bool)
+}
+
 // NewRouter picks the provider: ROUTING_BASE_URL (self-hosted OSRM) wins over
 // OpenRouteService. Returns nil when neither is configured.
 func NewRouter(orsAPIKey, routingBaseURL string, client *http.Client) Router {
@@ -124,26 +130,66 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 	if s.router == nil {
 		return Result{}, ErrNotConfigured
 	}
-	var from, to Stand
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		from = s.snap(ctx, fromLat, fromLng)
-	}()
-	go func() {
-		defer wg.Done()
-		to = s.snap(ctx, toLat, toLng)
-	}()
-	wg.Wait()
-	route, err := s.router.Route(ctx, from.Lat, from.Lng, to.Lat, to.Lng)
+
+	// First establish the driver's likely corridor from the passenger's actual
+	// requested points. The snapper then chooses meeting points on accessible
+	// major roads close to this route, rather than an unrelated nearby highway.
+	route, err := s.router.Route(ctx, fromLat, fromLng, toLat, toLng)
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{
-		DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
-		From: from, To: to,
-	}, nil
+	if corridor, ok := s.snapper.(CorridorSnapper); ok && len(route.Geometry) >= 2 {
+		var from, to Stand
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			from = s.snapOnRoute(ctx, corridor, fromLat, fromLng, route.Geometry)
+		}()
+		go func() {
+			defer wg.Done()
+			to = s.snapOnRoute(ctx, corridor, toLat, toLng, route.Geometry)
+		}()
+		wg.Wait()
+		return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+	}
+
+	// Compatibility fallback for snap providers without corridor support.
+	from, to := s.snap(ctx, fromLat, fromLng), s.snap(ctx, toLat, toLng)
+	if from.Lat != fromLat || from.Lng != fromLng || to.Lat != toLat || to.Lng != toLng {
+		route, err = s.router.Route(ctx, from.Lat, from.Lng, to.Lat, to.Lng)
+		if err != nil {
+			return Result{}, err
+		}
+	}
+	return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+}
+
+func (s *Service) snapOnRoute(ctx context.Context, snapper CorridorSnapper, lat, lng float64, route []Point) Stand {
+	raw := Stand{Lat: lat, Lng: lng}
+	if len(route) < 2 {
+		return raw
+	}
+	var key strings.Builder
+	fmt.Fprintf(&key, "%.4f,%.4f|", lat, lng)
+	for _, p := range route {
+		fmt.Fprintf(&key, "%.3f,%.3f;", p.Lat, p.Lng)
+	}
+	cacheKey := key.String()
+	s.mu.Lock()
+	if hit, ok := s.cache[cacheKey]; ok {
+		s.mu.Unlock()
+		return hit
+	}
+	s.mu.Unlock()
+	hit, ok := snapper.NearestOnRoute(ctx, lat, lng, route)
+	if !ok || (hit.Lat == 0 && hit.Lng == 0) {
+		return raw
+	}
+	s.mu.Lock()
+	s.cache[cacheKey] = hit
+	s.mu.Unlock()
+	return hit
 }
 
 func (s *Service) snap(ctx context.Context, lat, lng float64) Stand {
