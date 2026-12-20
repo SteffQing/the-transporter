@@ -512,7 +512,7 @@ func (s *Service) Nearby(ctx context.Context, passengerID string, q NearbyQuery)
 			To:          Place{Name: to.Name, Area: to.Area, City: to.City, Lat: to.Lat, Lng: to.Lng},
 			DepartureAt: t.DepartureAt, ArrivalAt: to.At,
 			DistanceFromUserM: int(math.Round(off)),
-			SeatsLeft: seatsLeft, ContributionKobo: t.ContributionKobo, Driver: card,
+			SeatsLeft:         seatsLeft, ContributionKobo: t.ContributionKobo, Driver: card,
 		})
 		if len(out) == q.Limit {
 			break
