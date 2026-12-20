@@ -274,6 +274,34 @@ class CodeViewModelTest {
         assertEquals("No connection. Check your internet and try again.", vm.state.value.error)
     }
 
+    @Test
+    fun signupProfileFailure_doesNotNavigateAndCanRetryWithoutReusingOtp() = runTest(dispatcher) {
+        api.onVerifyOtp = { testSession(role = "rider") }
+        var updateAttempts = 0
+        api.onUpdateMe = {
+            updateAttempts++
+            if (updateAttempts == 1) throw IOException("offline")
+            ng.transporter.testing.testUser()
+        }
+        api.onAcceptConsent = {}
+        val vm = vm()
+        enterCode(vm)
+        vm.verify()
+        runCurrent()
+
+        assertTrue(vm.state.value.signupRetryPending)
+        assertEquals("Your email is verified, but account setup couldn't be completed. Retry setup below.", vm.state.value.error)
+        assertTrue(sessions.current() != null)
+        assertEquals(1, updateAttempts)
+
+        vm.retrySignupSetup()
+        runCurrent()
+
+        assertEquals(2, updateAttempts)
+        assertFalse(vm.state.value.signupRetryPending)
+        assertEquals(Routes.passkeyOffer(Routes.NEXT_DONE_RIDER), vm.navigate.first())
+    }
+
     private fun http401(): HttpException =
         HttpException(retrofit2.Response.error<Any>(401, """{"error":{"message":"invalid or expired code"}}""".toResponseBody()))
 }
