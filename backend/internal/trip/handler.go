@@ -16,6 +16,7 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc} }
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	// Passengers
 	mux.Handle("GET /v1/trips/search", g.User(httpx.Handler(h.search)))
+	mux.Handle("GET /v1/trips/nearby", g.User(httpx.Handler(h.nearby)))
 	mux.Handle("GET /v1/trips/{id}", g.User(httpx.Handler(h.detail)))
 	mux.Handle("POST /v1/trips/{id}/bookings", g.User(httpx.Handler(h.request)))
 	mux.Handle("GET /v1/bookings", g.User(httpx.Handler(h.myBookings)))
@@ -59,6 +60,29 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 		FromCity: q.Get("from_city"), ToCity: q.Get("to_city"),
 		Date: q.Get("date"), Seats: int(num("seats")), SearchRadiusKm: int(num("search_radius_km")),
 		FromLat: fromLat, FromLng: fromLng, ToLat: toLat, ToLng: toLng,
+	})
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func (h *Handler) nearby(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	lat, lng, err := coordPair(q.Get("lat"), q.Get("lng"), "lat", "lng")
+	if err != nil {
+		return err
+	}
+	if lat == nil || lng == nil {
+		return httpx.BadRequest("lat and lng are required")
+	}
+	intParam := func(key string) int {
+		n, _ := strconv.Atoi(q.Get(key))
+		return n
+	}
+	results, err := h.svc.Nearby(r.Context(), caller(r).UserID, NearbyQuery{
+		Lat: *lat, Lng: *lng, RadiusKm: intParam("radius_km"),
+		Days: intParam("days"), Limit: intParam("limit"),
 	})
 	if err != nil {
 		return err
