@@ -59,6 +59,20 @@ type Snapper interface {
 
 // NewRouter picks the provider: ROUTING_BASE_URL (self-hosted OSRM) wins over
 // OpenRouteService. Returns nil when neither is configured.
+// NewRouterWithProvider selects a routing engine independently of map and places providers.
+func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL string, client *http.Client) Router {
+	if client == nil { client = &http.Client{Timeout: 20 * time.Second} }
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "google":
+		if strings.TrimSpace(googleAPIKey) == "" { return nil }
+		return NewGoogleRoutes(googleAPIKey, client)
+	case "ors", "openrouteservice", "osrm", "":
+		return NewRouter(orsAPIKey, routingBaseURL, client)
+	default:
+		return nil
+	}
+}
+
 func NewRouter(orsAPIKey, routingBaseURL string, client *http.Client) Router {
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
