@@ -129,7 +129,7 @@ private const val TOOLTIP_MS = 4000L
  * trip picker screen. From/To push the map + location search screen.
  */
 @Composable
-fun RiderDashboardScreen(
+fun DashboardScreen(
     onDrive: () -> Unit,
     onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
@@ -139,6 +139,7 @@ fun RiderDashboardScreen(
     val s by vm.state.collectAsStateWithLifecycle()
     var tabName by rememberSaveable { mutableStateOf(DashboardTab.HOME.name) }
     val tab = DashboardTab.valueOf(tabName)
+    var driverMode by rememberSaveable { mutableStateOf(false) }
     val reduced = LocalReducedMotion.current
     val greeting = remember { greetingFor(LocalTime.now().hour) }
 
@@ -165,7 +166,11 @@ fun RiderDashboardScreen(
                         onOpenTrips = { tabName = DashboardTab.TRIPS.name },
                         onSearch = onSearch,
                         onPickLocation = onPickLocation,
-                        onSwitchToDriver = onSwitchToDriver,
+                        driverMode = driverMode,
+                        onSwitchToDriver = {
+                            if (s.isDriver) driverMode = !driverMode
+                            onSwitchToDriver()
+                        },
                     )
                     DashboardTab.TRIPS -> TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
                     DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
@@ -197,6 +202,7 @@ private fun HomeTab(
     onOpenTrips: () -> Unit,
     onSearch: (TripSearch) -> Unit,
     onPickLocation: (LocationField, String) -> Unit,
+    driverMode: Boolean,
     onSwitchToDriver: () -> Unit,
 ) {
     val first = if (s.userName.isBlank()) "" else OnboardingValidation.firstName(s.userName)
@@ -217,7 +223,7 @@ private fun HomeTab(
                         if (first.isBlank()) greeting else "$greeting, $first",
                         style = TText.body.copy(color = TColor.onPrimary.copy(alpha = 0.9f)),
                     )
-                    Text("Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
+                    Text(if (driverMode) "Ready to share a journey?" else "Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
                 }
                 SteeringWheelButton(
                     isDriver = s.isDriver,
@@ -235,9 +241,13 @@ private fun HomeTab(
             verticalArrangement = Arrangement.spacedBy(TSpace.md),
         ) {
             ErrorText(s.error)
-            SearchCard(s, vm, onPickLocation, onSearch)
-            s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
-            DrivingBanner(onDrive)
+            if (driverMode) {
+                DriverWorkspaceSection()
+            } else {
+                SearchCard(s, vm, onPickLocation, onSearch)
+                s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
+                DrivingBanner(onDrive)
+            }
         }
     }
 }
