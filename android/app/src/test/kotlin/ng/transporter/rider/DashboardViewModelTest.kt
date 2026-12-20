@@ -148,9 +148,9 @@ class DashboardViewModelTest {
         assertEquals("Where to?", loaded.picker?.prompt)
 
         vm.onQueryChange("lok")
-        assertEquals(listOf("Lokoja Main Market"), pickerMatches(loaded.places, "lok"))
+        assertEquals(listOf("Lokoja Main Market"), pickerMatches(loaded.places, "lok").map { it.name })
         vm.onQueryChange("abuja")
-        assertEquals(listOf("Jabi Park"), pickerMatches(loaded.places, "abuja"))
+        assertEquals(listOf("Jabi Park"), pickerMatches(loaded.places, "abuja").map { it.name })
         vm.onQueryChange("")
 
         vm.chooseLocation("Lokoja Main Market", 2L)
