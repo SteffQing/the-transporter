@@ -63,6 +63,7 @@ so they install on a phone; the Play upload key is supplied separately (see
 
 | Setting | Options |
 |---|---|
+| `MAIL_DRIVER` | `log` (codes print in the console), `resend` (Resend HTTP API, needs `RESEND_API_KEY`), or `smtp` (any SMTP relay) |
 | `PAYMENT_PROVIDER` | `mock` or `kuda` |
 | `IDENTITY_PROVIDER` | `manual` (NIN slip reviewed in admin) or `ninja` (hosted NIN + selfie + liveness) |
 

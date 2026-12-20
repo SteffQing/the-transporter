@@ -65,8 +65,17 @@ func run() error {
 	}
 
 	var mailer mail.Sender = mail.LogSender{}
-	if cfg.MailDriver == "smtp" {
+	switch cfg.MailDriver {
+	case "log":
+	case "resend":
+		if cfg.ResendAPIKey == "" {
+			return errors.New("MAIL_DRIVER=resend needs RESEND_API_KEY")
+		}
+		mailer = mail.ResendSender{APIKey: cfg.ResendAPIKey, From: cfg.MailFrom}
+	case "smtp":
 		mailer = mail.SMTPSender{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.MailFrom}
+	default:
+		return errors.New("MAIL_DRIVER must be log, resend or smtp")
 	}
 
 	var provider payment.Provider = &payment.Mock{Lookup: func(ctx context.Context, acct string) (string, bool) {

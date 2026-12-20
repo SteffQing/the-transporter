@@ -21,13 +21,15 @@ type Config struct {
 	OTPTTL        time.Duration
 	OTPMaxAttempt int
 
-	// Mail: "log" prints OTPs to stdout (dev). "smtp" is for Resend/SES SMTP.
-	MailDriver string
-	MailFrom   string
-	SMTPHost   string
-	SMTPPort   int
-	SMTPUser   string
-	SMTPPass   string
+	// Mail: "log" prints OTPs to stdout (dev), "resend" uses Resend's HTTP API,
+	// "smtp" is for any SMTP relay (SES, Brevo, Resend SMTP, ...).
+	MailDriver   string
+	MailFrom     string
+	ResendAPIKey string
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUser     string
+	SMTPPass     string
 
 	// Payments: "mock" (default) or "kuda".
 	PaymentProvider string
@@ -91,6 +93,7 @@ func Load() (Config, error) {
 		OTPMaxAttempt:    num("OTP_MAX_ATTEMPTS", 5),
 		MailDriver:       get("MAIL_DRIVER", "log"),
 		MailFrom:         get("MAIL_FROM", "no-reply@example.com"),
+		ResendAPIKey:     get("RESEND_API_KEY", ""),
 		SMTPHost:         get("SMTP_HOST", ""),
 		SMTPPort:         num("SMTP_PORT", 587),
 		SMTPUser:         get("SMTP_USER", ""),
