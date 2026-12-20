@@ -52,6 +52,19 @@ const photonDemoURL = "https://photon.komoot.io"
 // NewGeocoder picks the place lookup: a self-hosted Photon when a Photon URL
 // other than the public komoot demo is set, otherwise HeiGIT Pelias with the
 // ORS key. Returns nil when neither is available.
+// NewProvider selects the place provider independently from map tiles and routing.
+func NewProvider(provider, googleAPIKey, orsAPIKey, photonBaseURL string) Geocoder {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "google":
+		if strings.TrimSpace(googleAPIKey) == "" { return nil }
+		return NewGooglePlaces(googleAPIKey)
+	case "pelias", "photon", "openmap", "":
+		return NewGeocoder(orsAPIKey, photonBaseURL)
+	default:
+		return nil
+	}
+}
+
 func NewGeocoder(orsAPIKey, photonBaseURL string) Geocoder {
 	base := strings.TrimRight(strings.TrimSpace(photonBaseURL), "/")
 	if base != "" && !strings.EqualFold(base, photonDemoURL) {
