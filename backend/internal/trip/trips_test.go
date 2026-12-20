@@ -127,6 +127,28 @@ func TestSearchAcceptsCoordinatePairsInsteadOfCityNames(t *testing.T) {
 	wantBadRequest(t, err, "latitude out of range")
 }
 
+func TestNearbyValidatesLocationAndBounds(t *testing.T) {
+	s := validationService()
+	valid := NearbyQuery{Lat: 7.8, Lng: 6.7}
+
+	cases := map[string]func(*NearbyQuery){
+		"latitude out of range":  func(q *NearbyQuery) { q.Lat = 91 },
+		"longitude out of range": func(q *NearbyQuery) { q.Lng = 181 },
+		"radius below minimum":   func(q *NearbyQuery) { q.RadiusKm = -1 },
+		"radius above maximum":   func(q *NearbyQuery) { q.RadiusKm = 101 },
+		"days below minimum":     func(q *NearbyQuery) { q.Days = -1 },
+		"days above maximum":     func(q *NearbyQuery) { q.Days = 31 },
+		"limit below minimum":    func(q *NearbyQuery) { q.Limit = -1 },
+		"limit above maximum":    func(q *NearbyQuery) { q.Limit = 51 },
+	}
+	for name, mutate := range cases {
+		q := valid
+		mutate(&q)
+		_, err := s.Nearby(context.Background(), "passenger-1", q)
+		wantBadRequest(t, err, name)
+	}
+}
+
 func TestHaversineM(t *testing.T) {
 	// Lokoja Main Market to Ganaja Junction, straight line.
 	got := haversineM(7.8023, 6.7429, 7.7820, 6.7230)

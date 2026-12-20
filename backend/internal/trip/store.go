@@ -148,6 +148,41 @@ func (s *store) searchCandidates(ctx context.Context, from, to time.Time) ([]Tri
 	return trips, nil
 }
 
+// nearbyCandidates uses PostGIS to find published trips whose stored road
+// geometry passes within radiusM of the passenger. Route-less legacy trips are
+// included so the service can lazily plan their route before measuring distance.
+func (s *store) nearbyCandidates(ctx context.Context, userID string, from, to time.Time, lat, lng float64, radiusM float64, limit int) ([]Trip, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+tripCols+", COALESCE(ST_AsGeoJSON(route), '') FROM trips "+
+			"WHERE status = 'published' AND driver_id <> $1 "+
+			"AND departure_at >= $2 AND departure_at < $3 "+
+			"AND (route IS NULL OR ST_DWithin(route::geography, "+
+			"ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6)) "+
+			"ORDER BY departure_at LIMIT $7",
+		userID, from, to, lng, lat, radiusM, limit)
+	if err != nil {
+		return nil, err
+	}
+	trips, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Trip, error) {
+		t, geo, err := scanTripRoute(row)
+		if err == nil && geo != "" {
+			if r, perr := parseRouteGeoJSON(geo, t.TotalDistanceM); perr == nil {
+				t.route = r
+			}
+		}
+		return t, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range trips {
+		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
+			return nil, err
+		}
+	}
+	return trips, nil
+}
+
 func (s *store) heldSeats(ctx context.Context, q db.DBTX, tripID string) ([]held, error) {
 	rows, err := q.Query(ctx, `SELECT board_m, alight_m, seats FROM bookings
 		WHERE trip_id = $1 AND status IN ('approved', 'confirmed')`, tripID)
