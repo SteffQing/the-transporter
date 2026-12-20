@@ -102,6 +102,24 @@ data class DriverPublishedTrip(
 data class DriverTripsResponse(val trips: List<DriverPublishedTrip> = emptyList())
 
 @Serializable
+data class DriverBookingRequest(
+    val id: String,
+    @SerialName("trip_id") val tripId: String = "",
+    @SerialName("passenger_id") val passengerId: String = "",
+    val seats: Int = 1,
+    @SerialName("amount_kobo") val amountKobo: Long = 0,
+    val status: String = "",
+    @SerialName("passenger_name") val passengerName: String = "",
+    @SerialName("passenger_rating") val passengerRating: Double? = null,
+    @SerialName("passenger_verified") val passengerVerified: Boolean = false,
+    val board: PlannedStop = PlannedStop(),
+    val alight: PlannedStop = PlannedStop(),
+)
+
+@Serializable
+data class DriverBookingRequestsResponse(val bookings: List<DriverBookingRequest> = emptyList())
+
+@Serializable
 data class SearchResult(
     @SerialName("trip_id") val tripId: String = "",
     val approval: String = "manual", // "manual" or "auto"
