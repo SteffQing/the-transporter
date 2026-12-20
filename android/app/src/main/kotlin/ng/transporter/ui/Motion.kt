@@ -80,13 +80,13 @@ fun Modifier.pressFeedback(
     reduced: Boolean = LocalReducedMotion.current,
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale = remember { Animatable(1f) }
-    val alpha = remember { Animatable(1f) }
+    val scaleAnim = remember { Animatable(1f) }
+    val alphaAnim = remember { Animatable(1f) }
     LaunchedEffect(pressed, enabled, reduced) {
         coroutineScope {
             launch {
                 if (pressed && enabled) {
-                    scale.animateTo(
+                    scaleAnim.animateTo(
                         targetValue = if (reduced) 1f else TMotion.Scale.press,
                         animationSpec = tween(
                             durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.instant,
@@ -94,21 +94,21 @@ fun Modifier.pressFeedback(
                         ),
                     )
                 } else if (reduced) {
-                    scale.snapTo(1f)
+                    scaleAnim.snapTo(1f)
                 } else {
-                    scale.animateTo(1f, Motion.springBack(), initialVelocity = scale.velocity)
+                    scaleAnim.animateTo(1f, Motion.springBack(), initialVelocity = scaleAnim.velocity)
                 }
             }
             launch {
                 if (pressed && enabled) {
-                    alpha.animateTo(
+                    alphaAnim.animateTo(
                         targetValue = 0.9f,
                         animationSpec = tween(
                             durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.instant,
                         ),
                     )
                 } else {
-                    alpha.animateTo(
+                    alphaAnim.animateTo(
                         targetValue = 1f,
                         animationSpec = tween(
                             durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.fast,
@@ -120,8 +120,8 @@ fun Modifier.pressFeedback(
         }
     }
     return graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
-        alpha = alpha.value
+        scaleX = scaleAnim.value
+        scaleY = scaleAnim.value
+        alpha = alphaAnim.value
     }
 }
