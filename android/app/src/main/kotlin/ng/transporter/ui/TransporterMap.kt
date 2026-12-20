@@ -209,6 +209,8 @@ private class MapHolder {
                     .include(MlLatLng(origin.lat, origin.lng))
                     .include(MlLatLng(destination.lat, destination.lng))
                 route.forEach { bounds.include(MlLatLng(it.lat, it.lng)) }
+                requestedOrigin?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
+                requestedDestination?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
                 map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 140))
             }
         } else {
