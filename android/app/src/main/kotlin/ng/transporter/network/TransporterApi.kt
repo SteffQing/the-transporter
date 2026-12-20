@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverMe
+import ng.transporter.model.DriverBookingRequestsResponse
 import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceSearchResponse
@@ -87,6 +88,9 @@ interface TransporterApi {
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
     @POST("v1/trips") suspend fun publishTrip(@Body body: PublishTripBody): DriverPublishedTrip
     @GET("v1/driver/trips") suspend fun driverTrips(): DriverTripsResponse
+    @GET("v1/trips/{id}/bookings") suspend fun driverTripBookings(@Path("id") id: String): DriverBookingRequestsResponse
+    @POST("v1/bookings/{id}/approve") suspend fun approveBooking(@Path("id") id: String)
+    @POST("v1/bookings/{id}/decline") suspend fun declineBooking(@Path("id") id: String)
     @GET("v1/trips/search")
     suspend fun searchTrips(
         @Query("from_city") fromCity: String,
