@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
  * Splash -> first launch: intro carousel -> Create account -> email code -> [passkey offer]
  *              -> Done, Rider (Find a trip)  /  driver: ID check -> Your car -> Done, Driver
  *        -> returning, signed out: Login (passkey first, email code fallback)
- *        -> signed in: rider/home or driver/home
+ *        -> signed in: shared dashboard, with rider/driver mode sections
  */
 @Composable
 private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: OnboardingDraft) {
@@ -295,7 +295,6 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                     nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
                 },
                 onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
-                onSwitchToDriver = {},
                 vm = vm,
             )
         }
