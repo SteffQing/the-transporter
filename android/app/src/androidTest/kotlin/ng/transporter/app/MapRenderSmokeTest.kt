@@ -13,8 +13,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Runs the production Google Maps WebView renderer on an API 30 emulator.
- * It waits for actual map tiles, not merely WebView page or JS initialisation,
+ * Runs the production native Google Maps Android SDK renderer on an API 30 emulator.
+ * It waits for the SDK map-loaded callback,
  * then saves a screenshot for visual inspection in the workflow artifacts.
  */
 @RunWith(AndroidJUnit4::class)
@@ -47,7 +47,7 @@ class MapRenderSmokeTest {
         screenshot.recycle()
         assertTrue("Emulator screenshot was not written: ${output.absolutePath}", output.exists() && output.length() > 0)
         assertTrue(
-            "Google Maps did not load map tiles within 90 seconds. Inspect the screenshot and TransporterMap logcat for API-key, billing, referrer, or network errors.",
+            "Native Google Maps Android SDK did not report map loaded within 90 seconds. Inspect the screenshot and TransporterMap logcat for API-key, billing, Play Services, or network errors.",
             tilesLoaded,
         )
     }
