@@ -21,6 +21,8 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'emulator')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
     defaults:
       run:
         working-directory: android
@@ -48,7 +50,19 @@ jobs:
           target: default
           profile: pixel_4
           disable-animations: true
-          script: cd android && ./gradlew :app:connectedDebugAndroidTest --stacktrace
+          # The emulator action executes script lines in separate shells. Keep
+          # the entire sequence in one shell block so cwd and TEST_EXIT persist.
+          script: >-
+            cd android && { TEST_EXIT=0; ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" :app:connectedDebugAndroidTest --stacktrace || TEST_EXIT=$?; mkdir -p app/build/outputs/emulator-screenshots; adb pull /sdcard/Android/data/ng.transporter.app/files/google-maps-emulator.png app/build/outputs/emulator-screenshots/google-maps-emulator.png || true; adb logcat -d -s TransporterMap:I chromium:I > app/build/outputs/emulator-screenshots/google-maps-logcat.txt || true; exit "$TEST_EXIT"; }
+
+      - name: Upload Google Maps emulator screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: google-maps-emulator-screenshot
+          path: android/app/build/outputs/emulator-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload emulator test reports
         if: always()

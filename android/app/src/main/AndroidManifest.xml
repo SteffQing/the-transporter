@@ -19,6 +19,9 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
 
+        <!-- The native Google Maps Android SDK reads its key from application metadata. -->
+        <meta-data android:name="com.google.android.geo.API_KEY" android:value="${googleMapsApiKey}" />
+
         <!-- Sentry is started in code (TransporterApp) so the DSN can come from Gradle. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
 
