@@ -21,3 +21,7 @@ data class PlaceResult(
 
 @Serializable
 data class PlaceSearchResponse(val results: List<PlaceResult> = emptyList())
+
+/** GET /v1/places/reverse: the town or city at the rider's coordinates. */
+@Serializable
+data class ReversePlaceResponse(val place: PlaceResult? = null)

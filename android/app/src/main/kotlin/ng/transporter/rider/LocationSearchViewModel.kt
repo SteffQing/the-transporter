@@ -27,13 +27,25 @@ data class LocationSearchState(
     val results: List<PlaceResult> = emptyList(),
     val searched: Boolean = false,
     val error: String? = null,
-    /** Set after the origin was picked when the flow started from "From". */
+    /** The chosen origin text; may come from the dashboard without coordinates. */
     val chosenFrom: String? = null,
+    /** The chosen origin with coordinates, when it was picked on this screen. */
+    val fromPlace: PlaceResult? = null,
+    /** Set after To is picked when an origin exists: the route preview step. */
+    val toPlace: PlaceResult? = null,
+    /** Up to two pickup locations from the rider's bookings, for the bottom pane. */
+    val recent: List<PlaceResult> = emptyList(),
+    /** Resolving "Current location" through reverse geocoding. */
+    val locating: Boolean = false,
 ) {
     // `this.field`: a bare `field` inside a getter is the backing-field keyword.
     val prompt: String get() = if (this.field == LocationField.TO) "Where to?" else "Where from?"
     val trimmed: String get() = query.trim()
     val tooShort: Boolean get() = trimmed.length < MIN_QUERY_LENGTH
+    val chosenTo: String? get() = toPlace?.name
+
+    /** Both places picked: the pane drops down to the route preview. */
+    val preview: Boolean get() = chosenFrom != null && toPlace != null
 
     companion object {
         const val MIN_QUERY_LENGTH = 2
@@ -41,12 +53,15 @@ data class LocationSearchState(
 }
 
 /**
- * Places search for the map + bottom sheet screen (docs/design/HomeP.png).
+ * Places search for the map + bottom sheet screen (docs/design/HomeP.png
+ * and Your route.png).
  *
- * Nothing is searched until the rider has typed at least 2 characters; then
- * results are fetched after a short type-ahead delay, with the rider's
- * coordinates when available so the backend ranks places in their state
- * first. Tapping a place picks it: From → asks for To next; To → done.
+ * The bottom pane shows "Current location" and up to two pickup locations
+ * from the rider's previous trips. Typing (2+ characters, 300ms type-ahead
+ * delay) searches GET /v1/places/search with the rider's coordinates so the
+ * backend ranks places in their state first. Picking From switches to To;
+ * picking To (with a From) enters the route preview, and finish() reports
+ * both places back to the dashboard.
  */
 @HiltViewModel
 class LocationSearchViewModel @Inject constructor(
@@ -78,11 +93,31 @@ class LocationSearchViewModel @Inject constructor(
     /** Type-ahead delay; tests set it to 0. */
     internal var debounceMs: Long = 300L
 
+    init { loadRecents() }
+
+    private fun loadRecents() {
+        viewModelScope.launch {
+            val recents = runCatching { api.bookings().bookings }.getOrDefault(emptyList())
+                .sortedByDescending { it.board.at.ifBlank { "" } }
+                .mapNotNull { b ->
+                    val stop = b.board
+                    if (stop.hasCoords && stop.name.isNotBlank()) {
+                        PlaceResult(name = stop.name, area = stop.area, state = stop.city, lat = stop.lat, lng = stop.lng)
+                    } else {
+                        null
+                    }
+                }
+                .distinctBy { "${it.name.lowercase()}|${it.state.lowercase()}" }
+                .take(2)
+            _state.update { it.copy(recent = recents) }
+        }
+    }
+
     fun setUserLocation(location: LatLng?) {
         if (fix == location) return
         fix = location
         val s = _state.value
-        if (!s.tooShort && _done.value == null) searchNow()
+        if (!s.tooShort && _done.value == null && !s.preview) searchNow()
     }
 
     fun onQueryChange(value: String) {
@@ -127,16 +162,18 @@ class LocationSearchViewModel @Inject constructor(
         }
     }
 
-    /** Tapping a result: From → remembers it and asks for To; To → finishes. */
+    /** Tapping a result or a recent place: From → asks for To; To → preview or done. */
     fun choose(place: PlaceResult) {
         if (_done.value != null) return
         val s = _state.value
+        searchJob?.cancel()
         if (s.field == LocationField.FROM) {
-            searchJob?.cancel()
             _state.update {
                 it.copy(
                     field = LocationField.TO,
                     chosenFrom = place.name,
+                    fromPlace = place,
+                    toPlace = null,
                     query = "",
                     results = emptyList(),
                     loading = false,
@@ -144,8 +181,96 @@ class LocationSearchViewModel @Inject constructor(
                     error = null,
                 )
             }
+            return
+        }
+        if (s.chosenFrom == null) {
+            // No origin to preview a route for: finish straight away.
+            _state.update { it.copy(query = "", results = emptyList(), loading = false, searched = false, error = null) }
+            _done.value = PickedLocations(from = null, to = place.name)
         } else {
-            _done.value = PickedLocations(from = s.chosenFrom, to = place.name)
+            _state.update {
+                it.copy(
+                    field = LocationField.TO,
+                    toPlace = place,
+                    query = "",
+                    results = emptyList(),
+                    loading = false,
+                    searched = false,
+                    error = null,
+                )
+            }
+        }
+    }
+
+    /** Confirms the route preview: reports both places and closes the screen. */
+    fun finish() {
+        val s = _state.value
+        val to = s.chosenTo ?: return
+        _done.value = PickedLocations(from = s.chosenFrom, to = to)
+    }
+
+    /** From the route preview, go back to searching for [field]. */
+    fun editField(field: LocationField) {
+        searchJob?.cancel()
+        _state.update { s ->
+            when (field) {
+                LocationField.FROM -> s.copy(
+                    field = LocationField.FROM,
+                    chosenFrom = null,
+                    fromPlace = null,
+                    toPlace = null,
+                    query = "",
+                    results = emptyList(),
+                    loading = false,
+                    searched = false,
+                    error = null,
+                )
+                LocationField.TO -> s.copy(
+                    field = LocationField.TO,
+                    toPlace = null,
+                    query = "",
+                    results = emptyList(),
+                    loading = false,
+                    searched = false,
+                    error = null,
+                )
+            }
+        }
+    }
+
+    /** Route preview swap: origin and destination trade places. */
+    fun swapChosen() {
+        _state.update { s ->
+            val from = s.fromPlace ?: return@update s
+            val to = s.toPlace ?: return@update s
+            s.copy(chosenFrom = to.name, fromPlace = to, toPlace = from)
+        }
+    }
+
+    /** "Current location": reverse-geocode the rider's fix and pick that town/city. */
+    fun chooseCurrentLocation() {
+        val s = _state.value
+        if (s.locating) return
+        val f = fix
+        if (f == null) {
+            _state.update { it.copy(error = "Turn on location to use your current location.") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(locating = true, error = null) }
+            try {
+                val place = api.reversePlace(f.lat, f.lng).place
+                _state.update { it.copy(locating = false) }
+                if (place != null && place.name.isNotBlank()) {
+                    choose(place.copy(lat = f.lat, lng = f.lng))
+                } else {
+                    _state.update { it.copy(error = "We couldn't find your location. Type a place instead.") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(locating = false, error = e.userMessage()) }
+            }
         }
     }
 }

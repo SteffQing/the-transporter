@@ -7,6 +7,7 @@ import ng.transporter.model.DriverMe
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
+import ng.transporter.model.ReversePlaceResponse
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.Session
 import ng.transporter.model.Trip
@@ -59,6 +60,9 @@ interface TransporterApi {
         @Query("lat") lat: Double? = null,
         @Query("lng") lng: Double? = null,
     ): PlaceSearchResponse
+
+    @GET("v1/places/reverse")
+    suspend fun reversePlace(@Query("lat") lat: Double, @Query("lng") lng: Double): ReversePlaceResponse
 
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
     @GET("v1/trips/search")

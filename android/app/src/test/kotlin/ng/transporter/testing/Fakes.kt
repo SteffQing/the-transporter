@@ -17,6 +17,7 @@ import ng.transporter.model.LatLng
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
+import ng.transporter.model.ReversePlaceResponse
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.ServerEvent
 import ng.transporter.model.Session
@@ -240,6 +241,7 @@ class FakeTransporterApi : TransporterApi {
     var onSearchPlaces: suspend (String, Double?, Double?) -> PlaceSearchResponse = { _, _, _ ->
         PlaceSearchResponse()
     }
+    var onReversePlace: suspend (Double, Double) -> ReversePlaceResponse = { _, _ -> ReversePlaceResponse() }
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
     var onSearchTrips: suspend (String, String, String, Int) -> SearchResultsResponse = { _, _, _, _ ->
         SearchResultsResponse()
@@ -285,6 +287,7 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun updateMe(body: UpdateMeBody): User = onUpdateMe(body)
     override suspend fun searchPlaces(q: String, lat: Double?, lng: Double?): PlaceSearchResponse =
         onSearchPlaces(q, lat, lng)
+    override suspend fun reversePlace(lat: Double, lng: Double): ReversePlaceResponse = onReversePlace(lat, lng)
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,

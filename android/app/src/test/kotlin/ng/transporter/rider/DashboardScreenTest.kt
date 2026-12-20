@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlannedDriverCard
@@ -165,6 +164,7 @@ class DashboardScreenTest {
         waitForText("Where to today?")
         compose.onNodeWithTag("seats_field").assertHasClickAction()
         compose.onNodeWithTag("seats_field").performClick()
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Add seat").assertExists()
         compose.onNodeWithContentDescription("Remove seat").assertIsNotEnabled()
 
@@ -183,10 +183,11 @@ class DashboardScreenTest {
         assertEquals(4, vm.state.value.seats)
         compose.onNodeWithContentDescription("Add seat").assertIsNotEnabled()
 
-        // Tapping the field again closes the attached component.
+        // Tapping the field again closes the popup.
         compose.onNodeWithTag("seats_field").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Add seat").assertDoesNotExist()
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithContentDescription("Add seat").fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test
@@ -200,15 +201,42 @@ class DashboardScreenTest {
         compose.waitUntil(timeoutMillis = 4_000) {
             compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isNotEmpty()
         }
+        compose.waitForIdle()
         if (YearMonth.from(target) != YearMonth.from(today.plusDays(1))) {
             compose.onNodeWithContentDescription("Next month").performClick()
             compose.waitForIdle()
         }
-        compose.onNodeWithText(target.dayOfMonth.toString()).performScrollTo().performClick()
-        compose.waitForIdle()
+        compose.onNodeWithText(target.dayOfMonth.toString()).performClick()
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isEmpty()
+        }
         assertEquals(target, vm.state.value.date)
         compose.onNodeWithText(dateLabel(target, today)).assertExists()
-        compose.onNodeWithContentDescription("Previous month").assertDoesNotExist()
+    }
+
+    @Test
+    fun calendarAndSeats_arePopups_thatDoNotPushTheCardAround() {
+        val vm = vm()
+        render(vm)
+        waitForText("Where to today?")
+        val button = compose.onNodeWithText("Search trips")
+        val before = button.fetchSemanticsNode().boundsInRoot
+
+        compose.onNodeWithTag("date_field").performClick()
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(before, button.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithTag("date_field").performClick()
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isEmpty()
+        }
+
+        compose.onNodeWithTag("seats_field").performClick()
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithContentDescription("Add seat").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(before, button.fetchSemanticsNode().boundsInRoot)
     }
 
     @Test

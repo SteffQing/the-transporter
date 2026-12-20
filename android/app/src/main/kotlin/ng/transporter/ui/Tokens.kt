@@ -130,6 +130,8 @@ object TMotion {
         const val hover = 1.025f
         /** Press scale factor */
         const val press = 0.98f
+        /** Popover / modal enter scale (0.96 -> 1) */
+        const val modal = 0.96f
     }
 
     object Reveal {

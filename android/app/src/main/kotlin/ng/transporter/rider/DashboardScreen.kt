@@ -2,6 +2,10 @@ package ng.transporter.rider
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +39,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,19 +51,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import ng.transporter.R
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.formatDayOfMonth
 import ng.transporter.model.formatNaira
@@ -89,6 +104,7 @@ import ng.transporter.ui.gradientBrush
 import ng.transporter.ui.pressFeedback
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.roundToInt
 
 /** The three tabs of the bottom nav: Home, Trips, Profile. */
 enum class DashboardTab(val label: String, val icon: AppIcon) {
@@ -274,6 +290,107 @@ private fun SteeringWheelButton(isDriver: Boolean, onSwitchToDriver: () -> Unit)
     }
 }
 
+/** Popup anchored under its parent field, clamped to the window. */
+private class AnchoredBelowProvider(private val gapPx: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+        val x = anchorBounds.left.coerceIn(0, maxX)
+        val below = anchorBounds.bottom + gapPx
+        val y = if (below + popupContentSize.height <= windowSize.height) {
+            below
+        } else {
+            (anchorBounds.top - gapPx - popupContentSize.height).coerceAtLeast(0)
+        }
+        return IntOffset(x, y)
+    }
+}
+
+/**
+ * Floating popup for the Date calendar and the Seats stepper (DESIGN.md:
+ * popover enters over `base` scaling TMotion.Scale.modal -> 1 with the
+ * emphasized curve and fades in; exits with the exit curve at 0.7x; reduced
+ * motion = fade `fast`). It overlays the screen instead of taking layout space.
+ */
+@Composable
+private fun SearchPopup(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val reduced = LocalReducedMotion.current
+    val transition = remember { MutableTransitionState(false) }
+    transition.targetState = visible
+    var composed by remember { mutableStateOf(visible) }
+    if (visible) composed = true
+    if (!composed) return
+    val density = LocalDensity.current
+    val gapPx = with(density) { TSpace.xs.roundToPx() }
+    val provider = remember(gapPx) { AnchoredBelowProvider(gapPx) }
+    val exitMs = (TMotion.Duration.base * 0.7f).roundToInt()
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        AnimatedVisibility(
+            visibleState = transition,
+            enter = if (reduced) {
+                fadeIn(tween(TMotion.Duration.fast, Motion.standard))
+            } else {
+                scaleIn(
+                    animationSpec = tween(TMotion.Duration.base, Motion.emphasized),
+                    initialScale = TMotion.Scale.modal,
+                    transformOrigin = TransformOrigin(0f, 0f),
+                ) + fadeIn(tween(TMotion.Duration.base, Motion.standard))
+            },
+            exit = if (reduced) {
+                fadeOut(tween(TMotion.Duration.fast, Motion.exit))
+            } else {
+                scaleOut(
+                    animationSpec = tween(exitMs, Motion.exit),
+                    targetScale = TMotion.Scale.modal,
+                    transformOrigin = TransformOrigin(0f, 0f),
+                ) + fadeOut(tween(exitMs, Motion.exit))
+            },
+        ) {
+            content()
+        }
+        LaunchedEffect(transition.isIdle, transition.currentState) {
+            if (transition.isIdle && !transition.currentState) composed = false
+        }
+    }
+}
+
+/** From/To value that slides + fades when it changes (swapping places, picking). */
+@Composable
+private fun AnimatedPlaceValue(text: String, placeholder: String, enterFromBelow: Boolean, modifier: Modifier = Modifier) {
+    val reduced = LocalReducedMotion.current
+    val enterMs = if (reduced) TMotion.Duration.fast else TMotion.Duration.base
+    val exitMs = if (reduced) TMotion.Duration.fast else (TMotion.Duration.base * 0.7f).roundToInt()
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            if (reduced) {
+                fadeIn(tween(enterMs, Motion.standard)) togetherWith fadeOut(tween(exitMs, Motion.exit))
+            } else {
+                val direction = if (enterFromBelow) 1 else -1
+                (slideInVertically(tween(enterMs, Motion.outExpo)) { it * direction } + fadeIn(tween(enterMs, Motion.standard))) togetherWith
+                    (slideOutVertically(tween(exitMs, Motion.exit)) { -it * direction } + fadeOut(tween(exitMs, Motion.exit)))
+            }
+        },
+        label = "placeValue",
+        modifier = modifier.fillMaxWidth(),
+    ) { value ->
+        Text(
+            value,
+            style = TText.bodyStrong.copy(color = if (value == placeholder) TColor.textMuted else TColor.text),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 private fun SearchCard(
     s: DashboardState,
@@ -284,14 +401,16 @@ private fun SearchCard(
     val reduced = LocalReducedMotion.current
     val today = remember { LocalDate.now() }
     var panel by remember { mutableStateOf(SearchPanel.NONE) }
-    val panelIn = tween<Float>(
-        durationMillis = if (reduced) TMotion.Duration.fast else TMotion.Duration.base,
-        easing = Motion.standard,
+    var swapTurns by remember { mutableStateOf(0) }
+    val swapRotation by animateFloatAsState(
+        targetValue = if (reduced) 0f else swapTurns * 180f,
+        animationSpec = tween(
+            durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.base,
+            easing = Motion.outExpo,
+        ),
+        label = "swapRotation",
     )
-    val panelOut = tween<Float>(
-        durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.fast,
-        easing = Motion.exit,
-    )
+    val swapInteraction = remember { MutableInteractionSource() }
     Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
         Row(
             Modifier.fillMaxWidth()
@@ -328,11 +447,10 @@ private fun SearchCard(
                         .padding(vertical = TSpace.xs).testTag("search_from"),
                 ) {
                     Text("From", style = TText.caption)
-                    Text(
-                        s.from.ifEmpty { "Where from?" },
-                        style = TText.bodyStrong.copy(color = if (s.from.isEmpty()) TColor.textMuted else TColor.text),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    AnimatedPlaceValue(
+                        text = s.from.ifEmpty { "Where from?" },
+                        placeholder = "Where from?",
+                        enterFromBelow = true,
                     )
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(TColor.border))
@@ -342,11 +460,10 @@ private fun SearchCard(
                         .padding(vertical = TSpace.xs).testTag("search_to"),
                 ) {
                     Text("To", style = TText.caption)
-                    Text(
-                        s.to.ifEmpty { "Where are you going?" },
-                        style = TText.bodyStrong.copy(color = if (s.to.isEmpty()) TColor.textMuted else TColor.text),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    AnimatedPlaceValue(
+                        text = s.to.ifEmpty { "Where are you going?" },
+                        placeholder = "Where are you going?",
+                        enterFromBelow = false,
                     )
                 }
             }
@@ -354,43 +471,42 @@ private fun SearchCard(
             Box(
                 Modifier.size(TTouch.min)
                     .clip(CircleShape)
-                    .background(TColor.background)
-                    .border(1.dp, TColor.border, CircleShape)
-                    .clickable(enabled = s.canSwap, onClick = vm::swap)
+                    .background(if (s.canSwap) TColor.primaryTint else TColor.surface)
+                    .border(1.dp, if (s.canSwap) TColor.primary.copy(alpha = 0.3f) else TColor.border, CircleShape)
+                    .clickable(
+                        interactionSource = swapInteraction,
+                        indication = LocalIndication.current,
+                        enabled = s.canSwap,
+                    ) {
+                        if (!reduced) swapTurns += 1
+                        vm.swap()
+                    }
+                    .pressFeedback(swapInteraction, enabled = s.canSwap)
                     .semantics { contentDescription = "Swap from and to" },
                 contentAlignment = Alignment.Center,
             ) {
-                AppIcon(
-                    AppIcon.Swap,
-                    tint = if (s.canSwap) TColor.text else TColor.textMuted,
-                    modifier = Modifier.size(TSpace.lg),
+                Icon(
+                    painter = painterResource(R.drawable.ic_swap_vert),
+                    contentDescription = null,
+                    tint = if (s.canSwap) TColor.primary else TColor.textMuted,
+                    modifier = Modifier.size(TSpace.lg).graphicsLayer { rotationZ = swapRotation },
                 )
             }
         }
 
-        Column {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-                PickerField(
-                    icon = AppIcon.Calendar,
-                    label = "Date",
-                    value = dateLabel(s.date, today),
-                    active = panel == SearchPanel.DATE,
-                    onClick = { panel = if (panel == SearchPanel.DATE) SearchPanel.NONE else SearchPanel.DATE },
-                    modifier = Modifier.weight(1f),
-                    tag = "date_field",
-                )
-                PickerField(
-                    icon = AppIcon.Seats,
-                    label = "Seats",
-                    value = seatLabel(s.seats),
-                    active = panel == SearchPanel.SEATS,
-                    onClick = { panel = if (panel == SearchPanel.SEATS) SearchPanel.NONE else SearchPanel.SEATS },
-                    modifier = Modifier.weight(1f),
-                    tag = "seats_field",
-                )
-            }
-            AnimatedVisibility(visible = panel == SearchPanel.DATE, enter = fadeIn(panelIn), exit = fadeOut(panelOut)) {
-                Box(Modifier.padding(top = TSpace.sm)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
+            val dateActive = panel == SearchPanel.DATE
+            PickerField(
+                icon = AppIcon.Calendar,
+                label = "Date",
+                value = dateLabel(s.date, today),
+                active = dateActive,
+                onClick = { panel = if (dateActive) SearchPanel.NONE else SearchPanel.DATE },
+                onDismiss = { if (dateActive) panel = SearchPanel.NONE },
+                modifier = Modifier.weight(1f),
+                tag = "date_field",
+            ) {
+                Box(Modifier.width(TSpace.xl * 9.5f).shadow(TSpace.sm, RoundedCornerShape(TRadius.card), clip = false)) {
                     CalendarPanel(
                         selected = s.date,
                         today = today,
@@ -401,8 +517,18 @@ private fun SearchCard(
                     )
                 }
             }
-            AnimatedVisibility(visible = panel == SearchPanel.SEATS, enter = fadeIn(panelIn), exit = fadeOut(panelOut)) {
-                Box(Modifier.padding(top = TSpace.sm)) {
+            val seatsActive = panel == SearchPanel.SEATS
+            PickerField(
+                icon = AppIcon.Seats,
+                label = "Seats",
+                value = seatLabel(s.seats),
+                active = seatsActive,
+                onClick = { panel = if (seatsActive) SearchPanel.NONE else SearchPanel.SEATS },
+                onDismiss = { if (seatsActive) panel = SearchPanel.NONE },
+                modifier = Modifier.weight(1f),
+                tag = "seats_field",
+            ) {
+                Box(Modifier.width(TSpace.xl * 7f).shadow(TSpace.sm, RoundedCornerShape(TRadius.card), clip = false)) {
                     SeatsStepper(seats = s.seats, onSeats = vm::selectSeats)
                 }
             }
@@ -424,31 +550,37 @@ private fun PickerField(
     value: String,
     active: Boolean,
     onClick: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     tag: String,
+    popup: @Composable () -> Unit,
 ) {
-    Row(
-        modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(TRadius.button))
-            .background(TColor.surface, RoundedCornerShape(TRadius.button))
-            .border(1.dp, if (active) TColor.primary else TColor.border, RoundedCornerShape(TRadius.button))
-            .clickable(onClick = onClick)
-            .padding(TSpace.sm)
-            .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppIcon(icon, tint = TColor.text, modifier = Modifier.size(TSpace.lg))
-        Spacer(Modifier.width(TSpace.xs))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = TText.caption)
-            Text(value, style = TText.bodyStrong, maxLines = 1)
+    Box(modifier) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(TRadius.button))
+                .background(TColor.surface, RoundedCornerShape(TRadius.button))
+                .border(1.dp, if (active) TColor.primary else TColor.border, RoundedCornerShape(TRadius.button))
+                .clickable(onClick = onClick)
+                .padding(TSpace.sm)
+                .testTag(tag),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIcon(icon, tint = TColor.text, modifier = Modifier.size(TSpace.lg))
+            Spacer(Modifier.width(TSpace.xs))
+            Column(Modifier.weight(1f)) {
+                Text(label, style = TText.caption)
+                Text(value, style = TText.bodyStrong, maxLines = 1)
+            }
         }
+        SearchPopup(visible = active, onDismiss = onDismiss) { popup() }
     }
 }
 
-/** Attached component under the Seats field: − [n seats] +. */
+/** Seats popup content: − [n seats] +. */
 @Composable
 private fun SeatsStepper(seats: Int, onSeats: (Int) -> Unit) {
+    val reduced = LocalReducedMotion.current
     Row(
         Modifier.fillMaxWidth()
             .background(TColor.surface, RoundedCornerShape(TRadius.card))
@@ -458,7 +590,16 @@ private fun SeatsStepper(seats: Int, onSeats: (Int) -> Unit) {
     ) {
         CircleIconButton(AppIcon.Minus, "Remove seat", onClick = { onSeats(seats - 1) }, enabled = seats > 1)
         Spacer(Modifier.weight(1f))
-        Text(seatLabel(seats), style = TText.bodyStrong)
+        AnimatedContent(
+            targetState = seats,
+            transitionSpec = {
+                fadeIn(tween(if (reduced) TMotion.Duration.fast else TMotion.Duration.base, Motion.standard)) togetherWith
+                    fadeOut(tween(if (reduced) TMotion.Duration.fast else (TMotion.Duration.base * 0.7f).roundToInt(), Motion.exit))
+            },
+            label = "seatCount",
+        ) { n ->
+            Text(seatLabel(n), style = TText.bodyStrong)
+        }
         Spacer(Modifier.weight(1f))
         CircleIconButton(AppIcon.Plus, "Add seat", onClick = { onSeats(seats + 1) }, enabled = seats < 4)
     }

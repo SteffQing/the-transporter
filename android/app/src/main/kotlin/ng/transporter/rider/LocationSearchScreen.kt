@@ -2,11 +2,12 @@ package ng.transporter.rider
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,7 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +60,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import ng.transporter.model.LatLng
 import ng.transporter.model.PlaceResult
 import ng.transporter.ui.AppIcon
@@ -63,6 +69,7 @@ import ng.transporter.ui.CircleIconButton
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
+import ng.transporter.ui.PrimaryButton
 import ng.transporter.ui.SecondaryButton
 import ng.transporter.ui.SkeletonBlock
 import ng.transporter.ui.TColor
@@ -77,18 +84,31 @@ import kotlin.math.roundToInt
 
 private enum class ResultMode { Idle, Loading, Error, Empty, Results }
 
+// Heights of the bottom pane states, built from tokens so they line up with
+// the content that sits in them.
+private val ROW_H = TSpace.xl + TSpace.lg // 56dp: one quick place or route input row
+private val QUICK_BASE =
+    TSpace.sm + TSpace.xs / 2 + TSpace.sm + TTouch.primaryButton + TSpace.sm + ROW_H * 3 + TSpace.md
+private val PREVIEW_CARD_H = TSpace.sm * 2 + ROW_H * 2 + 1.dp
+private val PREVIEW_BASE =
+    TSpace.sm + TSpace.xs / 2 + TSpace.sm + PREVIEW_CARD_H + TSpace.sm + TTouch.primaryButton + TSpace.md
+
 /**
- * Map screen for picking From/To:
+ * Map screen for picking From/To (docs/design/HomeP.png, Your route.png and
+ * the Waze route preview), following DESIGN.md:
  *
- * 1. The map fills the screen; the pane slides up from the bottom (bottom
- *    sheet motion: `slow`, standard) showing just the handle and the search
- *    bar. Reduced motion = fade `fast`.
- * 2. Tapping the search bar moves the pane smoothly to the top and the full
- *    "Your route" search opens (docs/design/Your route.png): close button,
- *    title, the chosen origin row, the focused search field with clear and
- *    "show map" buttons, and streamed results with skeleton rows.
- * 3. Tapping a From result switches the pane to "Where to?"; tapping the To
- *    result takes you back home. No confirm button.
+ * 1. The map fills the screen. The bottom pane rises from the bottom (`slow`,
+ *    standard; reduced motion = snap) carrying the search bar and three quick
+ *    places: Current location on top, then up to two pickup locations from the
+ *    rider's earlier trips.
+ * 2. Tapping the search bar moves the pane to the top as "Your route": close,
+ *    the chosen origin row, the focused field (clear + show map), and results
+ *    that stream in after 2+ characters with skeleton rows.
+ * 3. Picking From switches to "Where to?". Picking To drops the pane back down
+ *    to a route preview: From and To inputs over the map rendition of the trip
+ *    (origin dot, destination dot and the connecting line), with a Search
+ *    trips button that reports both places back home. From/To in the preview
+ *    are tappable to search again.
  */
 @Composable
 fun LocationSearchScreen(
@@ -106,80 +126,86 @@ fun LocationSearchScreen(
 
     val exitMs = (TMotion.Duration.slow * 0.7f).roundToInt()
     var expanded by remember { mutableStateOf(false) }
+    var entered by remember { mutableStateOf(reduced) }
     var closing by remember { mutableStateOf(false) }
-    // 0 = below the screen, 1 = resting at the bottom, 2 = open at the top.
-    val anchor = remember { Animatable(if (reduced) 1f else 0f) }
-    var firstExpand by remember { mutableStateOf(true) }
 
-    // 1. Bring the pane up from the bottom after a short hold, so the map
-    //    screen arrives first.
+    // Let the map screen arrive first, then bring the pane up.
     LaunchedEffect(Unit) {
         if (!reduced) {
-            anchor.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(TMotion.Duration.slow, delayMillis = TMotion.Duration.fast, easing = Motion.standard),
-            )
+            delay(TMotion.Duration.fast.toLong())
+            entered = true
         }
     }
-    // 2. Tapping the search bar moves the pane smoothly to the top; "Show map"
-    //    moves it back to the bottom.
-    LaunchedEffect(expanded) {
-        if (firstExpand) {
-            firstExpand = false
-            return@LaunchedEffect
-        }
-        if (closing) return@LaunchedEffect
-        if (reduced) {
-            anchor.snapTo(if (expanded) 2f else 1f)
-        } else {
-            anchor.animateTo(
-                targetValue = if (expanded) 2f else 1f,
-                animationSpec = tween(TMotion.Duration.slow, easing = Motion.standard),
-            )
-        }
+    // Picking From (search result, recent place or Current location) moves on
+    // to "Where to?".
+    LaunchedEffect(s.fromPlace) {
+        if (s.fromPlace != null && s.toPlace == null) expanded = true
     }
-    // 3. A place was picked for To, or the rider closed the screen: slide the
-    //    pane away, then report.
-    LaunchedEffect(done) {
-        if (done != null && !closing) closing = true
-    }
+    LaunchedEffect(done) { if (done != null && !closing) closing = true }
     val close: () -> Unit = { if (!closing) closing = true }
     LaunchedEffect(closing) {
         if (!closing) return@LaunchedEffect
-        if (!reduced) {
-            anchor.animateTo(targetValue = 0f, animationSpec = tween(exitMs, easing = Motion.exit))
-        }
+        if (!reduced) delay(exitMs.toLong())
         val picked = done
         if (picked != null) onPicked(picked.from, picked.to) else onBack()
     }
     BackHandler(enabled = !closing) {
-        if (expanded) expanded = false else close()
+        when {
+            s.preview -> {
+                vm.editField(LocationField.TO)
+                expanded = true
+            }
+            expanded -> expanded = false
+            else -> close()
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(TColor.background)) {
-        val collapsedHeight = TSpace.sm + TSpace.xs / 2 + TSpace.sm + TTouch.primaryButton + TSpace.md
-        val collapsedTop = maxHeight - collapsedHeight
-        val a = anchor.value
-        val y: Dp = if (reduced) {
-            if (expanded) 0.dp else collapsedTop
-        } else when {
-            a <= 1f -> collapsedTop + (maxHeight - collapsedTop) * (1f - a)
-            else -> collapsedTop * (2f - a)
+        val density = LocalDensity.current
+        val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+        val errorBlock = if (s.error != null && !s.locating && !s.preview && !expanded) TSpace.xl else 0.dp
+        val quickH = QUICK_BASE + errorBlock + navBottom
+        val previewH = PREVIEW_BASE + navBottom
+        val targetY: Dp = when {
+            closing || !entered -> maxHeight
+            s.preview -> maxHeight - previewH
+            expanded -> 0.dp
+            else -> maxHeight - quickH
         }
+        val paneSpec = tween<Dp>(
+            durationMillis = when {
+                reduced -> TMotion.Duration.fast
+                closing || !entered -> exitMs
+                else -> TMotion.Duration.slow
+            },
+            easing = if (closing) Motion.exit else Motion.standard,
+        )
+        val animatedY by animateDpAsState(targetValue = targetY, animationSpec = paneSpec, label = "locationPane")
+        val y: Dp = if (reduced) targetY else animatedY
 
+        val preview = s.preview
         if (map != null) {
             map(Modifier.fillMaxSize())
         } else {
             TransporterMap(
                 points = emptyList(),
-                driver = fix,
-                center = fix,
+                driver = if (preview || expanded) null else fix,
+                center = if (preview || expanded) null else fix,
+                routeOrigin = if (preview) s.fromPlace?.let { LatLng(it.lat, it.lng) } else null,
+                routeDestination = if (preview) s.toPlace?.let { LatLng(it.lat, it.lng) } else null,
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (!expanded) {
+        if (!(expanded && !preview)) {
             BackButton(
-                onClick = close,
+                onClick = {
+                    if (preview) {
+                        vm.editField(LocationField.TO)
+                        expanded = true
+                    } else {
+                        close()
+                    }
+                },
                 modifier = Modifier.align(Alignment.TopStart)
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(TSpace.md),
@@ -191,18 +217,45 @@ fun LocationSearchScreen(
                 .clip(RoundedCornerShape(topStart = TSpace.lg, topEnd = TSpace.lg))
                 .background(TColor.background),
         ) {
-            if (expanded) {
-                ExpandedSearch(s, vm, onClose = close, onShowMap = { expanded = false })
-            } else {
-                CollapsedSearchBar(prompt = s.prompt, onOpen = { expanded = true })
+            when {
+                preview -> RoutePreviewPane(
+                    from = s.chosenFrom.orEmpty(),
+                    to = s.chosenTo.orEmpty(),
+                    canSwap = s.fromPlace != null && s.toPlace != null,
+                    onFrom = {
+                        vm.editField(LocationField.FROM)
+                        expanded = true
+                    },
+                    onTo = {
+                        vm.editField(LocationField.TO)
+                        expanded = true
+                    },
+                    onSwap = vm::swapChosen,
+                    onSearch = vm::finish,
+                )
+                expanded -> ExpandedSearch(s, vm, onClose = close, onShowMap = { expanded = false })
+                else -> QuickPane(
+                    s = s,
+                    onOpenSearch = { expanded = true },
+                    onCurrentLocation = vm::chooseCurrentLocation,
+                    onRecent = vm::choose,
+                )
             }
         }
     }
 }
 
+/** The raised bottom pane before searching: search bar, Current location, 2 recent pickups. */
 @Composable
-private fun CollapsedSearchBar(prompt: String, onOpen: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = TSpace.screen)) {
+private fun QuickPane(
+    s: LocationSearchState,
+    onOpenSearch: () -> Unit,
+    onCurrentLocation: () -> Unit,
+    onRecent: (PlaceResult) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = TSpace.screen),
+    ) {
         Box(Modifier.fillMaxWidth().padding(top = TSpace.sm), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.width(TSpace.xl + TSpace.xs).height(TSpace.xs / 2)
@@ -214,7 +267,7 @@ private fun CollapsedSearchBar(prompt: String, onOpen: () -> Unit) {
             Modifier.fillMaxWidth().height(TTouch.primaryButton)
                 .clip(RoundedCornerShape(TRadius.card))
                 .background(TColor.surface)
-                .clickable(onClick = onOpen)
+                .clickable(onClick = onOpenSearch)
                 .padding(horizontal = TSpace.sm)
                 .testTag("location_search_open"),
             verticalAlignment = Alignment.CenterVertically,
@@ -226,13 +279,142 @@ private fun CollapsedSearchBar(prompt: String, onOpen: () -> Unit) {
                 AppIcon(AppIcon.Search, tint = TColor.text, modifier = Modifier.size(TSpace.lg))
             }
             Spacer(Modifier.width(TSpace.sm))
-            Text(prompt, style = TText.bodyStrong.copy(color = TColor.textMuted))
+            Text(s.prompt, style = TText.bodyStrong.copy(color = TColor.textMuted))
+        }
+        Spacer(Modifier.height(TSpace.sm))
+        QuickRow(
+            title = "Current location",
+            subtitle = if (s.locating) "Finding your location…" else "Use where you are now",
+            leading = {
+                Box(
+                    Modifier.size(TSpace.md).background(TColor.primary.copy(alpha = 0.25f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(TSpace.xs).background(TColor.primary, CircleShape))
+                }
+            },
+            onClick = onCurrentLocation,
+        )
+        s.recent.forEach { p ->
+            QuickRow(
+                title = p.name,
+                subtitle = p.subtitle,
+                leading = { AppIcon(AppIcon.Pin, tint = TColor.text, modifier = Modifier.size(TSpace.lg)) },
+                onClick = { onRecent(p) },
+            )
+        }
+        if (s.error != null && !s.locating) {
+            Spacer(Modifier.height(TSpace.xs))
+            ErrorText(s.error)
         }
     }
 }
 
 @Composable
-private fun ExpandedSearch(s: LocationSearchState, vm: LocationSearchViewModel, onClose: () -> Unit, onShowMap: () -> Unit) {
+private fun QuickRow(leading: @Composable () -> Unit, title: String, subtitle: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(ROW_H).clickable(onClick = onClick).padding(horizontal = TSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(TSpace.xl), contentAlignment = Alignment.Center) { leading() }
+        Spacer(Modifier.width(TSpace.sm))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = TText.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** After To is picked: From/To inputs over the map rendition, plus Search trips. */
+@Composable
+private fun RoutePreviewPane(
+    from: String,
+    to: String,
+    canSwap: Boolean,
+    onFrom: () -> Unit,
+    onTo: () -> Unit,
+    onSwap: () -> Unit,
+    onSearch: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = TSpace.screen),
+    ) {
+        Box(Modifier.fillMaxWidth().padding(top = TSpace.sm), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.width(TSpace.xl + TSpace.xs).height(TSpace.xs / 2)
+                    .background(TColor.border, RoundedCornerShape(TRadius.pill)),
+            )
+        }
+        Spacer(Modifier.height(TSpace.sm))
+        Row(
+            Modifier.fillMaxWidth().height(PREVIEW_CARD_H)
+                .background(TColor.surface, RoundedCornerShape(TRadius.card))
+                .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
+                .padding(TSpace.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                Modifier.width(TSpace.md).fillMaxHeight().padding(vertical = TSpace.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(TSpace.sm).background(TColor.primary, CircleShape))
+                Canvas(Modifier.weight(1f).width(TSpace.xs)) {
+                    val cx = size.width / 2f
+                    drawLine(
+                        color = TColor.primary.copy(alpha = 0.35f),
+                        start = Offset(cx, 0f),
+                        end = Offset(cx, size.height),
+                        strokeWidth = 2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 8f), 0f),
+                    )
+                }
+                Box(Modifier.size(TSpace.sm).border(2.dp, TColor.danger, CircleShape))
+            }
+            Spacer(Modifier.width(TSpace.sm))
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(TRadius.button))
+                        .clickable(onClick = onFrom).padding(horizontal = TSpace.xs).testTag("preview_from"),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("From", style = TText.caption)
+                    Text(from, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(TColor.border))
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(TRadius.button))
+                        .clickable(onClick = onTo).padding(horizontal = TSpace.xs).testTag("preview_to"),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("To", style = TText.caption)
+                    Text(to, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.width(TSpace.sm))
+            CircleIconButton(
+                icon = AppIcon.Swap,
+                contentDescription = "Swap route",
+                onClick = onSwap,
+                enabled = canSwap,
+                background = TColor.background,
+                tint = TColor.primary,
+            )
+        }
+        Spacer(Modifier.height(TSpace.sm))
+        PrimaryButton("Search trips", onSearch, icon = AppIcon.Search)
+    }
+}
+
+/** "Your route": close, title, origin row, focused search field and streamed results. */
+@Composable
+private fun ExpandedSearch(
+    s: LocationSearchState,
+    vm: LocationSearchViewModel,
+    onClose: () -> Unit,
+    onShowMap: () -> Unit,
+) {
     val reduced = LocalReducedMotion.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }

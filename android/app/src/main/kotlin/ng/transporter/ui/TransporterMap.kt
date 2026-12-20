@@ -24,17 +24,25 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng as MlLatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 // OpenFreeMap Positron: a clean, light basemap that lets our overlays stand out.
@@ -43,9 +51,10 @@ private const val ATTRIBUTION = "© OpenStreetMap contributors"
 private val LOKOJA = MlLatLng(7.8023, 6.7429)
 
 /**
- * Shows map points (green dots, selected ones larger) and, optionally, the
- * driver's live position (blue dot). Points are layers, not views, so this
- * stays smooth on cheap phones.
+ * Shows map points (green dots, selected ones larger), the driver's live
+ * position (blue dot), and an optional trip rendition: the origin (blue dot),
+ * the destination (red dot) and the route line between them. Points are
+ * layers, not views, so this stays smooth on cheap phones.
  *
  * The default MapLibre attribution/logo controls are turned off; a small
  * manual "© OpenStreetMap contributors" notice sits in the bottom-right corner
@@ -58,6 +67,9 @@ fun TransporterMap(
     selectedIds: Set<Long> = emptySet(),
     driver: LatLng? = null,
     center: LatLng? = null,
+    routeOrigin: LatLng? = null,
+    routeDestination: LatLng? = null,
+    route: List<LatLng> = emptyList(),
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -89,11 +101,28 @@ fun TransporterMap(
                 getMapAsync { map ->
                     map.uiSettings.setAttributionEnabled(false)
                     map.uiSettings.setLogoEnabled(false)
-                    val start = center?.let { MlLatLng(it.lat, it.lng) } ?: LOKOJA
+                    val start = routeOrigin?.let { MlLatLng(it.lat, it.lng) }
+                        ?: center?.let { MlLatLng(it.lat, it.lng) }
+                        ?: LOKOJA
                     map.cameraPosition = CameraPosition.Builder().target(start).zoom(12.5).build()
                     map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
+                        style.addSource(GeoJsonSource("route"))
+                        style.addSource(GeoJsonSource("route-origin"))
+                        style.addSource(GeoJsonSource("route-destination"))
                         style.addSource(GeoJsonSource("points"))
                         style.addSource(GeoJsonSource("driver"))
+                        style.addLayer(LineLayer("route-layer", "route").withProperties(
+                            lineColor(TColor.primary.toArgb()), lineWidth(5f),
+                            lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+                        ))
+                        style.addLayer(CircleLayer("route-origin-layer", "route-origin").withProperties(
+                            circleRadius(8f), circleColor(TColor.mapDriver.toArgb()),
+                            circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
+                        ))
+                        style.addLayer(CircleLayer("route-destination-layer", "route-destination").withProperties(
+                            circleRadius(8f), circleColor(TColor.danger.toArgb()),
+                            circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
+                        ))
                         style.addLayer(CircleLayer("points-layer", "points").withProperties(
                             circleRadius(7f), circleColor(TColor.mapPoint.toArgb()),
                             circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(2f),
@@ -119,11 +148,14 @@ fun TransporterMap(
         )
     }
 
-    LaunchedEffect(points, selectedIds, driver, center) {
+    LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route) {
         holder.points = points
         holder.selected = selectedIds
         holder.driver = driver
         holder.center = center
+        holder.routeOrigin = routeOrigin
+        holder.routeDestination = routeDestination
+        holder.route = route
         holder.render()
     }
 }
@@ -134,14 +166,31 @@ private class MapHolder {
     var selected: Set<Long> = emptySet()
     var driver: LatLng? = null
     var center: LatLng? = null
+    var routeOrigin: LatLng? = null
+    var routeDestination: LatLng? = null
+    var route: List<LatLng> = emptyList()
     private var cameraCenter: LatLng? = null
+    private var cameraRoute: Pair<LatLng, LatLng>? = null
 
     fun render() {
         val style = map?.style ?: return
-        center?.let { c ->
-            if (c != cameraCenter) {
-                cameraCenter = c
-                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(MlLatLng(c.lat, c.lng), 12.5))
+        val origin = routeOrigin
+        val destination = routeDestination
+        if (origin != null && destination != null) {
+            if (cameraRoute != (origin to destination)) {
+                cameraRoute = origin to destination
+                val bounds = LatLngBounds.Builder()
+                    .include(MlLatLng(origin.lat, origin.lng))
+                    .include(MlLatLng(destination.lat, destination.lng))
+                    .build()
+                map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 140))
+            }
+        } else {
+            center?.let { c ->
+                if (c != cameraCenter) {
+                    cameraCenter = c
+                    map?.animateCamera(CameraUpdateFactory.newLatLngZoom(MlLatLng(c.lat, c.lng), 12.5))
+                }
             }
         }
         val shown = if (selected.isEmpty()) points else points.filter { it.id in selected }
@@ -151,5 +200,17 @@ private class MapHolder {
         style.getSourceAs<GeoJsonSource>("driver")?.setGeoJson(
             FeatureCollection.fromFeatures(listOfNotNull(driver?.let { Feature.fromGeometry(Point.fromLngLat(it.lng, it.lat)) }))
         )
+        style.getSourceAs<GeoJsonSource>("route-origin")?.setGeoJson(pointsFeature(origin))
+        style.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(pointsFeature(destination))
+        val line = if (route.size >= 2) route else listOfNotNull(origin, destination)
+        val lineFeature = if (line.size >= 2) {
+            listOf(Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.lng, it.lat) })))
+        } else {
+            emptyList()
+        }
+        style.getSourceAs<GeoJsonSource>("route")?.setGeoJson(FeatureCollection.fromFeatures(lineFeature))
     }
+
+    private fun pointsFeature(p: LatLng?): FeatureCollection =
+        FeatureCollection.fromFeatures(listOfNotNull(p?.let { Feature.fromGeometry(Point.fromLngLat(it.lng, it.lat)) }))
 }

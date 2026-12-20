@@ -9,9 +9,14 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import ng.transporter.model.BookingsResponse
 import ng.transporter.model.LatLng
+import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlaceResult
 import ng.transporter.model.PlaceSearchResponse
+import ng.transporter.model.PlannedDriverCard
+import ng.transporter.model.PlannedStop
+import ng.transporter.model.ReversePlaceResponse
 import ng.transporter.testing.FakeTransporterApi
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,13 +43,32 @@ class LocationSearchViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm(field: LocationField = LocationField.FROM) =
-        LocationSearchViewModel(SavedStateHandle(mapOf("field" to field.name)), api).apply { debounceMs = 300 }
+    private fun vm(
+        field: LocationField = LocationField.FROM,
+        origin: String = "",
+        debounceMs: Long = 300,
+    ): LocationSearchViewModel {
+        val args = mutableMapOf<String, Any?>("field" to field.name)
+        if (origin.isNotEmpty()) args["origin"] = origin
+        return LocationSearchViewModel(SavedStateHandle(args), api).apply { this.debounceMs = debounceMs }
+    }
 
-    private fun place(name: String, state: String = "Kogi") = PlaceResult(name = name, state = state, lat = 7.8, lng = 6.7)
+    private fun place(name: String, state: String = "Kogi", lat: Double = 7.8, lng: Double = 6.7) =
+        PlaceResult(name = name, state = state, lat = lat, lng = lng)
+
+    private fun booking(id: String, stopName: String, area: String = "", city: String = "Lokoja", lat: Double = 7.8, lng: Double = 6.7) =
+        PassengerBooking(
+            id = id,
+            tripId = "t-$id",
+            status = "completed",
+            tripStatus = "completed",
+            board = PlannedStop(name = stopName, area = area, city = city, lat = lat, lng = lng, at = "2026-12-01T07:30:00+01:00"),
+            alight = PlannedStop(name = "End", city = "Abuja", lat = 9.0, lng = 7.4, at = "2026-12-01T10:00:00+01:00"),
+            driver = PlannedDriverCard(name = "Adebayo O.", initials = "AO"),
+        )
 
     @Test
-    fun startsInTheGivenField_withNothingListed() = runTest(dispatcher) {
+    fun startsInTheGivenField_withNothingListed_yet() = runTest(dispatcher) {
         var called = false
         api.onSearchPlaces = { _, _, _ -> called = true; PlaceSearchResponse() }
         val vm = vm(LocationField.TO)
@@ -60,10 +84,31 @@ class LocationSearchViewModelTest {
     }
 
     @Test
+    fun loadsUpToTwoDistinctRecentPickupsFromBookings() = runTest(dispatcher) {
+        api.onBookings = {
+            BookingsResponse(
+                listOf(
+                    booking("1", "Jabi Park", area = "Jabi", city = "Abuja", lat = 9.0765, lng = 7.3986),
+                    booking("2", "Jabi Park", area = "Jabi", city = "Abuja", lat = 9.0765, lng = 7.3986),
+                    booking("3", "Ganaja Junction", area = "Ganaja", city = "Lokoja", lat = 7.782, lng = 6.723),
+                    booking("4", "Old Market", area = "Old Market", city = "Lokoja", lat = 7.8023, lng = 6.7429),
+                ),
+            )
+        }
+        val vm = vm()
+        runCurrent()
+        val recent = vm.state.value.recent
+        assertEquals(listOf("Jabi Park", "Ganaja Junction"), recent.map { it.name })
+        assertEquals("Jabi, Abuja", recent[0].subtitle)
+        assertEquals(9.0765, recent[0].lat, 0.0001)
+    }
+
+    @Test
     fun typingLessThanTwoCharacters_doesNotSearch() = runTest(dispatcher) {
         var called = false
         api.onSearchPlaces = { _, _, _ -> called = true; PlaceSearchResponse() }
         val vm = vm()
+        runCurrent()
         vm.onQueryChange(" l ")
         advanceTimeBy(1_000)
         runCurrent()
@@ -80,6 +125,7 @@ class LocationSearchViewModelTest {
             PlaceSearchResponse(listOf(place("Lokoja")))
         }
         val vm = vm()
+        runCurrent()
         vm.setUserLocation(LatLng(7.8, 6.74))
         vm.onQueryChange("  lok ")
         assertEquals("Where from?", vm.state.value.prompt)
@@ -104,6 +150,7 @@ class LocationSearchViewModelTest {
             PlaceSearchResponse(listOf(place("Result for $q", "FCT")))
         }
         val vm = vm()
+        runCurrent()
         vm.onQueryChange("lok")
         advanceTimeBy(100)
         runCurrent()
@@ -120,8 +167,8 @@ class LocationSearchViewModelTest {
         api.onSearchPlaces = { _, _, _ ->
             if (fail) throw IOException("offline") else PlaceSearchResponse(listOf(place("Lokoja")))
         }
-        val vm = vm()
-        vm.debounceMs = 0
+        val vm = vm(debounceMs = 0)
+        runCurrent()
         vm.onQueryChange("lok")
         runCurrent()
         val failed = vm.state.value
@@ -138,70 +185,11 @@ class LocationSearchViewModelTest {
     }
 
     @Test
-    fun choosingFrom_switchesToTo_andClearsTheQuery() = runTest(dispatcher) {
-        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
-        val vm = vm(LocationField.FROM)
-        vm.debounceMs = 0
-        vm.onQueryChange("lok")
-        runCurrent()
-        vm.choose(place("Lokoja"))
-        val s = vm.state.value
-        assertEquals(LocationField.TO, s.field)
-        assertEquals("Where to?", s.prompt)
-        assertEquals("Lokoja", s.chosenFrom)
-        assertEquals("", s.query)
-        assertTrue(s.results.isEmpty())
-        assertFalse(s.loading)
-        assertNull(vm.done.value)
-    }
-
-    @Test
-    fun choosingTo_finishesWithBothPlaces() = runTest(dispatcher) {
-        api.onSearchPlaces = { q, _, _ ->
-            PlaceSearchResponse(if (q == "lok") listOf(place("Lokoja")) else listOf(place("Abuja", "FCT")))
-        }
-        val vm = vm(LocationField.FROM)
-        vm.debounceMs = 0
-        vm.onQueryChange("lok")
-        runCurrent()
-        vm.choose(vm.state.value.results.first())
-        vm.onQueryChange("abuj")
-        runCurrent()
-        vm.choose(vm.state.value.results.first())
-        assertEquals(PickedLocations(from = "Lokoja", to = "Abuja"), vm.done.value)
-    }
-
-    @Test
-    fun startedFromTo_choosingAResult_hasNoFrom() = runTest(dispatcher) {
-        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
-        val vm = vm(LocationField.TO)
-        vm.debounceMs = 0
-        vm.onQueryChange("lok")
-        runCurrent()
-        vm.choose(place("Lokoja"))
-        assertEquals(PickedLocations(from = null, to = "Lokoja"), vm.done.value)
-    }
-
-    @Test
-    fun startedFromTo_withAnOrigin_showsItLikeYourRoute_andKeepsIt() = runTest(dispatcher) {
-        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
-        val vm = LocationSearchViewModel(
-            SavedStateHandle(mapOf("field" to LocationField.TO.name, "origin" to "Abuja")),
-            api,
-        ).apply { debounceMs = 0 }
-        assertEquals("Abuja", vm.state.value.chosenFrom)
-        assertEquals("Where to?", vm.state.value.prompt)
-        vm.onQueryChange("lok")
-        runCurrent()
-        vm.choose(place("Lokoja"))
-        assertEquals(PickedLocations(from = "Abuja", to = "Lokoja"), vm.done.value)
-    }
-
-    @Test
     fun clearQuery_emptiesTheField_andCancelsThePendingSearch() = runTest(dispatcher) {
         var called = false
         api.onSearchPlaces = { _, _, _ -> called = true; PlaceSearchResponse() }
         val vm = vm()
+        runCurrent()
         vm.onQueryChange("lok")
         assertTrue(vm.state.value.loading)
         vm.clearQuery()
@@ -212,5 +200,181 @@ class LocationSearchViewModelTest {
         advanceTimeBy(1_000)
         runCurrent()
         assertFalse(called)
+    }
+
+    @Test
+    fun choosingFrom_switchesToTo_andClearsTheQuery() = runTest(dispatcher) {
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
+        val vm = vm(debounceMs = 0)
+        runCurrent()
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(place("Lokoja"))
+        val s = vm.state.value
+        assertEquals(LocationField.TO, s.field)
+        assertEquals("Where to?", s.prompt)
+        assertEquals("Lokoja", s.chosenFrom)
+        assertEquals("Lokoja", s.fromPlace?.name)
+        assertEquals("", s.query)
+        assertTrue(s.results.isEmpty())
+        assertFalse(s.loading)
+        assertFalse(s.preview)
+        assertNull(vm.done.value)
+    }
+
+    @Test
+    fun choosingTo_withAnOrigin_entersRoutePreview_andFinishReportsBoth() = runTest(dispatcher) {
+        api.onSearchPlaces = { q, _, _ ->
+            PlaceSearchResponse(if (q == "lok") listOf(place("Lokoja")) else listOf(place("Abuja", "FCT")))
+        }
+        val vm = vm(debounceMs = 0)
+        runCurrent()
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(vm.state.value.results.first())
+        vm.onQueryChange("abuj")
+        runCurrent()
+        vm.choose(vm.state.value.results.first())
+        val s = vm.state.value
+        assertEquals("Abuja", s.chosenTo)
+        assertTrue(s.preview)
+        assertNull(vm.done.value)
+
+        vm.finish()
+        assertEquals(PickedLocations(from = "Lokoja", to = "Abuja"), vm.done.value)
+    }
+
+    @Test
+    fun startedFromTo_withoutAnOrigin_choosingAResultFinishesImmediately() = runTest(dispatcher) {
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
+        val vm = vm(LocationField.TO, debounceMs = 0)
+        runCurrent()
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(place("Lokoja"))
+        assertFalse(vm.state.value.preview)
+        assertNull(vm.state.value.chosenTo)
+        assertEquals(PickedLocations(from = null, to = "Lokoja"), vm.done.value)
+    }
+
+    @Test
+    fun startedFromTo_withAnOrigin_showsItAndEntersPreview() = runTest(dispatcher) {
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
+        val vm = vm(LocationField.TO, origin = "Abuja", debounceMs = 0)
+        runCurrent()
+        assertEquals("Abuja", vm.state.value.chosenFrom)
+        assertEquals("Where to?", vm.state.value.prompt)
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(place("Lokoja"))
+        assertTrue(vm.state.value.preview)
+        assertNull(vm.done.value)
+        vm.finish()
+        assertEquals(PickedLocations(from = "Abuja", to = "Lokoja"), vm.done.value)
+    }
+
+    @Test
+    fun editField_fromPreview_restartsTheChosenStep() = runTest(dispatcher) {
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
+        val vm = vm(LocationField.TO, origin = "Abuja", debounceMs = 0)
+        runCurrent()
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(place("Lokoja"))
+        assertTrue(vm.state.value.preview)
+
+        vm.editField(LocationField.TO)
+        var s = vm.state.value
+        assertFalse(s.preview)
+        assertEquals(LocationField.TO, s.field)
+        assertEquals("Abuja", s.chosenFrom)
+        assertNull(s.chosenTo)
+        assertEquals("", s.query)
+
+        vm.choose(place("Lokoja"))
+        vm.editField(LocationField.FROM)
+        s = vm.state.value
+        assertEquals(LocationField.FROM, s.field)
+        assertEquals("Where from?", s.prompt)
+        assertNull(s.chosenFrom)
+        assertNull(s.fromPlace)
+        assertNull(s.toPlace)
+        assertFalse(s.preview)
+    }
+
+    @Test
+    fun swapChosen_swapsOriginAndDestinationInPreview() = runTest(dispatcher) {
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
+        val vm = vm(LocationField.TO, origin = "Abuja", debounceMs = 0)
+        runCurrent()
+        // Without a picked origin (text only) swapping is a no-op.
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(place("Lokoja"))
+        vm.swapChosen()
+        assertEquals("Abuja", vm.state.value.chosenFrom)
+
+        val vm2 = vm(LocationField.FROM, debounceMs = 0)
+        api.onSearchPlaces = { q, _, _ ->
+            PlaceSearchResponse(if (q == "lok") listOf(place("Lokoja")) else listOf(place("Abuja", "FCT", 9.0, 7.4)))
+        }
+        runCurrent()
+        vm2.onQueryChange("lok")
+        runCurrent()
+        vm2.choose(vm2.state.value.results.first())
+        vm2.onQueryChange("abuj")
+        runCurrent()
+        vm2.choose(vm2.state.value.results.first())
+        vm2.swapChosen()
+        assertEquals("Abuja", vm2.state.value.chosenFrom)
+        assertEquals("Lokoja", vm2.state.value.chosenTo)
+    }
+
+    @Test
+    fun chooseCurrentLocation_withoutAFix_showsAHintAndDoesNotCallTheApi() = runTest(dispatcher) {
+        var called = false
+        api.onReversePlace = { _, _ -> called = true; ReversePlaceResponse() }
+        val vm = vm()
+        runCurrent()
+        vm.chooseCurrentLocation()
+        runCurrent()
+        assertFalse(called)
+        assertEquals("Turn on location to use your current location.", vm.state.value.error)
+        assertEquals(LocationField.FROM, vm.state.value.field)
+    }
+
+    @Test
+    fun chooseCurrentLocation_reverseGeocodesTheFix_andPicksTheTown() = runTest(dispatcher) {
+        var args: Pair<Double, Double>? = null
+        api.onReversePlace = { lat, lng ->
+            args = lat to lng
+            ReversePlaceResponse(place("Lokoja", "Kogi", 0.0, 0.0))
+        }
+        val vm = vm()
+        runCurrent()
+        vm.setUserLocation(LatLng(7.8, 6.74))
+        vm.chooseCurrentLocation()
+        runCurrent()
+        assertEquals(7.8 to 6.74, args)
+        val s = vm.state.value
+        assertEquals(LocationField.TO, s.field)
+        assertEquals("Lokoja", s.chosenFrom)
+        assertEquals(7.8, s.fromPlace?.lat)
+        assertEquals(6.74, s.fromPlace?.lng)
+        assertFalse(s.locating)
+    }
+
+    @Test
+    fun chooseCurrentLocation_inToMode_entersRoutePreview() = runTest(dispatcher) {
+        api.onReversePlace = { _, _ -> ReversePlaceResponse(place("Lokoja")) }
+        val vm = vm(LocationField.TO, origin = "Abuja")
+        runCurrent()
+        vm.setUserLocation(LatLng(7.8, 6.74))
+        vm.chooseCurrentLocation()
+        runCurrent()
+        assertTrue(vm.state.value.preview)
+        assertEquals("Lokoja", vm.state.value.chosenTo)
+        vm.finish()
+        assertEquals(PickedLocations(from = "Abuja", to = "Lokoja"), vm.done.value)
     }
 }

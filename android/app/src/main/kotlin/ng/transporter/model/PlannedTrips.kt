@@ -18,8 +18,13 @@ data class PlannedStop(
     val name: String = "",
     val area: String = "",
     val city: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
     val at: String = "",
-)
+) {
+    /** True when the stop came with coordinates (so it can be put on the map). */
+    val hasCoords: Boolean get() = lat != 0.0 || lng != 0.0
+}
 
 @Serializable
 data class PlannedDriverCard(
