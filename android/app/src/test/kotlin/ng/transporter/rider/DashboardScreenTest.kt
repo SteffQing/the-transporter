@@ -328,7 +328,7 @@ class DashboardScreenTest {
         val api = FakeTransporterApi()
         api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
         render(vm(api))
-        waitForText("Where to today?")
+        waitForText("Your driver workspace")
         compose.onNodeWithText("Profile").performClick()
         waitForText("Sign out")
         compose.onNodeWithText("Become a driver").assertDoesNotExist()
