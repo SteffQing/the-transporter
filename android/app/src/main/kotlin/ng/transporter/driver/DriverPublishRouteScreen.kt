@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import ng.transporter.ui.TransporterMap
 @Composable
 fun DriverPublishRouteScreen(
     onBack: () -> Unit,
+    onPublished: () -> Unit = onBack,
     vm: DriverPublishViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -169,7 +171,7 @@ fun DriverPublishRouteScreen(
             ErrorText(s.error)
             if (s.publishedTrip != null) {
                 Text("Journey published successfully.", style = TText.bodyStrong.copy(color = TColor.success))
-                PrimaryButton("Back to driver home", onBack)
+                PrimaryButton("Back to driver home", onPublished)
             } else {
                 PrimaryButton(
                     "Publish journey",
