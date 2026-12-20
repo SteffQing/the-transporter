@@ -58,7 +58,7 @@ class SearchResultsScreenTest {
     fun loading_showsSkeletonCards_thenResultsInTheProductPickerLayout() {
         val gate = CompletableDeferred<SearchResultsResponse>()
         val api = FakeTransporterApi()
-        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> gate.await() }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, _ -> gate.await() }
         render(vm(api))
         compose.waitUntil(timeoutMillis = 4_000) {
             compose.onAllNodesWithTag("result_skeleton").fetchSemanticsNodes().isNotEmpty()
