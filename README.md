@@ -111,7 +111,7 @@ Backend Places and Routes keys are configured separately in `backend/.env` as `G
 
 The Google Places adapter currently uses Text Search because the existing app result contract requires coordinates before a result is selected. Text Search is billed per request (not as an autocomplete session); keep the app's debounce, monitor quotas, and revisit a session-token Autocomplete + Place Details flow before scaling.
 
-Restrict the Google Maps key to the Android package and signing certificate. Do not put a server Places/Routes key in the Android app. The app does not require a customer-facing web map; the admin dashboard remains map-free.
+The WebView renderer uses the Maps JavaScript API, so its key is a browser key: restrict it to the Maps JavaScript API (and, if you use referrer restrictions, allow the `https://appassets.androidplatform.net/` origin). Do not restrict it to an Android package and signing certificate — that restriction is only for the native Maps SDK and makes the WebView fail with an API-key error. Do not put a server Places/Routes key in the Android app. The app does not require a customer-facing web map; the admin dashboard remains map-free.
 
 Backend switches live in `backend/.env` and are independent: for example, Google Maps + Pelias + ORS is valid, as is OpenMap + Google Places + Google Routes.
 
