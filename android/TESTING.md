@@ -27,7 +27,7 @@ Decided so far:
 
 ### What is already written
 
-294 JVM tests + 1 emulator smoke test:
+294 JVM tests + 2 emulator smoke tests:
 
 **Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
@@ -149,6 +149,7 @@ Decided so far:
 
 **Emulator smoke**
 - `androidTest/AppSmokeTest` — fresh launch: splash → intro slide 1 shown.
+- `androidTest/MapRenderSmokeTest` — mounts the native MapLibre view and waits for the OpenFreeMap style to load; fails if the map stays blank.
 
 Not written yet: Compose UI tests for the **old** placeholder dashboard composables
 (`HomeScreen`, `driver/*Screen`); they are replaced in the dashboard rebuild (their
@@ -237,7 +238,7 @@ Workflow: `.github/workflows/android-emulator.yml`. Trigger: add the `emulator` 
 a PR (or run the workflow by hand). API 30, `x86_64`, `default` image, GitHub
 `ubuntu-latest` with KVM enabled.
 
-Current smoke: fresh launch → sign-in screen is shown.
+Current smoke: fresh launch → first-run intro is shown; separately, a real MapLibre view must load its remote style on the emulator.
 To add as screens land (kept tiny and stable, one flow per device-sensitive area):
 - [ ] Map renders on the passenger home (MapLibre native library loads).
 - [ ] Driver online starts the location foreground service and shows its notification.

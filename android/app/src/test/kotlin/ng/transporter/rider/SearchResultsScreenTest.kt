@@ -69,7 +69,11 @@ class SearchResultsScreenTest {
         gate.complete(SearchResultsResponse(listOf(result("auto"))))
         waitForText("₦7,500")
         compose.onNodeWithText("Adebayo O. · 2 seats left").assertExists()
-        compose.onNodeWithText("Instant approval").assertExists()
+        compose.onNodeWithText("Instant approval").assertDoesNotExist()
+        assertTrue(
+            compose.onAllNodesWithText("AM", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("PM", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
         assertTrue(compose.onAllNodesWithTag("result_skeleton").fetchSemanticsNodes().isEmpty())
     }
 
@@ -91,9 +95,9 @@ class SearchResultsScreenTest {
         render(vm(api), onBack = { backs++ })
         waitForText("₦7,500")
         compose.onNodeWithText("Select a trip").assertExists()
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performClick()
-        assertEquals(2, backs)
+        assertEquals(1, backs)
     }
 
     @Test
