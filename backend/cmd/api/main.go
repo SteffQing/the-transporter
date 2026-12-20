@@ -116,8 +116,22 @@ func run() error {
 		return err
 	}
 	moneySvc := money.NewService(pool, provider, box, rates)
-	geoSvc := geo.NewService(geo.NewGeocoder(cfg.ORSAPIKey, cfg.GeocoderBaseURL), geo.NewOverpass(cfg.OverpassURL))
-	routeSvc := routing.NewService(routing.NewRouter(cfg.ORSAPIKey, cfg.RoutingBaseURL, nil), routing.NewOverpass(cfg.OverpassURL))
+	places := geo.NewProvider(cfg.PlacesProvider, cfg.PlacesAPIKey, cfg.ORSAPIKey, cfg.GeocoderBaseURL)
+	if strings.EqualFold(cfg.PlacesProvider, "google") && cfg.PlacesAPIKey == "" {
+		return errors.New("PLACES_PROVIDER=google requires GOOGLE_PLACES_API_KEY")
+	}
+	geoSvc := geo.NewService(places, geo.NewOverpass(cfg.OverpassURL))
+	router := routing.NewRouterWithProvider(cfg.RoutingProvider, cfg.RoutesAPIKey, cfg.ORSAPIKey, cfg.RoutingBaseURL, nil)
+	if strings.EqualFold(cfg.RoutingProvider, "google") && cfg.RoutesAPIKey == "" {
+		return errors.New("ROUTING_PROVIDER=google requires GOOGLE_ROUTES_API_KEY")
+	}
+	var snapper routing.Snapper = routing.NewOverpass(cfg.OverpassURL)
+	if strings.EqualFold(cfg.RoutingProvider, "google") {
+		// User-selected origin/destination coordinates should be routed directly;
+		// highway snapping was only useful for the retired pickup-point workflow.
+		snapper = nil
+	}
+	routeSvc := routing.NewService(router, snapper)
 	consents := consent.NewService(pool)
 	var hosted identity.Provider
 	switch cfg.IdentityProvider {
