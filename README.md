@@ -93,6 +93,8 @@ The native map renderer is selected at Android build time, independently of back
 - Google Maps (default): `./gradlew assembleDebug -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey=YOUR_ANDROID_RESTRICTED_KEY`
 - OpenFreeMap/MapLibre fallback: `./gradlew assembleDebug -Ptransporter.mapProvider=openmap`
 
+The Android key must be restricted to the app package and signing certificate. Configure the release workflow with the `GOOGLE_MAPS_ANDROID_API_KEY` Actions secret and (optionally) `TRANSPORTER_MAP_PROVIDER=google` repository variable. If the secret is absent, release builds deliberately fall back to OpenFreeMap. Backend Places/Routes keys are separate server-side secrets and must never be embedded in the APK.
+
 Restrict the Google Maps key to the Android package and signing certificate. Do not put a server Places/Routes key in the Android app. The app does not require a customer-facing web map; the admin dashboard remains map-free.
 
 Backend switches live in `backend/.env` and are independent: for example, Google Maps + Pelias + ORS is valid, as is OpenMap + Google Places + Google Routes.
