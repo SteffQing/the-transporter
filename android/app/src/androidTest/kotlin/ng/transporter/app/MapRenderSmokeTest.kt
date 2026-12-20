@@ -24,15 +24,14 @@ class MapRenderSmokeTest {
 
     @Test
     fun googleMapsLoadsTilesAndCapturesEmulatorScreenshot() {
-        val tilesLoaded = try {
+        // Compose waitUntil throws ComposeTimeoutException (not necessarily an
+        // AssertionError). Capture diagnostics regardless of the failure type.
+        val tilesLoaded = runCatching {
             compose.waitUntil(timeoutMillis = 90_000) {
                 compose.onAllNodesWithContentDescription("Google Maps tiles loaded")
                     .fetchSemanticsNodes().isNotEmpty()
             }
-            true
-        } catch (_: AssertionError) {
-            false
-        }
+        }.isSuccess
 
         // Capture both success and failure: a blank/error screenshot is useful
         // evidence when diagnosing API-key, billing, referrer, or network issues.
