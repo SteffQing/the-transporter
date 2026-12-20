@@ -38,8 +38,12 @@ data class DriverPublishState(
     val publishedTrip: DriverPublishedTrip? = null,
 ) {
     val selectedRoute: RouteResponse? get() = routes.getOrNull(selectedRouteIndex)
-    val canPublish: Boolean get() = selectedRoute != null && maxSeats > 0 &&
-        seats.toIntOrNull() in 1..maxSeats && contributionNaira.toLongOrNull()?.let { it > 0 } == true
+    val canPublish: Boolean get() {
+        val count = seats.toIntOrNull()
+        val contribution = contributionNaira.toLongOrNull()
+        return selectedRoute != null && maxSeats > 0 && count != null &&
+            count in 1..maxSeats && contribution != null && contribution > 0
+    }
 }
 
 @HiltViewModel
@@ -82,8 +86,8 @@ class DriverPublishViewModel @Inject constructor(
 
     fun updateDate(value: String) = _state.update { it.copy(date = value) }
     fun updateTime(value: String) = _state.update { it.copy(time = value) }
-    fun updateSeats(value: String) = _state.update { it.copy(seats = value.filter(Char::isDigit).take(2)) }
-    fun updateContribution(value: String) = _state.update { it.copy(contributionNaira = value.filter(Char::isDigit).take(8)) }
+    fun updateSeats(value: String) = _state.update { it.copy(seats = value.filter { it.isDigit() }.take(2)) }
+    fun updateContribution(value: String) = _state.update { it.copy(contributionNaira = value.filter { it.isDigit() }.take(8)) }
     fun updateNotes(value: String) = _state.update { it.copy(notes = value.take(300)) }
     fun updateApproval(value: String) = _state.update { it.copy(approval = value) }
 
