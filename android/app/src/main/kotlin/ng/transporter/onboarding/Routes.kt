@@ -48,6 +48,8 @@ object Routes {
     fun driverPublishLocation() = "driver/publish/location/FROM?origin="
     const val DRIVER_PUBLISH_ROUTE_PATTERN =
         "driver/publish/route?from={from}&to={to}&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}"
+    const val DRIVER_REQUESTS_PATTERN = "driver/trips/{id}/requests"
+    fun driverRequests(id: String) = "driver/trips/${enc(id)}/requests"
     fun driverPublishRoute(from: String, to: String, fromLat: Double, fromLng: Double, toLat: Double, toLng: Double) =
         "driver/publish/route?from=${enc(from)}&to=${enc(to)}&fromLat=$fromLat&fromLng=$fromLng&toLat=$toLat&toLng=$toLng"
     const val DRIVER_HOME = RIDER_HOME
