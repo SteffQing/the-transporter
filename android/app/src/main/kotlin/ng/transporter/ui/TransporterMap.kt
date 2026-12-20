@@ -81,9 +81,11 @@ fun TransporterMap(
     route: List<LatLng> = emptyList(),
     requestedOrigin: LatLng? = null,
     requestedDestination: LatLng? = null,
+    alternativeRoutes: List<List<LatLng>> = emptyList(),
+    selectedRouteIndex: Int = 0,
 ) {
     if (BuildConfig.MAP_PROVIDER == "google") {
-        GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination)
+        GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex)
         return
     }
     val context = LocalContext.current
@@ -138,12 +140,17 @@ fun TransporterMap(
                     map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                         mapStatus = "Map loaded"
                         style.addSource(GeoJsonSource("route"))
+                        style.addSource(GeoJsonSource("alternative-routes"))
                         style.addSource(GeoJsonSource("route-origin"))
                         style.addSource(GeoJsonSource("route-destination"))
                         style.addSource(GeoJsonSource("requested-origin"))
                         style.addSource(GeoJsonSource("requested-destination"))
                         style.addSource(GeoJsonSource("points"))
                         style.addSource(GeoJsonSource("driver"))
+                        style.addLayer(LineLayer("alternative-routes-layer", "alternative-routes").withProperties(
+                            lineColor(TColor.textMuted.toArgb()), lineWidth(4f), lineOpacity(0.75f),
+                            lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+                        ))
                         style.addLayer(LineLayer("route-layer", "route").withProperties(
                             lineColor(TColor.primary.toArgb()), lineWidth(5f), lineOpacity(0.38f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
@@ -189,7 +196,7 @@ fun TransporterMap(
         )
     }
 
-    LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination) {
+    LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex) {
         holder.points = points
         holder.selected = selectedIds
         holder.driver = driver
@@ -199,6 +206,8 @@ fun TransporterMap(
         holder.route = route
         holder.requestedOrigin = requestedOrigin
         holder.requestedDestination = requestedDestination
+        holder.alternativeRoutes = alternativeRoutes
+        holder.selectedRouteIndex = selectedRouteIndex
         holder.render()
     }
 }
@@ -212,6 +221,8 @@ private class MapHolder {
     var routeOrigin: LatLng? = null
     var routeDestination: LatLng? = null
     var route: List<LatLng> = emptyList()
+    var alternativeRoutes: List<List<LatLng>> = emptyList()
+    var selectedRouteIndex: Int = 0
     var requestedOrigin: LatLng? = null
     var requestedDestination: LatLng? = null
     private var cameraCenter: LatLng? = null
@@ -253,6 +264,13 @@ private class MapHolder {
         style.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(pointsFeature(destination))
         style.getSourceAs<GeoJsonSource>("requested-origin")?.setGeoJson(pointsFeature(requestedOrigin))
         style.getSourceAs<GeoJsonSource>("requested-destination")?.setGeoJson(pointsFeature(requestedDestination))
+        val alternativeFeatures = alternativeRoutes.mapIndexedNotNull { index, points ->
+            if (index == selectedRouteIndex || points.size < 2) null
+            else Feature.fromGeometry(LineString.fromLngLats(points.map { Point.fromLngLat(it.lng, it.lat) }))
+        }
+        style.getSourceAs<GeoJsonSource>("alternative-routes")?.setGeoJson(
+            FeatureCollection.fromFeatures(alternativeFeatures)
+        )
         val line = if (route.size >= 2) route else listOfNotNull(origin, destination)
         val lineFeature = if (line.size >= 2) {
             listOf(Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.lng, it.lat) })))
