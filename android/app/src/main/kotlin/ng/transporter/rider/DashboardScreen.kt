@@ -6,6 +6,8 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -73,7 +75,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import ng.transporter.R
+import ng.transporter.app.R
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.formatDayOfMonth
 import ng.transporter.model.formatNaira
@@ -336,22 +338,22 @@ private fun SearchPopup(visible: Boolean, onDismiss: () -> Unit, content: @Compo
         AnimatedVisibility(
             visibleState = transition,
             enter = if (reduced) {
-                fadeIn(tween(TMotion.Duration.fast, Motion.standard))
+                fadeIn(tween(durationMillis = TMotion.Duration.fast, easing = Motion.standard))
             } else {
                 scaleIn(
-                    animationSpec = tween(TMotion.Duration.base, Motion.emphasized),
+                    animationSpec = tween(durationMillis = TMotion.Duration.base, easing = Motion.emphasized),
                     initialScale = TMotion.Scale.modal,
                     transformOrigin = TransformOrigin(0f, 0f),
-                ) + fadeIn(tween(TMotion.Duration.base, Motion.standard))
+                ) + fadeIn(tween(durationMillis = TMotion.Duration.base, easing = Motion.standard))
             },
             exit = if (reduced) {
-                fadeOut(tween(TMotion.Duration.fast, Motion.exit))
+                fadeOut(tween(durationMillis = TMotion.Duration.fast, easing = Motion.exit))
             } else {
                 scaleOut(
-                    animationSpec = tween(exitMs, Motion.exit),
+                    animationSpec = tween(durationMillis = exitMs, easing = Motion.exit),
                     targetScale = TMotion.Scale.modal,
                     transformOrigin = TransformOrigin(0f, 0f),
-                ) + fadeOut(tween(exitMs, Motion.exit))
+                ) + fadeOut(tween(durationMillis = exitMs, easing = Motion.exit))
             },
         ) {
             content()
@@ -372,11 +374,11 @@ private fun AnimatedPlaceValue(text: String, placeholder: String, enterFromBelow
         targetState = text,
         transitionSpec = {
             if (reduced) {
-                fadeIn(tween(enterMs, Motion.standard)) togetherWith fadeOut(tween(exitMs, Motion.exit))
+                fadeIn(tween(enterMs, Motion.standard)) togetherWith fadeOut(tween(durationMillis = exitMs, easing = Motion.exit))
             } else {
                 val direction = if (enterFromBelow) 1 else -1
-                (slideInVertically(tween(enterMs, Motion.outExpo)) { it * direction } + fadeIn(tween(enterMs, Motion.standard))) togetherWith
-                    (slideOutVertically(tween(exitMs, Motion.exit)) { -it * direction } + fadeOut(tween(exitMs, Motion.exit)))
+                (slideInVertically(tween(durationMillis = enterMs, easing = Motion.outExpo)) { it * direction } + fadeIn(tween(durationMillis = enterMs, easing = Motion.standard))) togetherWith
+                    (slideOutVertically(tween(durationMillis = exitMs, easing = Motion.exit)) { -it * direction } + fadeOut(tween(durationMillis = exitMs, easing = Motion.exit)))
             }
         },
         label = "placeValue",
@@ -593,8 +595,8 @@ private fun SeatsStepper(seats: Int, onSeats: (Int) -> Unit) {
         AnimatedContent(
             targetState = seats,
             transitionSpec = {
-                fadeIn(tween(if (reduced) TMotion.Duration.fast else TMotion.Duration.base, Motion.standard)) togetherWith
-                    fadeOut(tween(if (reduced) TMotion.Duration.fast else (TMotion.Duration.base * 0.7f).roundToInt(), Motion.exit))
+                fadeIn(tween(durationMillis = if (reduced) TMotion.Duration.fast else TMotion.Duration.base, easing = Motion.standard)) togetherWith
+                    fadeOut(tween(durationMillis = if (reduced) TMotion.Duration.fast else (TMotion.Duration.base * 0.7f).roundToInt(), easing = Motion.exit))
             },
             label = "seatCount",
         ) { n ->
