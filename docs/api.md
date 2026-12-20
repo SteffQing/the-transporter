@@ -81,7 +81,7 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 | GET | `/v1/routes?from_lat=&from_lng=&to_lat=&to_lng=` | user | One driving route between two points, with both ends snapped to the nearest highway. |
 | GET | `/v1/routes/alternatives?from_lat=&from_lng=&to_lat=&to_lng=` | user | Up to two driving alternatives, each with distance, duration, geometry and snapped endpoints. Drivers send the returned `id` as `route_id` when publishing; the backend matches that geometry against freshly calculated alternatives and stores the exact selected route. `route_index` remains a backwards-compatible fallback. |
 
-Both endpoints return `{distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}`. The snapper prefers nearby `motorway`, `trunk` or `primary` roads and keeps the raw coordinate when no suitable highway is near. The routing provider is OpenRouteService by default, Google Routes when `ROUTING_PROVIDER=google`, or self-hosted OSRM when `ROUTING_BASE_URL` is set. Providers without alternatives return one route. 503 `routing_unavailable` when routing is not configured.
+Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}`. The snapper prefers nearby `motorway`, `trunk` or `primary` roads and keeps the raw coordinate when no suitable highway is near. The routing provider is OpenRouteService by default, Google Routes when `ROUTING_PROVIDER=google`, or self-hosted OSRM when `ROUTING_BASE_URL` is set. Providers without alternatives return one route. 503 `routing_unavailable` when routing is not configured.
 
 ## Trips (passengers)
 
