@@ -85,6 +85,9 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 			Geometry:  downsample(pts, maxGeometryPoints),
 		})
 	}
+	if len(out) > 2 {
+		out = out[:2]
+	}
 	return out, nil
 }
 
