@@ -167,7 +167,7 @@ fun DashboardScreen(
                         driverMode = driverMode,
                         onSwitchToDriver = { driverMode = !driverMode },
                     )
-                    DashboardTab.TRIPS -> TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
+                    DashboardTab.TRIPS -> if (driverMode) DriverTripsTab(s) else TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
                     DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
                 }
             }
@@ -783,6 +783,28 @@ private fun TripsTab(s: DashboardState, onFindTrip: () -> Unit) {
                 }
                 list.forEach { b -> RideRow(b) }
             }
+        }
+    }
+}
+
+@Composable
+private fun DriverTripsTab(s: DashboardState) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = TSpace.screen)
+            .padding(top = TSpace.md, bottom = TSpace.lg),
+        verticalArrangement = Arrangement.spacedBy(TSpace.md),
+    ) {
+        Text("Your published trips", style = TText.heading)
+        if (s.driverTrips.isEmpty()) {
+            Text(
+                if (s.isDriver) "You haven't published a journey yet."
+                else "This is a preview. Published journeys will appear here when you're using a driver account.",
+                style = TText.body.copy(color = TColor.textMuted),
+            )
+        } else {
+            s.driverTrips.forEach { trip -> PublishedJourneyCard(trip) }
         }
     }
 }
