@@ -120,7 +120,7 @@ private enum class SearchPanel { NONE, DATE, SEATS }
 private const val TOOLTIP_MS = 4000L
 
 /**
- * Rider dashboard (docs/design/13-screen-with-upcoming-trip.png + Search card.png).
+ * Shared rider/driver dashboard. Rider and driver mode-specific sections live here.
  *
  * Blue header behind the status bar, the Search card on a white sheet that
  * overlaps the header, then "Your next trip" (only when a booking is still
