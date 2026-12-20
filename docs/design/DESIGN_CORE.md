@@ -93,7 +93,72 @@ The splash (`01-splash.png`) is flat `primary`, not a gradient.
   badges, chips).
 - Space: `xs 8`, `sm 12`, `md 16`, `screen 20` (side margin), `lg 24`, `xl 32`.
 - Touch: `min 44`, `primaryButton 52` (also the height of input fields).
-- Motion: `fastMs 200`, `slowMs 300`.
+- Motion: the original `fastMs 200`, `slowMs 300` stay unchanged; the full
+  motion set is below.
+
+### Motion (`tokens.motion`)
+
+Root `DESIGN.md` §3 is the motion contract; these are its tokens. The original
+`fastMs 200` / `slowMs 300` (CSS `--motion-fast` / `--motion-slow`) are kept
+unchanged for compatibility — new work uses the `duration.*` names.
+
+**Durations** (numbers in ms, CSS ms):
+
+| Token | Value | CSS variable | Use |
+|---|---|---|---|
+| `motion.duration.instant` | 80 | `--motion-duration-instant` | Press feedback, checkbox/switch toggle |
+| `motion.duration.press` | 150 | `--motion-duration-press` | Press feedback duration |
+| `motion.duration.fast` | 160 | `--motion-duration-fast` | Hover, focus ring, chip select, tooltip |
+| `motion.duration.hover` | 200 | `--motion-duration-hover` | Hover transition duration |
+| `motion.duration.base` | 240 | `--motion-duration-base` | Component enter/exit, dropdown, toast (alias: reveal) |
+| `motion.duration.reveal` | 240 | `--motion-duration-reveal` | Alias of `duration.base` for reveal animations |
+| `motion.duration.slow` | 360 | `--motion-duration-slow` | Route/screen transitions, bottom sheet |
+| `motion.duration.layout` | 400 | `--motion-duration-layout` | Layout transitions |
+| `motion.duration.deliberate` | 520 | `--motion-duration-deliberate` | Onboarding step reveals, celebratory confirmations |
+| `motion.duration.reduced` | 1 | `--motion-duration-reduced` | Used when prefers-reduced-motion is active |
+
+**Easings** (`tokens.motion.ease`: numeric `[x1, y1, x2, y2]` arrays for JS;
+`motionEaseCss`: CSS `cubic-bezier(...)` strings):
+
+| Token | Control points | CSS variable / value | Use |
+|---|---|---|---|
+| `motion.ease.standard` | `[0.2, 0, 0, 1]` | `--motion-ease-standard` | Default for enter + move |
+| `motion.ease.exit` | `[0.4, 0, 1, 1]` | `--motion-ease-exit` | Elements leaving the screen |
+| `motion.ease.emphasized` | `[0.05, 0.7, 0.1, 1]` | `--motion-ease-emphasized` | Hero moments, onboarding reveals |
+| `motion.ease.outExpo` | `[0.23, 1, 0.32, 1]` | `--motion-ease-out-expo` | Positional transitions, reveals |
+| `motion.ease.inOutCubic` | `[0.645, 0.045, 0.355, 1]` | `--motion-ease-in-out-cubic` | Layout transitions, header CTA |
+| `motion.ease.outQuad` | `[0.25, 0.46, 0.45, 0.94]` | `--motion-ease-out-quad` | Press and scale feedback |
+
+**Spring** (gestures only; not a cubic-bezier; `--motion-spring-*`, unitless):
+`stiffness 320`, `damping 32`, `mass 1`.
+
+**Distance, scale, choreography** (JS numbers; CSS adds `px`/`ms` where noted):
+
+| Token | Value | CSS variable | Use |
+|---|---|---|---|
+| `motion.distance.reveal` | 48px | `--motion-distance-reveal` | Reveal travel distance in px |
+| `motion.distance.revealMin` | 24px | `--motion-distance-reveal-min` | Minimum reveal distance in px |
+| `motion.lift.hover` | 5px | `--motion-lift-hover` | Hover lift in px |
+| `motion.scale.hover` | 1.025 | `--motion-scale-hover` | Hover scale factor |
+| `motion.scale.press` | 0.98 | `--motion-scale-press` | Press scale factor |
+| `motion.stagger` | 40ms | `--motion-stagger` | Stagger interval between revealed children in ms |
+| `motion.parallax` | 0.15 | `--motion-parallax` | Parallax multiplier of scroll delta |
+| `motion.reveal.maxTotal` | 520ms | `--motion-reveal-max-total` | Maximum total reveal time in ms |
+
+**Reduced motion helper** (`dist/tokens.ts`):
+
+```ts
+import { resolveMotion } from "@transporter/tokens";
+
+const motion = resolveMotion(prefersReducedMotion);
+// true: every duration = motion.duration.reduced (1ms), distance/lift/parallax = 0,
+// scale = 1, opacityOnly = true — animate opacity only.
+```
+
+`resolveMotion(false)` returns the full values (`opacityOnly: false`). The JS
+exports are Reanimated-safe: durations are plain numbers, easings are
+`[x1, y1, x2, y2]` arrays, and `spring` is a config object `{ stiffness,
+damping, mass }`.
 
 ## Component rules (measured from the onboarding exports)
 
