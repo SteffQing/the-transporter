@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverMe
+import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.DriverBookingRequestsResponse
 import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.PickupPoint
