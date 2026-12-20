@@ -51,8 +51,8 @@ fun DriverPublishRouteScreen(
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val selected = s.selectedRoute
-    val origin = LatLng(s.from.lat, s.from.lng)
-    val destination = LatLng(s.to.lat, s.to.lng)
+    val origin = selected?.from?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) } ?: LatLng(s.from.lat, s.from.lng)
+    val destination = selected?.to?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) } ?: LatLng(s.to.lat, s.to.lng)
 
     Column(
         Modifier.fillMaxSize().background(TColor.background)
