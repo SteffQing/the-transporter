@@ -39,6 +39,10 @@ data class RouteResponse(
     val to: RouteStand = RouteStand(),
 )
 
+/** Alternatives returned when a driver is publishing a journey. */
+@Serializable
+data class RouteAlternativesResponse(val routes: List<RouteResponse> = emptyList())
+
 /** "45m", "1h", "4h 47m", "< 1m" for a drive duration in seconds. */
 fun formatDuration(seconds: Int): String {
     val minutes = ((seconds + 30) / 60).coerceAtLeast(0)
