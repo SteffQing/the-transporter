@@ -43,11 +43,15 @@ Passkeys are tied to your domain. Two things make them work:
    App integrity, or `keytool -list -v -keystore your.jks`), then convert the
    hex fingerprint to base64url:
    `echo <HEX_WITHOUT_COLONS> | xxd -r -p | base64 | tr '+/' '-_' | tr -d '='`
+   The committed sideload test key (`android/sideload-release.p12`) hashes to
+   `android:apk-key-hash:KAxt-Q-EtAeGC0qgNIOcj-ayaOLc1Nx96xSJZJJN9o8`.
 
 2. **Digital Asset Links**: serve `deploy/assetlinks.json` (with your package
    names and fingerprints filled in) at
    `https://yourdomain.ng/.well-known/assetlinks.json`. Put it in the landing
-   site's `public/.well-known/` folder.
+   site's `public/.well-known/` folder. The file lists the sideload test key's
+   fingerprint; once Play App Signing signs release builds, add Play's SHA-256
+   certificate fingerprint to the `sha256_cert_fingerprints` array as well.
 
 Android won't offer passkeys for `localhost`, so test them on the real
 domain (or a tunnel like Cloudflare Tunnel pointed at your PC). Email codes

@@ -4,7 +4,7 @@
     "target": {
       "namespace": "android_app",
       "package_name": "ng.transporter.app",
-      "sha256_cert_fingerprints": ["REPLACE:WITH:APP:SIGNING:CERT:SHA256"]
+      "sha256_cert_fingerprints": ["28:0C:6D:F9:0F:84:B4:07:86:0B:4A:A0:34:83:9C:8F:E6:B2:68:E2:DC:D4:DC:7D:EB:14:89:64:92:4D:F6:8F"]
     }
   }
 ]
