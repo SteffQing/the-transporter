@@ -3,6 +3,7 @@ package geo
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,8 +14,7 @@ func TestGooglePlacesSearchUsesFieldMaskAndReturnsCoordinates(t *testing.T) {
 	var key, mask, body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, mask = r.Header.Get("X-Goog-Api-Key"), r.Header.Get("X-Goog-FieldMask")
-		buf := make([]byte, r.ContentLength)
-		_, _ = r.Body.Read(buf)
+		buf, _ := io.ReadAll(r.Body)
 		body = string(buf)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"places":[{"displayName":{"text":"Federal University of Technology Minna"},"formattedAddress":"Gidan Kwano, Minna, Niger, Nigeria","location":{"latitude":9.52,"longitude":6.45},"types":["university"]}]}`)
