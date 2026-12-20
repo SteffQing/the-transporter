@@ -516,7 +516,7 @@ private fun SearchCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_swap_vert),
+                    painter = painterResource(R.drawable.ic_swap_rounded),
                     contentDescription = null,
                     tint = if (s.canSwap) TColor.primary else TColor.textMuted,
                     modifier = Modifier.size(TSpace.lg).graphicsLayer { rotationZ = swapRotation },
