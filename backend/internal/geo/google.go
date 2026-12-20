@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+var googlePlacesURL = "https://places.googleapis.com/v1/places:searchText"
+
 // GooglePlaces implements the Places API (New) using Text Search so each
 // suggestion already has coordinates, matching Transporter's Place contract.
 type GooglePlaces struct {
@@ -40,7 +42,7 @@ func (g *GooglePlaces) Search(ctx context.Context, q string, limit int, lat, lng
 		}}
 	}
 	raw, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://places.googleapis.com/v1/places:searchText", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, googlePlacesURL, bytes.NewReader(raw))
 	if err != nil { return nil, err }
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Goog-Api-Key", g.APIKey)
