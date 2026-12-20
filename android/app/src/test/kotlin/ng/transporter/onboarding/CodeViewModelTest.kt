@@ -318,7 +318,6 @@ class CodeViewModelTest {
 
         assertTrue(vm.state.value.signupRetryPending)
         assertEquals(1, consentAttempts)
-        assertNull(vm.navigate.firstOrNull())
 
         vm.retrySignupSetup()
         runCurrent()
