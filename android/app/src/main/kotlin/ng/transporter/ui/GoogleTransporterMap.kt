@@ -74,7 +74,6 @@ internal fun GoogleTransporterMap(
         WebView(context).apply {
             setBackgroundColor(Color.TRANSPARENT)
             settings.javaScriptEnabled = true
-            addJavascriptInterface(statusBridge, "TransporterMapBridge")
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -95,6 +94,7 @@ internal fun GoogleTransporterMap(
         }
     }
     DisposableEffect(webView) {
+        webView.addJavascriptInterface(statusBridge, "TransporterMapBridge")
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 pageReady = true
@@ -191,6 +191,7 @@ function transporterShowError(message) {
 // Google calls this when the API key is rejected (missing, invalid, restricted).
 window.gm_authFailure = function() {
   transporterShowError("Google Maps rejected the API key. Check the key and its API restrictions.");
+  if (window.TransporterMapBridge) window.TransporterMapBridge.onMapError("API key rejected; check Maps JavaScript API enablement, billing, and key restrictions");
 };
 window.onerror = function(message) {
   if (!window.__transporterMapReady) transporterShowError("Map error: " + message);
@@ -210,10 +211,15 @@ function initTransporterMap() {
     });
     window.__transporterMap = map;
     window.__transporterMapReady = true;
+    map.addListener("tilesloaded", function() {
+      if (window.TransporterMapBridge) window.TransporterMapBridge.onMapTilesLoaded();
+    });
     document.getElementById("status").className = "hidden";
     if (window.__transporterPayload) window.renderTransporterMap(window.__transporterPayload);
   } catch (e) {
-    transporterShowError("Map error: " + (e && e.message ? e.message : e));
+    const message = e && e.message ? e.message : String(e);
+    transporterShowError("Map error: " + message);
+    if (window.TransporterMapBridge) window.TransporterMapBridge.onMapError(message);
   }
 }
 window.renderTransporterMap = function(data) {
