@@ -16,10 +16,10 @@ import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
-import ng.transporter.model.PointsResponse
 import ng.transporter.model.SearchResult
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.User
+import ng.transporter.network.PointsResponse
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testSession
