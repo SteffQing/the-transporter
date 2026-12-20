@@ -29,7 +29,7 @@ you set real keys.
 
 On Windows without `make` or Docker: install PostgreSQL 16 with PostGIS, create the
 `transporter` user and `transporter` database (password `transporter`), then run
-`go run ./cmd/api` from `backend/` — every setting has a dev default.
+`go mod tidy && go run ./cmd/api` from `backend/` — every setting has a dev default.
 
 ## Try the app on a phone
 
