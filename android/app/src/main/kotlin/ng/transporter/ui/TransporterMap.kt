@@ -83,16 +83,17 @@ fun TransporterMap(
     }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val mapView = remember {
+    val mapView = remember(context) {
         MapLibre.getInstance(context)
-        MapView(context)
+        // Compose can enter after the Activity's ON_CREATE event has already fired.
+        // MapView must receive onCreate before getMapAsync is called.
+        MapView(context).also { it.onCreate(null) }
     }
     val holder = remember { MapHolder() }
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_CREATE -> mapView.onCreate(null)
                 Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
@@ -102,7 +103,23 @@ fun TransporterMap(
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+
+        // Registering an observer does not replay lifecycle events that happened
+        // before this composable entered composition. Bring the MapView up to the
+        // host's current state, then let the observer handle future transitions.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
+
+        onDispose {
+            lifecycle.removeObserver(observer)
+            // A screen can leave composition while its Activity is still resumed.
+            // Release the native view even when the host lifecycle has not stopped.
+            if (lifecycle.currentState != Lifecycle.State.DESTROYED) {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
+                mapView.onDestroy()
+            }
+        }
     }
 
     Box(modifier) {
