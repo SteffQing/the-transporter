@@ -64,6 +64,8 @@ fun DriverPublishRouteScreen(
                 routeOrigin = origin,
                 routeDestination = destination,
                 route = selected?.geometry?.map { LatLng(it.lat, it.lng) }.orEmpty(),
+                alternativeRoutes = s.routes.map { route -> route.geometry.map { LatLng(it.lat, it.lng) } },
+                selectedRouteIndex = s.selectedRouteIndex,
                 modifier = Modifier.fillMaxSize(),
             )
         }
