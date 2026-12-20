@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -90,6 +91,8 @@ class CodeViewModel @Inject constructor(
             } else {
                 navigateAfterAuth(session)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (mode == Routes.MODE_SIGNUP && verifiedSignupSession != null) {
                 _state.update {
@@ -117,6 +120,8 @@ class CodeViewModel @Inject constructor(
         _state.update { it.copy(loading = true, error = null) }
         try {
             completeSignup(session)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _state.update {
                 it.copy(
