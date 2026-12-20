@@ -43,7 +43,8 @@ enum class LocationField { FROM, TO }
  * can still be searched by name.
  */
 data class PickerState(val field: LocationField, val query: String = "") {
-    val prompt: String get() = if (field == LocationField.TO) "Where to?" else "Where from?"
+    // `this.field`: a bare `field` inside a getter is the backing-field keyword.
+    val prompt: String get() = if (this.field == LocationField.TO) "Where to?" else "Where from?"
     val freeText: String get() = query.trim()
 }
 
