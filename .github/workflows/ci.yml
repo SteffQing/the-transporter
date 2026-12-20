@@ -77,7 +77,7 @@ jobs:
     # (Emulator tests live in android-emulator.yml and only run on the `emulator` label.)
     runs-on: ubuntu-latest
     env:
-      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+      GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
     defaults:
       run:
         working-directory: android
@@ -89,13 +89,13 @@ jobs:
           java-version: "17"
           cache: gradle
       - name: JVM tests (unit, network, ViewModel, Compose UI via Robolectric)
-        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:testDebugUnitTest --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" :app:testDebugUnitTest --stacktrace
       - name: Compile instrumented (emulator) tests
-        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:assembleDebugAndroidTest --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" :app:assembleDebugAndroidTest --stacktrace
       - name: Build debug APK
-        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:assembleDebug --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" :app:assembleDebug --stacktrace
       - name: Build release AAB (Play) and APK
-        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:bundleRelease :app:assembleRelease --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" :app:bundleRelease :app:assembleRelease --stacktrace
       - name: Report artifact sizes
         if: always()
         run: |
