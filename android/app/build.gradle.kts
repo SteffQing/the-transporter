@@ -12,6 +12,10 @@ plugins {
 // -Ptransporter.apiBaseUrl=https://..., or (for CI-release builds) edit the GitHub
 // repository variable TRANSPORTER_API_BASE_URL. Retrofit needs a trailing slash,
 // so add one if it's missing.
+val mapProvider = providers.gradleProperty("transporter.mapProvider").getOrElse("google").trim().lowercase()
+require(mapProvider == "google" || mapProvider == "openmap") { "transporter.mapProvider must be google or openmap" }
+val googleMapsApiKey = providers.gradleProperty("transporter.googleMapsApiKey").getOrElse("").trim()
+
 val apiBaseUrl = providers.gradleProperty("transporter.apiBaseUrl").get().trim().let {
     if (it.endsWith("/")) it else "$it/"
 }
@@ -31,6 +35,8 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "MAP_PROVIDER", "\\"$mapProvider\\"")
+        manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = googleMapsApiKey
         buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("transporter.sentryDsn").getOrElse("")}\"")
     }
 
@@ -135,6 +141,7 @@ dependencies {
 
     // Map + location
     implementation(libs.maplibre)
+    implementation(libs.play.services.maps)
     implementation(libs.play.services.location)
 
     // Passkeys
