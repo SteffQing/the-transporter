@@ -207,7 +207,7 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 			}()
 			wg.Wait()
 		}
-		return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+		return Result{ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
 	}
 
 	// Compatibility path for older snap providers: snap first, then route.
@@ -216,7 +216,7 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+	return Result{ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
 }
 
 func (s *Service) snapOnRoute(ctx context.Context, snapper CorridorSnapper, lat, lng float64, route []Point) Stand {
