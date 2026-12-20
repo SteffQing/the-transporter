@@ -5,6 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -32,8 +36,9 @@ internal fun GoogleTransporterMap(
     route: List<LatLng> = emptyList(),
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val mapView = remember { MapView(androidx.compose.ui.platform.LocalContext.current).apply { onCreate(null) } }
-    var googleMap: GoogleMap? = remember { null }
+    val context = LocalContext.current
+    val mapView = remember(context) { MapView(context).apply { onCreate(null) } }
+    var googleMap by remember { mutableStateOf<GoogleMap?>(null) }
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -50,7 +55,6 @@ internal fun GoogleTransporterMap(
     }
     AndroidView(factory = {
         mapView.apply {
-            onCreate(null)
             getMapAsync { map ->
                 googleMap = map
                 map.uiSettings.isMapToolbarEnabled = false
