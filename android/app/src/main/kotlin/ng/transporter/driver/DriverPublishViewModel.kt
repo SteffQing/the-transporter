@@ -123,6 +123,7 @@ class DriverPublishViewModel @Inject constructor(
                     notes = s.notes,
                     approval = s.approval,
                     routeIndex = s.selectedRouteIndex,
+                    routeId = route.id,
                 ),
             )
         }.onSuccess { trip ->
