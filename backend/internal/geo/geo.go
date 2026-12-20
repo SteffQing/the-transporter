@@ -58,7 +58,12 @@ func NewProvider(provider, googleAPIKey, orsAPIKey, photonBaseURL string) Geocod
 	case "google":
 		if strings.TrimSpace(googleAPIKey) == "" { return nil }
 		return NewGooglePlaces(googleAPIKey)
-	case "pelias", "photon", "openmap", "":
+	case "photon":
+		if strings.TrimSpace(photonBaseURL) == "" || strings.EqualFold(strings.TrimRight(strings.TrimSpace(photonBaseURL), "/"), photonDemoURL) {
+			return nil
+		}
+		return NewPhoton(photonBaseURL)
+	case "pelias", "openmap", "":
 		return NewGeocoder(orsAPIKey, photonBaseURL)
 	default:
 		return nil
