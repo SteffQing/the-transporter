@@ -331,7 +331,7 @@ private fun ShareSlide(page: Int, pagerState: PagerState, reduced: Boolean, reve
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         RevealOnFirstView(page, 0, revealed, reduced) {
             ParallaxIllustration(page, pagerState, reduced) {
-                IntroMapArt(Modifier.fillMaxWidth().height(300.dp))
+                IntroMapArt(Modifier.fillMaxWidth().height(TSpace.introIllustrationHeight))
             }
         }
         Spacer(Modifier.height(TSpace.lg))
