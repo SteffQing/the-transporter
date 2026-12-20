@@ -41,6 +41,9 @@ Decided so far:
 - `network/TransporterApiTest` — request method/path/JSON body and response decoding for
   representative endpoints.
 - `ui/ComponentsTest` — every shared component and button state.
+- `ui/ScreenBackgroundRuleTest` (1) — every `*Screen.kt` uses `ScreenColumn` or
+  `fillMaxSize().background(TColor.…)` on its root, so route transitions can never
+  double-expose two screens.
 
 **Splash + onboarding flow** (rebuilt against the planned-trips API and the designs)
 - `onboarding/ValidationTest` (9) — email, name, Nigerian phone normalisation, seats,

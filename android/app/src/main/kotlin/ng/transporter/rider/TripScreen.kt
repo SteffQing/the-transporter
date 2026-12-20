@@ -1,5 +1,6 @@
 package ng.transporter.rider
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.PrimaryButton
+import ng.transporter.ui.TColor
 import ng.transporter.ui.TransporterMap
 import ng.transporter.model.TripStatus
 import ng.transporter.model.formatNaira
@@ -25,7 +27,7 @@ fun TripScreen(tripId: String, onDone: () -> Unit, vm: TripViewModel = hiltViewM
     val s by vm.state.collectAsStateWithLifecycle()
     val trip = s.trip
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(TColor.background)) {
         TransporterMap(
             points = listOfNotNull(s.pickup, s.dropoff),
             driver = s.driverLocation,

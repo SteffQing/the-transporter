@@ -2,6 +2,7 @@ package ng.transporter.driver
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.PrimaryButton
+import ng.transporter.ui.TColor
 import ng.transporter.ui.TransporterMap
 import ng.transporter.model.TripStatus
 import ng.transporter.model.formatNaira
@@ -29,7 +31,7 @@ fun DriverTripScreen(onDone: () -> Unit, vm: DriverTripViewModel = hiltViewModel
     val context = LocalContext.current
     val trip = s.trip
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(TColor.background)) {
         TransporterMap(points = listOfNotNull(s.pickup, s.dropoff), modifier = Modifier.weight(1f).fillMaxWidth())
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (trip == null) {

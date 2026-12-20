@@ -166,6 +166,14 @@ Implemented in `ui/Theme.kt` (buttons, badge, card), `ui/Forms.kt`
 (`AppTextField`, `OtpInput`, `StepProgress`, `BackButton`, `OrDivider`) and
 `ui/OnboardingArt.kt` (logo, illustrations, icons).
 
+- **Screen background (transition safety)**: every screen's root paints an
+  opaque, full-screen background. `ScreenColumn` does it (`TColor.background`);
+  custom roots call `.fillMaxSize().background(TColor.background)` (Splash:
+  `TColor.primary`). Never rely on the theme `Surface` behind the `NavHost`:
+  route transitions keep the outgoing screen visible (30% drift, 0.96 opacity)
+  while the incoming screen slides over it, so a transparent root makes the two
+  screens clash. Guarded by `ui/ScreenBackgroundRuleTest`.
+
 - **Primary button**: full width, 52dp tall, pill shape, `primary` fill,
   `bodyStrong` in `onPrimary`. Disabled: `surface` fill with `textMuted` label
   (see "Verify your Email" on `06-check-email.png`). Loading: spinner replaces

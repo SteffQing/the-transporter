@@ -181,11 +181,17 @@ fun Badge(text: String, tone: Tone, modifier: Modifier = Modifier) {
     )
 }
 
-/** Standard screen column with the 20dp screen margin. */
+/**
+ * Standard screen column: an opaque background + the 20dp screen margin.
+ * The opaque background is required for route transitions — the outgoing and
+ * incoming screens overlap while one slides over the other, so a transparent
+ * root double-exposes both screens. Screens with a custom root must paint
+ * `.fillMaxSize().background(...)` themselves (e.g. SplashScreen uses primary).
+ */
 @Composable
 fun ScreenColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = modifier.fillMaxSize().padding(TSpace.screen),
+        modifier = modifier.fillMaxSize().background(TColor.background).padding(TSpace.screen),
         verticalArrangement = Arrangement.spacedBy(TSpace.sm),
         content = content,
     )

@@ -77,6 +77,13 @@ Test plan and per-screen checklist: `TESTING.md`.
   → `driver/car` → `done/driver`. Returning (intro seen): `login` (passkey first, email
   code fallback). Session cleared in the dashboard area → back to `login`. The two
   dashboard screens are placeholders until the dashboard rebuild.
+- **Every screen paints its own opaque background** — rule: use `ScreenColumn`
+  (which fills `TColor.background`), or for a custom root put
+  `.fillMaxSize().background(TColor.background)` on the root container (`SplashScreen`
+  uses `TColor.primary`). Never rely on the `Surface` behind the `NavHost`: route
+  push/pop transitions keep the outgoing screen on screen (30% drift, 0.96 opacity)
+  while the incoming one slides over it, so a transparent root double-exposes both
+  screens. `ui/ScreenBackgroundRuleTest` fails CI if a `*Screen.kt` breaks this rule.
 - **Onboarding state**: `OnboardingDraft` (Hilt singleton) carries role, name, phone,
   email and privacy-notice version across the flow; `IntroStore` remembers the intro
   was seen. `CodeViewModel` saves the session, PATCHes name/phone, records the privacy

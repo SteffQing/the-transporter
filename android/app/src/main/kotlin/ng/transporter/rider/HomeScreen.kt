@@ -1,5 +1,6 @@
 package ng.transporter.rider
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.PrimaryButton
+import ng.transporter.ui.TColor
 import ng.transporter.ui.TransporterMap
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.formatNaira
@@ -38,7 +40,7 @@ fun HomeScreen(onTripStarted: (String) -> Unit, onDrive: () -> Unit, vm: HomeVie
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.openTrip.collect(onTripStarted) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(TColor.background)) {
         TransporterMap(
             points = s.points,
             selectedIds = setOfNotNull(s.pickup?.id, s.dropoff?.id),

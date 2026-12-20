@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +19,7 @@ import ng.transporter.ui.ErrorText
 import ng.transporter.ui.PasskeyArt
 import ng.transporter.ui.PrimaryButton
 import ng.transporter.ui.ScreenColumn
+import ng.transporter.ui.SecondaryButton
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
@@ -45,8 +45,6 @@ fun PasskeyOfferScreen(onNavigate: (String) -> Unit, vm: PasskeyOfferViewModel =
         ErrorText(s.error)
         Spacer(Modifier.weight(1f))
         PrimaryButton("Add passkey", { vm.addPasskey(activity) }, loading = s.adding)
-        TextButton(onClick = vm::skip, enabled = !s.adding) {
-            Text("Not now", style = TText.bodyStrong.copy(color = TColor.primary))
-        }
+        SecondaryButton("Not now", vm::skip, enabled = !s.adding)
     }
 }

@@ -128,7 +128,9 @@ fun IntroScreen(
         },
     )
 
-    Column(Modifier.fillMaxSize()) {
+    // Opaque root: the NavHost push/pop transition overlaps screens, so the
+    // outgoing Splash/Intro must be covered by this screen's own background.
+    Column(Modifier.fillMaxSize().background(TColor.background)) {
         IntroTopBar(page = s.page, pagerState = pagerState, onBack = vm::back, onSkip = vm::skip)
         HorizontalPager(
             state = pagerState,
