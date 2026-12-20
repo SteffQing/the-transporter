@@ -116,14 +116,14 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun steeringWheel_forDriver_switchesToDriving() {
+    fun steeringWheel_forDriver_switchesBackToRiding() {
         val api = FakeTransporterApi()
         api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
         var switched = false
         render(vm(api), onSwitchToDriver = { switched = true })
-        waitForText("Where to today?")
-        compose.onNodeWithContentDescription("Switch to driving").performClick()
         waitForText("Your driver workspace")
+        compose.onNodeWithContentDescription("Switch to riding").performClick()
+        waitForText("Where to today?")
         compose.waitForIdle()
         assertTrue(switched)
     }
