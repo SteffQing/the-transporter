@@ -40,6 +40,7 @@ import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
 import ng.transporter.driver.DriverTripScreen
 import ng.transporter.driver.DriverPublishRouteScreen
+import ng.transporter.driver.DriverRequestsScreen
 import ng.transporter.driver.LocationService
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.SessionState
@@ -297,6 +298,7 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 },
                 onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
                 onPublishTrip = { nav.navigate(Routes.driverPublishLocation()) },
+                onOpenDriverRequests = { id -> nav.navigate(Routes.driverRequests(id)) },
                 vm = vm,
             )
         }
@@ -319,6 +321,12 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                     }
                 },
             )
+        }
+        composable(
+            Routes.DRIVER_REQUESTS_PATTERN,
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) {
+            DriverRequestsScreen(onBack = { nav.popBackStack() })
         }
         composable(
             Routes.DRIVER_PUBLISH_ROUTE_PATTERN,
