@@ -254,7 +254,7 @@ class FakeTransporterApi : TransporterApi {
     var onReversePlace: suspend (Double, Double) -> ReversePlaceResponse = { _, _ -> ReversePlaceResponse() }
     var onRoute: suspend (Double, Double, Double, Double) -> RouteResponse = { _, _, _, _ -> RouteResponse() }
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
-    var onSearchTrips: suspend (String, String, String, Int, Double?, Double?, Double?, Double?) -> SearchResultsResponse = { _, _, _, _, _, _, _, _ ->
+    var onSearchTrips: suspend (String, String, String, Int, Double?, Double?, Double?, Double?, Int) -> SearchResultsResponse = { _, _, _, _, _, _, _, _, _ ->
         SearchResultsResponse()
     }
     var onPickupPoints: suspend (String?) -> PointsResponse = { PointsResponse(emptyList()) }
@@ -305,8 +305,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,
-        fromLat: Double?, fromLng: Double?, toLat: Double?, toLng: Double?,
-    ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats, fromLat, fromLng, toLat, toLng)
+        fromLat: Double?, fromLng: Double?, toLat: Double?, toLng: Double?, searchRadiusKm: Int,
+    ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats, fromLat, fromLng, toLat, toLng, searchRadiusKm)
     override suspend fun pickupPoints(city: String?): PointsResponse = onPickupPoints(city)
     override suspend fun quote(from: Long, to: Long, seats: Int): Quote = onQuote(from, to, seats)
     override suspend fun requestTrip(body: RequestTripBody): Trip = onRequestTrip(body)

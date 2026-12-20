@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import ng.transporter.model.PlannedStop
+import ng.transporter.model.RouteResponse
 import ng.transporter.model.SearchResult
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.testing.FakeTransporterApi
@@ -54,8 +55,8 @@ class SearchResultsViewModelTest {
     @Test
     fun load_queriesTripsWithTheRouteAndPickedCoordinates_andShowsResults() = runTest(dispatcher) {
         var args: List<Any?>? = null
-        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng ->
-            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng)
+        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng, radius ->
+            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng, radius)
             SearchResultsResponse(listOf(result()))
         }
         val vm = SearchResultsViewModel(
@@ -71,7 +72,7 @@ class SearchResultsViewModelTest {
         runCurrent()
         val s = vm.state.value
         assertEquals(
-            listOf<Any?>("Zariagi", "Minna", "2026-12-21", 2, 7.8123, 6.6393, 9.6139, 6.5569),
+            listOf<Any?>("Zariagi", "Minna", "2026-12-21", 2, 7.8123, 6.6393, 9.6139, 6.5569, 25),
             args,
         )
         assertEquals("Zariagi to Minna", s.routeTitle)
@@ -84,18 +85,55 @@ class SearchResultsViewModelTest {
     @Test
     fun load_withoutCoordinates_sendsNoCoordinates() = runTest(dispatcher) {
         var args: List<Any?>? = null
-        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng ->
-            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng)
+        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng, radius ->
+            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng, radius)
             SearchResultsResponse()
         }
         val vm = vm()
         runCurrent()
-        assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null), args)
+        assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null, 25), args)
+    }
+
+    @Test
+    fun selectingRideLoadsItsRouteAndMeetingPointsBeforeAnyDriverAcceptance() = runTest(dispatcher) {
+        var routeArgs: List<Double>? = null
+        api.onRoute = { fromLat, fromLng, toLat, toLng ->
+            routeArgs = listOf(fromLat, fromLng, toLat, toLng)
+            RouteResponse(distanceM = 12000)
+        }
+        val vm = vm()
+        runCurrent()
+        val original = result()
+        val selected = original.copy(
+            board = original.board.copy(lat = 7.8, lng = 6.7),
+            alight = original.alight.copy(lat = 9.6, lng = 6.5),
+        )
+        vm.selectTrip(selected)
+        runCurrent()
+        assertEquals(listOf(7.8, 6.7, 9.6, 6.5), routeArgs)
+        assertEquals("t1", vm.state.value.selectedTrip?.tripId)
+        assertEquals(12000, vm.state.value.selectedRoute?.distanceM)
+        assertFalse(vm.state.value.routeLoading)
+    }
+
+    @Test
+    fun changingPickupSearchRadiusRepeatsSearchWithNewRadius() = runTest(dispatcher) {
+        val radii = mutableListOf<Int>()
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, radius ->
+            radii += radius
+            SearchResultsResponse()
+        }
+        val vm = vm()
+        runCurrent()
+        vm.setSearchRadius(50)
+        runCurrent()
+        assertEquals(listOf(25, 50), radii)
+        assertEquals(50, vm.state.value.searchRadiusKm)
     }
 
     @Test
     fun load_failure_showsTheMessage() = runTest(dispatcher) {
-        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> throw IOException("offline") }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, _ -> throw IOException("offline") }
         val vm = vm()
         runCurrent()
         val s = vm.state.value
@@ -107,7 +145,7 @@ class SearchResultsViewModelTest {
     @Test
     fun retry_loadsAgainAfterAFailure() = runTest(dispatcher) {
         var fail = true
-        api.onSearchTrips = { _, _, _, _, _, _, _, _ ->
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, _ ->
             if (fail) throw IOException("offline") else SearchResultsResponse(listOf(result()))
         }
         val vm = vm()

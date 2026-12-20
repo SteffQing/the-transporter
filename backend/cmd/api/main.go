@@ -116,8 +116,30 @@ func run() error {
 		return err
 	}
 	moneySvc := money.NewService(pool, provider, box, rates)
-	geoSvc := geo.NewService(geo.NewGeocoder(cfg.ORSAPIKey, cfg.GeocoderBaseURL), geo.NewOverpass(cfg.OverpassURL))
-	routeSvc := routing.NewService(routing.NewRouter(cfg.ORSAPIKey, cfg.RoutingBaseURL, nil), routing.NewOverpass(cfg.OverpassURL))
+	if !strings.EqualFold(cfg.PlacesProvider, "google") && !strings.EqualFold(cfg.PlacesProvider, "pelias") && !strings.EqualFold(cfg.PlacesProvider, "photon") && !strings.EqualFold(cfg.PlacesProvider, "openmap") {
+		return errors.New("PLACES_PROVIDER must be google, pelias or photon")
+	}
+	if strings.EqualFold(cfg.PlacesProvider, "photon") && strings.TrimSpace(cfg.GeocoderBaseURL) == "" {
+		return errors.New("PLACES_PROVIDER=photon requires GEOCODER_BASE_URL")
+	}
+	places := geo.NewProvider(cfg.PlacesProvider, cfg.PlacesAPIKey, cfg.ORSAPIKey, cfg.GeocoderBaseURL)
+	if strings.EqualFold(cfg.PlacesProvider, "google") && cfg.PlacesAPIKey == "" {
+		return errors.New("PLACES_PROVIDER=google requires GOOGLE_PLACES_API_KEY")
+	}
+	geoSvc := geo.NewService(places, geo.NewOverpass(cfg.OverpassURL))
+	if !strings.EqualFold(cfg.RoutingProvider, "google") && !strings.EqualFold(cfg.RoutingProvider, "ors") && !strings.EqualFold(cfg.RoutingProvider, "openrouteservice") && !strings.EqualFold(cfg.RoutingProvider, "osrm") {
+		return errors.New("ROUTING_PROVIDER must be google, ors or osrm")
+	}
+	router := routing.NewRouterWithProvider(cfg.RoutingProvider, cfg.RoutesAPIKey, cfg.ORSAPIKey, cfg.RoutingBaseURL, nil)
+	if strings.EqualFold(cfg.RoutingProvider, "osrm") && cfg.RoutingBaseURL == "" {
+		return errors.New("ROUTING_PROVIDER=osrm requires ROUTING_BASE_URL")
+	}
+	if strings.EqualFold(cfg.RoutingProvider, "google") && cfg.RoutesAPIKey == "" {
+		return errors.New("ROUTING_PROVIDER=google requires GOOGLE_ROUTES_API_KEY")
+	}
+// Route providers snap selected coordinates to their own road network.
+	// The retired pickup-point feature no longer needs a separate Overpass snap.
+	routeSvc := routing.NewService(router, nil)
 	consents := consent.NewService(pool)
 	var hosted identity.Provider
 	switch cfg.IdentityProvider {

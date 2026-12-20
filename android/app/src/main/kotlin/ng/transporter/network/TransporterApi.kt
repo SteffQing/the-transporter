@@ -85,6 +85,7 @@ interface TransporterApi {
         @Query("from_lng") fromLng: Double? = null,
         @Query("to_lat") toLat: Double? = null,
         @Query("to_lng") toLng: Double? = null,
+        @Query("search_radius_km") searchRadiusKm: Int = 25,
     ): SearchResultsResponse
 
     // ---- trips (old on-demand placeholders; replaced as screens are rebuilt) ----

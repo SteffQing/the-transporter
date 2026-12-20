@@ -190,6 +190,7 @@ type SearchQuery struct {
 	ToCity   string `json:"to_city"`
 	Date     string `json:"date"` // YYYY-MM-DD, Lagos time
 	Seats    int    `json:"seats"`
+	SearchRadiusKm int `json:"search_radius_km"` // pickup search horizon; destination matching stays fixed
 	// Optional coordinates of the places the passenger picked. When set, stops
 	// within stopMatchRadiusM also match (in addition to the city names).
 	FromLat, FromLng *float64 `json:"-"`
@@ -227,6 +228,12 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 	}
 	if q.Seats < 1 {
 		q.Seats = 1
+	}
+	if q.SearchRadiusKm == 0 {
+		q.SearchRadiusKm = 25
+	}
+	if q.SearchRadiusKm < 5 || q.SearchRadiusKm > 100 {
+		return nil, httpx.BadRequest("search_radius_km must be between 5 and 100")
 	}
 	matches, err := s.store.search(ctx, q, day, day.Add(24*time.Hour))
 	if err != nil {

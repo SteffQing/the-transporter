@@ -52,6 +52,24 @@ const photonDemoURL = "https://photon.komoot.io"
 // NewGeocoder picks the place lookup: a self-hosted Photon when a Photon URL
 // other than the public komoot demo is set, otherwise HeiGIT Pelias with the
 // ORS key. Returns nil when neither is available.
+// NewProvider selects the place provider independently from map tiles and routing.
+func NewProvider(provider, googleAPIKey, orsAPIKey, photonBaseURL string) Geocoder {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "google":
+		if strings.TrimSpace(googleAPIKey) == "" { return nil }
+		return NewGooglePlaces(googleAPIKey)
+	case "photon":
+		if strings.TrimSpace(photonBaseURL) == "" || strings.EqualFold(strings.TrimRight(strings.TrimSpace(photonBaseURL), "/"), photonDemoURL) {
+			return nil
+		}
+		return NewPhoton(photonBaseURL)
+	case "pelias", "openmap", "":
+		return NewGeocoder(orsAPIKey, photonBaseURL)
+	default:
+		return nil
+	}
+}
+
 func NewGeocoder(orsAPIKey, photonBaseURL string) Geocoder {
 	base := strings.TrimRight(strings.TrimSpace(photonBaseURL), "/")
 	if base != "" && !strings.EqualFold(base, photonDemoURL) {
@@ -335,7 +353,11 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 		userState              string
 		wg                     sync.WaitGroup
 	)
-	if s.g != nil && lat != nil && lng != nil {
+	singlePass := false
+	if g, ok := s.g.(interface{ SinglePassSearch() bool }); ok {
+		singlePass = g.SinglePassSearch()
+	}
+	if s.g != nil && !singlePass && lat != nil && lng != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -346,7 +368,11 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+			if singlePass {
+				national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+			} else {
+				national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+			}
 		}()
 	}
 	if s.osm != nil {
@@ -356,7 +382,7 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 			osm = s.osm.Places(searchCtx, q, lat, lng, osmLimit)
 		}()
 	}
-	if lat != nil && lng != nil && s.g != nil {
+	if lat != nil && lng != nil && s.g != nil && !singlePass {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -367,7 +393,7 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 	}
 	wg.Wait()
 
-	if s.g != nil && scopedErr != nil && nationalErr != nil && len(osm) == 0 {
+	if s.g != nil && nationalErr != nil && (singlePass || scopedErr != nil) && len(osm) == 0 {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, errors.Join(scopedErr, nationalErr))
 	}
 	// Give the first OSM hit its LGA/state so it ranks with the Pelias places.

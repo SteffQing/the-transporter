@@ -254,6 +254,70 @@ func TestOverpassNearestGivesUpQuietly(t *testing.T) {
 	}
 }
 
+func TestOverpassNearestOnRouteRejectsNearbyRoadsOutsideCorridor(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		query = r.PostForm.Get("data")
+		_, _ = w.Write([]byte(`{"elements":[
+			{"type":"way","tags":{"highway":"primary","name":"Near but off route"},"geometry":[{"lat":7.80,"lon":6.79},{"lat":7.80,"lon":6.80}]},
+			{"type":"way","tags":{"highway":"trunk","ref":"A2"},"geometry":[{"lat":7.85,"lon":6.69},{"lat":7.85,"lon":6.71}]},
+			{"type":"way","tags":{"highway":"primary","name":"Restricted road","motor_vehicle":"no"},"geometry":[{"lat":7.86,"lon":6.69},{"lat":7.86,"lon":6.71}]}
+		]}`))
+	}))
+	defer srv.Close()
+	o := NewOverpass(srv.URL)
+	o.Client = srv.Client()
+	route := []Point{{Lat: 7.80, Lng: 6.70}, {Lat: 7.90, Lng: 6.70}}
+	stand, ok := o.NearestOnRoute(context.Background(), 7.80, 6.80, route)
+	if !ok {
+		t.Fatal("expected an accessible road along the route")
+	}
+	if stand.Ref != "A2" || stand.Lat != 7.85 {
+		t.Fatalf("stand = %+v, want the on-corridor A2 segment", stand)
+	}
+	if strings.Contains(stand.Highway, "Restricted") || !strings.Contains(query, "trunk|primary|secondary") ||
+		!strings.Contains(query, "motor_vehicle") || strings.Contains(query, "motorway|") {
+		t.Fatalf("unexpected selected road/query: stand=%+v query=%q", stand, query)
+	}
+}
+
+type fakeCorridorSnapper struct {
+	calls int
+	stands map[string]Stand
+	route []Point
+}
+
+func (f *fakeCorridorSnapper) Nearest(_ context.Context, lat, lng float64) (Stand, bool) {
+	return Stand{}, false
+}
+
+func (f *fakeCorridorSnapper) NearestOnRoute(_ context.Context, lat, lng float64, route []Point) (Stand, bool) {
+	f.calls++
+	f.route = append([]Point(nil), route...)
+	stand, ok := f.stands[fmt.Sprintf("%.2f,%.2f", lat, lng)]
+	return stand, ok
+}
+
+func TestServiceUsesRouteCorridorForMeetingPoints(t *testing.T) {
+	geometry := []Point{{Lat: 7.8, Lng: 6.7}, {Lat: 8.2, Lng: 6.8}, {Lat: 9.6, Lng: 6.5}}
+	router := &fakeRouter{route: Route{DistanceM: 200000, DurationS: 9000, Geometry: geometry}}
+	snapper := &fakeCorridorSnapper{stands: map[string]Stand{
+		"7.81,6.71": {Lat: 7.82, Lng: 6.70, Highway: "Primary road"},
+		"9.61,6.51": {Lat: 9.60, Lng: 6.50, Highway: "Trunk road"},
+	}}
+	got, err := NewService(router, snapper).Route(context.Background(), 7.81, 6.71, 9.61, 6.51)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if router.callCnt != 1 || router.calls[0] != [4]float64{7.81, 6.71, 9.61, 6.51} {
+		t.Fatalf("router calls=%d args=%v; want one route from the original passenger points", router.callCnt, router.calls)
+	}
+	if snapper.calls != 2 || len(snapper.route) != len(geometry) || got.From.Highway != "Primary road" || got.To.Highway != "Trunk road" {
+		t.Fatalf("corridor snaps=%d route=%v result=%+v", snapper.calls, snapper.route, got)
+	}
+}
+
 type fakeRouter struct {
 	mu      sync.Mutex
 	calls   [][4]float64
