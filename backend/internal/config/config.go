@@ -72,11 +72,10 @@ type Config struct {
 	PasskeyOrigins string // comma-separated
 
 	// Map/location provider switches. Values are independently selectable.
-	MapProvider   string
-	PlacesProvider string
-	PlacesAPIKey string
+	PlacesProvider  string
+	PlacesAPIKey    string
 	RoutingProvider string
-	RoutesAPIKey string
+	RoutesAPIKey    string
 
 	// Routing (driver ETA to the pickup point). ORS_API_KEY is the
 	// OpenRouteService key; an empty RoutingBaseURL means the hosted ORS API.
@@ -139,7 +138,6 @@ func Load() (Config, error) {
 		PasskeyRPID:      get("PASSKEY_RP_ID", "localhost"),
 		PasskeyRPName:    get("PASSKEY_RP_NAME", "Transporter"),
 		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),
-		MapProvider:      get("MAP_PROVIDER", "openmap"),
 		PlacesProvider:  get("PLACES_PROVIDER", "pelias"),
 		PlacesAPIKey:     get("GOOGLE_PLACES_API_KEY", ""),
 		RoutingProvider:  get("ROUTING_PROVIDER", "ors"),
