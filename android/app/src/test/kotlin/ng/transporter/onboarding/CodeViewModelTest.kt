@@ -302,6 +302,32 @@ class CodeViewModelTest {
         assertEquals(Routes.passkeyOffer(Routes.NEXT_DONE_RIDER), vm.navigate.first())
     }
 
+    @Test
+    fun signupConsentFailure_doesNotNavigateAndCanRetrySetup() = runTest(dispatcher) {
+        api.onVerifyOtp = { testSession(role = "rider") }
+        api.onUpdateMe = { ng.transporter.testing.testUser() }
+        var consentAttempts = 0
+        api.onAcceptConsent = {
+            consentAttempts++
+            if (consentAttempts == 1) throw IOException("offline")
+        }
+        val vm = vm()
+        enterCode(vm)
+        vm.verify()
+        runCurrent()
+
+        assertTrue(vm.state.value.signupRetryPending)
+        assertEquals(1, consentAttempts)
+        assertNull(vm.navigate.firstOrNull())
+
+        vm.retrySignupSetup()
+        runCurrent()
+
+        assertEquals(2, consentAttempts)
+        assertFalse(vm.state.value.signupRetryPending)
+        assertEquals(Routes.passkeyOffer(Routes.NEXT_DONE_RIDER), vm.navigate.first())
+    }
+
     private fun http401(): HttpException =
         HttpException(retrofit2.Response.error<Any>(401, """{"error":{"message":"invalid or expired code"}}""".toResponseBody()))
 }
