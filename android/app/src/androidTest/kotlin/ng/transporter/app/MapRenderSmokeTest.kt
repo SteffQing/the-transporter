@@ -1,5 +1,8 @@
 package ng.transporter.app
 
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,18 +15,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Runs on the labelled GitHub emulator workflow. This mounts the real MapLibre
- * native view, fetches the OpenFreeMap style and waits for its style callback.
- * A blank/failed map therefore fails the PR check instead of passing on app launch.
+ * A dedicated host prevents the test from calling setContent a second time on
+ * MainActivity, which owns the real app navigation content.
  */
-@RunWith(AndroidJUnit4::class)
-class MapRenderSmokeTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
-
-    @Test
-    fun mapLibreLoadsItsStyleOnTheEmulator() {
-        compose.setContent {
+class MapRenderTestActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
             TransporterTheme {
                 TransporterMap(
                     points = emptyList(),
@@ -31,10 +29,30 @@ class MapRenderSmokeTest {
                 )
             }
         }
+    }
+}
 
-        compose.waitUntil(timeoutMillis = 45_000) {
-            compose.onAllNodesWithContentDescription("Map loaded").fetchSemanticsNodes().isNotEmpty()
+/**
+ * Runs on the labelled GitHub emulator workflow. It launches a dedicated
+ * Activity containing the real MapLibre native view and waits for the remote
+ * OpenFreeMap style callback. It deliberately does not replace app content.
+ */
+@RunWith(AndroidJUnit4::class)
+class MapRenderSmokeTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MapRenderTestActivity>()
+
+    @Test
+    fun mapLibreLoadsItsStyleOnTheEmulator() {
+        compose.waitUntil(timeoutMillis = 60_000) {
+            compose.onAllNodesWithContentDescription("Map loaded")
+                .fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue(compose.onAllNodesWithContentDescription("Map loaded").fetchSemanticsNodes().isNotEmpty())
+
+        assertTrue(
+            "MapLibre did not report a loaded OpenFreeMap style within 60 seconds",
+            compose.onAllNodesWithContentDescription("Map loaded")
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
     }
 }
