@@ -6,6 +6,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
@@ -15,6 +23,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -43,6 +53,9 @@ import ng.transporter.onboarding.SplashScreen
 import ng.transporter.onboarding.YourCarScreen
 import ng.transporter.rider.HomeScreen
 import ng.transporter.rider.TripScreen
+import ng.transporter.ui.LocalReducedMotion
+import ng.transporter.ui.Motion
+import ng.transporter.ui.TMotion
 import ng.transporter.ui.TransporterTheme
 import javax.inject.Inject
 
@@ -100,7 +113,44 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         }
     }
 
-    NavHost(navController = nav, startDestination = Routes.SPLASH) {
+    // Route transitions (DESIGN.md §3.5): push enters from the right over slow/standard
+    // while the outgoing screen drifts 30% left and dims to 0.96 opacity. Pop reverses
+    // it in 0.7x the time. Reduced motion is an opacity-only fade at `fast`.
+    val reduced = LocalReducedMotion.current
+    val pushSlide = tween<IntOffset>(durationMillis = TMotion.Duration.slow, easing = Motion.standard)
+    val popSlide = tween<IntOffset>(durationMillis = (TMotion.Duration.slow * 0.7f).toInt(), easing = Motion.standard)
+    val pushFade = tween<Float>(durationMillis = TMotion.Duration.slow, easing = Motion.standard)
+    val popFade = tween<Float>(durationMillis = (TMotion.Duration.slow * 0.7f).toInt(), easing = Motion.standard)
+    val reducedFade = tween<Float>(durationMillis = TMotion.Duration.fast, easing = Motion.standard)
+    val pushEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+        if (reduced) fadeIn(reducedFade) else slideInHorizontally(pushSlide) { it }
+    }
+    val pushExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+        if (reduced) {
+            fadeOut(reducedFade)
+        } else {
+            slideOutHorizontally(pushSlide) { -(it * 0.3f).toInt() } + fadeOut(pushFade, targetAlpha = 0.96f)
+        }
+    }
+    val popEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+        if (reduced) {
+            fadeIn(reducedFade)
+        } else {
+            slideInHorizontally(popSlide) { -(it * 0.3f).toInt() } + fadeIn(popFade, initialAlpha = 0.96f)
+        }
+    }
+    val popExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+        if (reduced) fadeOut(reducedFade) else slideOutHorizontally(popSlide) { it }
+    }
+
+    NavHost(
+        navController = nav,
+        startDestination = Routes.SPLASH,
+        enterTransition = pushEnter,
+        exitTransition = pushExit,
+        popEnterTransition = popEnter,
+        popExitTransition = popExit,
+    ) {
         composable(Routes.SPLASH) {
             SplashScreen(onFinished = { route ->
                 nav.navigate(route) { popUpTo(Routes.SPLASH) { inclusive = true } }

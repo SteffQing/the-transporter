@@ -5,9 +5,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,8 +54,10 @@ import ng.transporter.ui.BackButton
 import ng.transporter.ui.Badge
 import ng.transporter.ui.Card
 import ng.transporter.ui.IntroMapArt
+import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
 import ng.transporter.ui.PrimaryButton
+import ng.transporter.ui.pressFeedback
 import ng.transporter.ui.RoleIcon
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TMotion
@@ -63,7 +67,6 @@ import ng.transporter.ui.TText
 import ng.transporter.ui.TTouch
 import ng.transporter.ui.Tone
 import ng.transporter.ui.TrustCardsArt
-import ng.transporter.ui.rememberReducedMotion
 
 /** DESIGN.md §3.4.2: the outgoing step translates at -20% of the distance. */
 private const val OUTGOING_PARALLAX = 0.2f
@@ -90,7 +93,7 @@ fun IntroScreen(
     LaunchedEffect(Unit) { vm.signup.collect { onSignup() } }
     BackHandler(enabled = s.page > IntroState.SHARE_PAGE) { vm.back() }
 
-    val reduced = rememberReducedMotion()
+    val reduced = LocalReducedMotion.current
     val pagerState = rememberPagerState(initialPage = s.page, pageCount = { IntroState.PAGE_COUNT })
     val revealed = remember { mutableStateMapOf<Int, Boolean>() }
 
@@ -394,8 +397,11 @@ private fun RoleCard(
     onClick: () -> Unit,
     badge: String? = null,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.card)).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.card))
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+            .pressFeedback(interaction),
     ) {
         Card(selected = selected) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {

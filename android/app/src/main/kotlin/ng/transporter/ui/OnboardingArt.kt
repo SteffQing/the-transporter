@@ -1,5 +1,7 @@
 package ng.transporter.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +16,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -21,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -71,9 +77,19 @@ fun TransporterMark(
     }
 }
 
-/** Gradient check circle used on the Done screens. */
+/**
+ * Gradient check circle used on the Done screens. The checkmark draws over
+ * `deliberate` (520ms) with `emphasized` (DESIGN.md §3.6); with reduced motion
+ * it is drawn immediately.
+ */
 @Composable
 fun CheckCircleArt(modifier: Modifier = Modifier, diameter: Dp = 88.dp) {
+    val reduced = LocalReducedMotion.current
+    val draw = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(reduced) {
+        if (reduced) draw.snapTo(1f)
+        else draw.animateTo(1f, tween(durationMillis = TMotion.Duration.deliberate, easing = Motion.emphasized))
+    }
     Box(
         modifier.size(diameter).background(TColor.primaryTint, CircleShape).padding(10.dp)
             .background(gradientBrush(TGradient.glow), CircleShape)
@@ -86,10 +102,16 @@ fun CheckCircleArt(modifier: Modifier = Modifier, diameter: Dp = 88.dp) {
                 lineTo(size.width * 0.40f, size.height * 0.88f)
                 lineTo(size.width * 0.95f, size.height * 0.15f)
             }
-            drawPath(
-                path, TColor.onPrimary,
-                style = Stroke(width = size.width * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
+            if (draw.value > 0f) {
+                val measure = PathMeasure()
+                measure.setPath(path, false)
+                val drawn = Path()
+                measure.getSegment(0f, measure.length * draw.value, drawn, true)
+                drawPath(
+                    drawn, TColor.onPrimary,
+                    style = Stroke(width = size.width * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
         }
     }
 }

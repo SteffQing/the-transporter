@@ -1,6 +1,11 @@
 package ng.transporter.ui
 
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,7 +44,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +67,16 @@ fun AppTextField(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    // Focus ring fades in `fast` (DESIGN.md §3.6); it never animates on page load.
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            error -> TColor.danger
+            focused -> TColor.primary
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = TMotion.Duration.fast, easing = Motion.standard),
+        label = "fieldFocusRing",
+    )
     Column(modifier) {
         Text(label, style = TText.bodyStrong)
         Spacer(Modifier.height(TSpace.xs))
@@ -79,15 +96,7 @@ fun AppTextField(
                 Box(
                     Modifier.fillMaxSize()
                         .background(TColor.field, RoundedCornerShape(TRadius.pill))
-                        .border(
-                            1.5.dp,
-                            when {
-                                error -> TColor.danger
-                                focused -> TColor.primary
-                                else -> Color.Transparent
-                            },
-                            RoundedCornerShape(TRadius.pill),
-                        )
+                        .border(1.5.dp, borderColor, RoundedCornerShape(TRadius.pill))
                         .padding(horizontal = TSpace.lg),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -110,18 +119,24 @@ fun OtpInput(code: String, onCodeChange: (String) -> Unit, error: Boolean = fals
             repeat(6) { i ->
                 val digit = code.getOrNull(i)?.toString().orEmpty()
                 val active = i == code.length && !error
+                val cellColor by animateColorAsState(
+                    targetValue = if (error) TColor.dangerTint else TColor.field,
+                    animationSpec = tween(durationMillis = TMotion.Duration.fast, easing = Motion.standard),
+                    label = "otpCell$i",
+                )
+                val cellBorder by animateColorAsState(
+                    targetValue = when {
+                        error -> TColor.danger
+                        active -> TColor.primary
+                        else -> Color.Transparent
+                    },
+                    animationSpec = tween(durationMillis = TMotion.Duration.fast, easing = Motion.standard),
+                    label = "otpBorder$i",
+                )
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
-                        .background(if (error) TColor.dangerTint else TColor.field, RoundedCornerShape(TRadius.button))
-                        .border(
-                            1.5.dp,
-                            when {
-                                error -> TColor.danger
-                                active -> TColor.primary
-                                else -> Color.Transparent
-                            },
-                            RoundedCornerShape(TRadius.button),
-                        ),
+                        .background(cellColor, RoundedCornerShape(TRadius.button))
+                        .border(1.5.dp, cellBorder, RoundedCornerShape(TRadius.button)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (digit.isNotEmpty()) {
@@ -146,13 +161,34 @@ fun OtpInput(code: String, onCodeChange: (String) -> Unit, error: Boolean = fals
 /** Bars + "1/3" step counter shown on the signup steps. */
 @Composable
 fun StepProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
+    val reduced = LocalReducedMotion.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(0.55f), horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
             repeat(total) { i ->
+                // The active segment fills over `base` with `standard` (transform-only);
+                // reduced motion jumps straight to the new value.
+                val fill by animateFloatAsState(
+                    targetValue = if (i < current) 1f else 0f,
+                    animationSpec = if (reduced) {
+                        snap<Float>()
+                    } else {
+                        tween<Float>(durationMillis = TMotion.Duration.base, easing = Motion.standard)
+                    },
+                    label = "stepFill$i",
+                )
                 Box(
                     Modifier.weight(1f).height(4.dp)
-                        .background(if (i < current) TColor.primary else TColor.border, RoundedCornerShape(TRadius.pill)),
-                )
+                        .background(TColor.border, RoundedCornerShape(TRadius.pill)),
+                ) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = fill
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
+                            .background(TColor.primary, RoundedCornerShape(TRadius.pill)),
+                    )
+                }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -163,9 +199,11 @@ fun StepProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
 /** Round surface button with a chevron, 44dp touch target. */
 @Composable
 fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier.size(TTouch.min).clip(CircleShape).background(TColor.surface)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+            .pressFeedback(interaction)
             .semantics { contentDescription = "Back" },
         contentAlignment = Alignment.Center,
     ) {

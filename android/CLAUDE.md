@@ -108,8 +108,12 @@ Test plan and per-screen checklist: `TESTING.md`.
   `TMotion.Duration.*`, `TMotion.Distance.*`, `TMotion.stagger` etc. and the helpers in
   `ui/Motion.kt` (`Motion.standard`, `Motion.emphasized`, ...). Read
   `rememberReducedMotion()` and collapse durations to `TMotion.Duration.reduced`, drop
-  transforms and keep opacity only when it is true. Onboarding's intro pager
-  (`IntroScreen.kt`) is the reference implementation of §3.4.
+  transforms and keep opacity only when it is true. `TransporterTheme` provides it as
+  `LocalReducedMotion`. Onboarding's intro pager (`IntroScreen.kt`) is the reference
+  implementation of §3.4. Route push/pop transitions live on the `NavHost` in
+  `MainActivity.kt` (§3.5, reduced motion = fade `fast`); shared buttons, BackButton and
+  RoleCard use `pressFeedback` (§3.6); focus rings and cards fade `fast`; `StepProgress`
+  fills over `base`; `CheckCircleArt` draws the checkmark over `deliberate`.
 
 ## Size & performance (low- and mid-range Android phones)
 

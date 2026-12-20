@@ -1,7 +1,10 @@
 package ng.transporter.ui
 
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -23,6 +26,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -99,15 +105,20 @@ fun TransporterTheme(content: @Composable () -> Unit) {
         medium = RoundedCornerShape(TRadius.card),
         large = RoundedCornerShape(TRadius.card),
     )
-    MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+    val reducedMotion = rememberReducedMotion()
+    CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
+        MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+    }
 }
 
 /** The one blue action on a screen: 52dp tall, pill shape (design core). */
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, loading: Boolean = false, enabled: Boolean = true) {
+    val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
+        interactionSource = interaction,
         shape = RoundedCornerShape(TRadius.pill),
         colors = ButtonDefaults.buttonColors(
             containerColor = TColor.primary,
@@ -115,7 +126,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
             disabledContainerColor = TColor.surface,
             disabledContentColor = TColor.textMuted,
         ),
-        modifier = modifier.fillMaxWidth().height(TTouch.primaryButton),
+        modifier = modifier.fillMaxWidth().height(TTouch.primaryButton).pressFeedback(interaction, enabled = enabled && !loading),
     ) {
         if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TColor.onPrimary)
         else Text(text, style = TText.bodyStrong.copy(color = if (enabled) TColor.onPrimary else TColor.textMuted))
@@ -125,12 +136,14 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 /** White with a blue outline, pill shape, same height as the primary button. */
 @Composable
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
+    val interaction = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled && !loading,
+        interactionSource = interaction,
         shape = RoundedCornerShape(TRadius.pill),
         border = BorderStroke(1.5.dp, if (enabled) TColor.primary else TColor.border),
-        modifier = modifier.fillMaxWidth().height(TTouch.primaryButton),
+        modifier = modifier.fillMaxWidth().height(TTouch.primaryButton).pressFeedback(interaction, enabled = enabled && !loading),
     ) {
         if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TColor.primary)
         else Text(text, style = TText.bodyStrong.copy(color = if (enabled) TColor.primary else TColor.textMuted))
@@ -140,7 +153,12 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 /** Red text, only for cancellations. */
 @Composable
 fun DestructiveButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.height(TTouch.min)) {
+    val interaction = remember { MutableInteractionSource() }
+    TextButton(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.height(TTouch.min).pressFeedback(interaction),
+    ) {
         Text(text, style = TText.bodyStrong.copy(color = TColor.danger))
     }
 }
@@ -173,14 +191,19 @@ fun ScreenColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope
     )
 }
 
-/** Cloud-surface card with a Line border, radius 16. */
+/** Cloud-surface card with a Line border, radius 16. Selection border fades over `fast`. */
 @Composable
 fun Card(modifier: Modifier = Modifier, selected: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) TColor.primary else TColor.border,
+        animationSpec = tween(durationMillis = TMotion.Duration.fast, easing = Motion.standard),
+        label = "cardSelectionBorder",
+    )
     androidx.compose.material3.Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(TRadius.card),
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = TColor.surface),
-        border = BorderStroke(1.dp, if (selected) TColor.primary else TColor.border),
+        border = BorderStroke(1.dp, borderColor),
     ) { Column(Modifier.padding(TSpace.md), verticalArrangement = Arrangement.spacedBy(TSpace.xs), content = content) }
 }
 

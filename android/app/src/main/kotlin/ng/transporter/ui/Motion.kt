@@ -2,16 +2,28 @@ package ng.transporter.ui
 
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 
 /**
  * Motion helpers over the generated TMotion tokens (root DESIGN.md section 3).
@@ -27,6 +39,13 @@ object Motion {
     val outExpo: Easing get() = ease(TMotion.Ease.outExpo)
     val inOutCubic: Easing get() = ease(TMotion.Ease.inOutCubic)
     val outQuad: Easing get() = ease(TMotion.Ease.outQuad)
+
+    /** Damping ratio implied by the spring tokens (damping / (2 * sqrt(stiffness * mass))). */
+    val springDampingRatio: Float
+        get() = TMotion.Spring.damping / (2f * sqrt(TMotion.Spring.stiffness * TMotion.Spring.mass))
+
+    /** The gesture/release spring built from the spring tokens. */
+    fun springBack() = spring<Float>(dampingRatio = springDampingRatio, stiffness = TMotion.Spring.stiffness)
 
     /**
      * True when the OS "Remove animations" setting is on, i.e. the animator
@@ -44,4 +63,65 @@ fun rememberReducedMotion(): Boolean {
     var reduced by remember { mutableStateOf(Motion.isReducedMotion(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { reduced = Motion.isReducedMotion(context) }
     return reduced
+}
+
+/** Provided once by TransporterTheme so every composable shares one reduced-motion read. */
+val LocalReducedMotion = staticCompositionLocalOf { false }
+
+/**
+ * DESIGN.md §3.6 press micro-interaction: scale to 0.98 and opacity 0.9 over
+ * `instant` (outQuad), then spring back on release. With reduced motion the
+ * transform is dropped — opacity only, at the `reduced` duration.
+ */
+@Composable
+fun Modifier.pressFeedback(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    reduced: Boolean = LocalReducedMotion.current,
+): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale = remember { Animatable(1f) }
+    val alpha = remember { Animatable(1f) }
+    LaunchedEffect(pressed, enabled, reduced) {
+        coroutineScope {
+            launch {
+                if (pressed && enabled) {
+                    scale.animateTo(
+                        targetValue = if (reduced) 1f else TMotion.Scale.press,
+                        animationSpec = tween(
+                            durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.instant,
+                            easing = Motion.outQuad,
+                        ),
+                    )
+                } else if (reduced) {
+                    scale.snapTo(1f)
+                } else {
+                    scale.animateTo(1f, Motion.springBack(), initialVelocity = scale.velocity)
+                }
+            }
+            launch {
+                if (pressed && enabled) {
+                    alpha.animateTo(
+                        targetValue = 0.9f,
+                        animationSpec = tween(
+                            durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.instant,
+                        ),
+                    )
+                } else {
+                    alpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.fast,
+                            easing = Motion.standard,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+        alpha = alpha.value
+    }
 }
