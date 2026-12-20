@@ -307,7 +307,7 @@ private fun ResultCard(r: SearchResult, onClick: () -> Unit) {
             )
         }
         Box(
-            Modifier.width(104.dp).fillMaxHeight(),
+            Modifier.width(104.dp).height(56.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
