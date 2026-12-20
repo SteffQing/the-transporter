@@ -377,7 +377,7 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 			osm = s.osm.Places(searchCtx, q, lat, lng, osmLimit)
 		}()
 	}
-	if lat != nil && lng != nil && s.g != nil {
+	if lat != nil && lng != nil && s.g != nil && !singlePass {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
