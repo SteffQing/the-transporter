@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
@@ -43,7 +44,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.model.LatLng
 import ng.transporter.model.SearchResult
 import ng.transporter.model.formatNaira
-import ng.transporter.model.formatStopTime
 import ng.transporter.model.parseStopTime
 import ng.transporter.model.formatDistance
 import ng.transporter.ui.AppIcon
@@ -72,6 +72,7 @@ private enum class ResultsMode { Loading, Error, Empty, Results }
  * The first stage is a compact trip picker; the second stage is the map-led
  * rendezvous preview shown only after a driver is selected.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchResultsScreen(onBack: () -> Unit, vm: SearchResultsViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
