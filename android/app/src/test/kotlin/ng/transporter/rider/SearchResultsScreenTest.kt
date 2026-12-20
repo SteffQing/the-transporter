@@ -76,7 +76,7 @@ class SearchResultsScreenTest {
     @Test
     fun manualApproval_showsNoInstantBadge() {
         val api = FakeTransporterApi()
-        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> SearchResultsResponse(listOf(result("manual"))) }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, _ -> SearchResultsResponse(listOf(result("manual"))) }
         render(vm(api))
         waitForText("₦7,500")
         compose.onNodeWithText("Adebayo O. · 2 seats left").assertExists()
