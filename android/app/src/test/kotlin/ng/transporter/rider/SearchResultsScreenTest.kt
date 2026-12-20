@@ -58,7 +58,7 @@ class SearchResultsScreenTest {
     fun loading_showsSkeletonCards_thenResultsInTheProductPickerLayout() {
         val gate = CompletableDeferred<SearchResultsResponse>()
         val api = FakeTransporterApi()
-        api.onSearchTrips = { _, _, _, _ -> gate.await() }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> gate.await() }
         render(vm(api))
         compose.waitUntil(timeoutMillis = 4_000) {
             compose.onAllNodesWithTag("result_skeleton").fetchSemanticsNodes().isNotEmpty()
@@ -76,7 +76,7 @@ class SearchResultsScreenTest {
     @Test
     fun manualApproval_showsNoInstantBadge() {
         val api = FakeTransporterApi()
-        api.onSearchTrips = { _, _, _, _ -> SearchResultsResponse(listOf(result("manual"))) }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> SearchResultsResponse(listOf(result("manual"))) }
         render(vm(api))
         waitForText("₦7,500")
         compose.onNodeWithText("Adebayo O. · 2 seats left").assertExists()
@@ -86,7 +86,7 @@ class SearchResultsScreenTest {
     @Test
     fun backAndClose_bothCallOnBack() {
         val api = FakeTransporterApi()
-        api.onSearchTrips = { _, _, _, _ -> SearchResultsResponse(listOf(result())) }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> SearchResultsResponse(listOf(result())) }
         var backs = 0
         render(vm(api), onBack = { backs++ })
         waitForText("₦7,500")
@@ -100,7 +100,7 @@ class SearchResultsScreenTest {
     fun error_showsMessage_andTryAgainReloads() {
         var fail = true
         val api = FakeTransporterApi()
-        api.onSearchTrips = { _, _, _, _ ->
+        api.onSearchTrips = { _, _, _, _, _, _, _, _ ->
             if (fail) throw IOException("offline") else SearchResultsResponse(listOf(result()))
         }
         render(vm(api))
@@ -113,7 +113,7 @@ class SearchResultsScreenTest {
     @Test
     fun emptyResult_showsNoTrips_andChangeSearchCallsOnBack() {
         val api = FakeTransporterApi()
-        api.onSearchTrips = { _, _, _, _ -> SearchResultsResponse(emptyList()) }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> SearchResultsResponse(emptyList()) }
         var backed = false
         render(vm(api), onBack = { backed = true })
         waitForText("No trips found for this route yet.")

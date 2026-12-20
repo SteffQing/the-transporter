@@ -119,7 +119,7 @@ private val ROUTE_INFO_H = TSpace.lg * 3
 @Composable
 fun LocationSearchScreen(
     onBack: () -> Unit,
-    onPicked: (from: String?, to: String) -> Unit,
+    onPicked: (PickedLocations) -> Unit,
     vm: LocationSearchViewModel = hiltViewModel(),
     map: (@Composable (Modifier) -> Unit)? = null,
     userLocation: (@Composable () -> LatLng?)? = null,
@@ -153,7 +153,7 @@ fun LocationSearchScreen(
         if (!closing) return@LaunchedEffect
         if (!reduced) delay(exitMs.toLong())
         val picked = done
-        if (picked != null) onPicked(picked.from, picked.to) else onBack()
+        if (picked != null) onPicked(picked) else onBack()
     }
     BackHandler(enabled = !closing) {
         when {
@@ -194,19 +194,30 @@ fun LocationSearchScreen(
         if (map != null) {
             map(Modifier.fillMaxSize())
         } else {
-            // On the preview the markers sit on the snapped highway stands and
-            // the line follows the road route once it arrives.
-            val routeFrom = s.route?.from?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
-                ?: s.fromPlace?.let { LatLng(it.lat, it.lng) }
-            val routeTo = s.route?.to?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
-                ?: s.toPlace?.let { LatLng(it.lat, it.lng) }
+            // On the preview nothing is drawn while the route loads: the road
+            // line and the snapped highway markers appear together once the
+            // route has fully loaded (no straight line that self-corrects).
+            // Only a failed/unavailable route falls back to a straight line.
+            val ready = s.route != null
+            val routeFrom = when {
+                !preview || s.routeLoading -> null
+                ready -> s.route!!.from.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
+                    ?: s.fromPlace?.let { LatLng(it.lat, it.lng) }
+                else -> s.fromPlace?.let { LatLng(it.lat, it.lng) }
+            }
+            val routeTo = when {
+                !preview || s.routeLoading -> null
+                ready -> s.route!!.to.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
+                    ?: s.toPlace?.let { LatLng(it.lat, it.lng) }
+                else -> s.toPlace?.let { LatLng(it.lat, it.lng) }
+            }
             TransporterMap(
                 points = emptyList(),
                 driver = if (preview || expanded) null else fix,
                 center = if (preview || expanded) null else fix,
-                routeOrigin = if (preview) routeFrom else null,
-                routeDestination = if (preview) routeTo else null,
-                route = if (preview) s.route?.geometry?.map { LatLng(it.lat, it.lng) }.orEmpty() else emptyList(),
+                routeOrigin = routeFrom,
+                routeDestination = routeTo,
+                route = if (preview && ready) s.route!!.geometry.map { LatLng(it.lat, it.lng) } else emptyList(),
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -296,9 +307,17 @@ private fun QuickPane(
             Text(s.prompt, style = TText.bodyStrong.copy(color = TColor.textMuted))
         }
         Spacer(Modifier.height(TSpace.sm))
+        // Once the fix is reverse-geocoded (or a cached place exists) the row
+        // shows the rider's actual place; the cache is revalidated in the
+        // background whenever a fix arrives.
+        val current = s.currentPlace
         QuickRow(
-            title = "Current location",
-            subtitle = if (s.locating) "Finding your location…" else "Use where you are now",
+            title = current?.name ?: "Current location",
+            subtitle = when {
+                current != null -> current.subtitle.ifBlank { "Current location" }
+                s.locating -> "Finding your location…"
+                else -> "Use where you are now"
+            },
             leading = {
                 Box(
                     Modifier.size(TSpace.md).background(TColor.primary.copy(alpha = 0.25f), CircleShape),

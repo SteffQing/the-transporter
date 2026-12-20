@@ -52,18 +52,29 @@ class SearchResultsViewModelTest {
     )
 
     @Test
-    fun load_queriesTripsWithTheRoute_andShowsResults() = runTest(dispatcher) {
-        var args: List<Any>? = null
-        api.onSearchTrips = { from, to, date, seats ->
-            args = listOf(from, to, date, seats)
+    fun load_queriesTripsWithTheRouteAndPickedCoordinates_andShowsResults() = runTest(dispatcher) {
+        var args: List<Any?>? = null
+        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng ->
+            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng)
             SearchResultsResponse(listOf(result()))
         }
-        val vm = vm()
+        val vm = SearchResultsViewModel(
+            SavedStateHandle(
+                mapOf(
+                    "from" to "Zariagi", "to" to "Minna", "date" to "2026-12-21", "seats" to 2,
+                    "fromLat" to "7.8123", "fromLng" to "6.6393", "toLat" to "9.6139", "toLng" to "6.5569",
+                ),
+            ),
+            api,
+        )
         assertTrue(vm.state.value.loading)
         runCurrent()
         val s = vm.state.value
-        assertEquals(listOf<Any>("Abuja", "Lokoja", "2026-12-21", 2), args)
-        assertEquals("Abuja to Lokoja", s.routeTitle)
+        assertEquals(
+            listOf<Any?>("Zariagi", "Minna", "2026-12-21", 2, 7.8123, 6.6393, 9.6139, 6.5569),
+            args,
+        )
+        assertEquals("Zariagi to Minna", s.routeTitle)
         assertFalse(s.loading)
         assertNull(s.error)
         assertEquals(listOf("t1"), s.results.map { it.tripId })
@@ -71,8 +82,20 @@ class SearchResultsViewModelTest {
     }
 
     @Test
+    fun load_withoutCoordinates_sendsNoCoordinates() = runTest(dispatcher) {
+        var args: List<Any?>? = null
+        api.onSearchTrips = { from, to, date, seats, fromLat, fromLng, toLat, toLng ->
+            args = listOf(from, to, date, seats, fromLat, fromLng, toLat, toLng)
+            SearchResultsResponse()
+        }
+        val vm = vm()
+        runCurrent()
+        assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null), args)
+    }
+
+    @Test
     fun load_failure_showsTheMessage() = runTest(dispatcher) {
-        api.onSearchTrips = { _, _, _, _ -> throw IOException("offline") }
+        api.onSearchTrips = { _, _, _, _, _, _, _, _ -> throw IOException("offline") }
         val vm = vm()
         runCurrent()
         val s = vm.state.value
@@ -84,7 +107,7 @@ class SearchResultsViewModelTest {
     @Test
     fun retry_loadsAgainAfterAFailure() = runTest(dispatcher) {
         var fail = true
-        api.onSearchTrips = { _, _, _, _ ->
+        api.onSearchTrips = { _, _, _, _, _, _, _, _ ->
             if (fail) throw IOException("offline") else SearchResultsResponse(listOf(result()))
         }
         val vm = vm()

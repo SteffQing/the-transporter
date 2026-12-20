@@ -29,6 +29,7 @@ object NetworkModule {
     fun json(): Json = Json {
         ignoreUnknownKeys = true // new server fields never break old app versions
         explicitNulls = false
+        coerceInputValues = true // a null for a list/field with a default falls back to the default
     }
 
     @Provides @Singleton

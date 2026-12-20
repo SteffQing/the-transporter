@@ -272,19 +272,29 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             val vm: DashboardViewModel = hiltViewModel()
             val pickFrom by entry.savedStateHandle.getStateFlow<String?>("pick_from", null).collectAsState()
             val pickTo by entry.savedStateHandle.getStateFlow<String?>("pick_to", null).collectAsState()
+            val pickFromLat by entry.savedStateHandle.getStateFlow<Double?>("pick_from_lat", null).collectAsState()
+            val pickFromLng by entry.savedStateHandle.getStateFlow<Double?>("pick_from_lng", null).collectAsState()
+            val pickToLat by entry.savedStateHandle.getStateFlow<Double?>("pick_to_lat", null).collectAsState()
+            val pickToLng by entry.savedStateHandle.getStateFlow<Double?>("pick_to_lng", null).collectAsState()
             LaunchedEffect(pickFrom, pickTo) {
                 pickFrom?.let {
-                    vm.chooseLocation(LocationField.FROM, it)
+                    vm.chooseLocation(LocationField.FROM, it, pickFromLat, pickFromLng)
                     entry.savedStateHandle["pick_from"] = null
+                    entry.savedStateHandle["pick_from_lat"] = null
+                    entry.savedStateHandle["pick_from_lng"] = null
                 }
                 pickTo?.let {
-                    vm.chooseLocation(LocationField.TO, it)
+                    vm.chooseLocation(LocationField.TO, it, pickToLat, pickToLng)
                     entry.savedStateHandle["pick_to"] = null
+                    entry.savedStateHandle["pick_to_lat"] = null
+                    entry.savedStateHandle["pick_to_lng"] = null
                 }
             }
             RiderDashboardScreen(
                 onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
-                onSearch = { from, to, date, seats -> nav.navigate(Routes.riderSearch(from, to, date, seats)) },
+                onSearch = { q ->
+                    nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
+                },
                 onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
                 onSwitchToDriver = { nav.navigate(Routes.DRIVER_HOME) },
                 vm = vm,
@@ -296,10 +306,16 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         ) {
             LocationSearchScreen(
                 onBack = { nav.popBackStack() },
-                onPicked = { from, to ->
+                onPicked = { picked ->
                     nav.previousBackStackEntry?.savedStateHandle?.apply {
-                        if (from != null) set("pick_from", from)
-                        set("pick_to", to)
+                        picked.from?.let { name ->
+                            set("pick_from", name)
+                            picked.fromLat?.let { set("pick_from_lat", it) }
+                            picked.fromLng?.let { set("pick_from_lng", it) }
+                        }
+                        set("pick_to", picked.to)
+                        picked.toLat?.let { set("pick_to_lat", it) }
+                        picked.toLng?.let { set("pick_to_lng", it) }
                     }
                     nav.popBackStack()
                 },
@@ -312,6 +328,10 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 navArgument("to") { type = NavType.StringType; defaultValue = "" },
                 navArgument("date") { type = NavType.StringType; defaultValue = "" },
                 navArgument("seats") { type = NavType.IntType; defaultValue = 1 },
+                navArgument("fromLat") { type = NavType.StringType; defaultValue = "" },
+                navArgument("fromLng") { type = NavType.StringType; defaultValue = "" },
+                navArgument("toLat") { type = NavType.StringType; defaultValue = "" },
+                navArgument("toLng") { type = NavType.StringType; defaultValue = "" },
             ),
         ) {
             SearchResultsScreen(onBack = { nav.popBackStack() })

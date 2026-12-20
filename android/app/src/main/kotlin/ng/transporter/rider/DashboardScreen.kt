@@ -131,7 +131,7 @@ private const val TOOLTIP_MS = 4000L
 @Composable
 fun RiderDashboardScreen(
     onDrive: () -> Unit,
-    onSearch: (from: String, to: String, date: String, seats: Int) -> Unit = { _, _, _, _ -> },
+    onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
     onSwitchToDriver: () -> Unit = {},
     vm: DashboardViewModel = hiltViewModel(),
@@ -195,7 +195,7 @@ private fun HomeTab(
     greeting: String,
     onDrive: () -> Unit,
     onOpenTrips: () -> Unit,
-    onSearch: (from: String, to: String, date: String, seats: Int) -> Unit,
+    onSearch: (TripSearch) -> Unit,
     onPickLocation: (LocationField, String) -> Unit,
     onSwitchToDriver: () -> Unit,
 ) {
@@ -404,7 +404,7 @@ private fun SearchCard(
     s: DashboardState,
     vm: DashboardViewModel,
     onPickLocation: (LocationField, String) -> Unit,
-    onSearch: (from: String, to: String, date: String, seats: Int) -> Unit,
+    onSearch: (TripSearch) -> Unit,
 ) {
     val reduced = LocalReducedMotion.current
     val today = remember { LocalDate.now() }
@@ -547,7 +547,7 @@ private fun SearchCard(
 
         PrimaryButton(
             "Search trips",
-            onClick = { onSearch(s.from.trim(), s.to.trim(), s.date.toString(), s.seats) },
+            onClick = { onSearch(s.searchQuery()) },
             enabled = s.canSearch,
             icon = AppIcon.Search,
         )

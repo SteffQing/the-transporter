@@ -27,7 +27,7 @@ Decided so far:
 
 ### What is already written
 
-287 JVM tests + 1 emulator smoke test:
+294 JVM tests + 1 emulator smoke test:
 
 **Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
@@ -91,15 +91,16 @@ Decided so far:
 - `model/RoutingTest` (5) — `formatDuration` (minutes/hours, under a minute),
   `formatDistance` (m → km, one decimal), highway stand label (highway + ref, no
   duplicates), stand coordinates, `RouteResponse` JSON decoding (snake_case, stands).
-- `rider/DashboardViewModelTest` (10) — load name/role + soonest upcoming booking (skips
+- `rider/DashboardViewModelTest` (11) — load name/role + soonest upcoming booking (skips
   completed/cancelled), no bookings leaves the Search card empty, driver role flag, load
   failure, chooseLocation trims and enables search only with From and To, date window
-  (today..today+29 only), date labels, seats 1..4, swap, sign out.
+  (today..today+29 only), date labels, seats 1..4, swap (labels and coordinates), sign
+  out, searchQuery carries the picked coordinates.
 - `rider/DashboardScreenTest` (16) — Search card default with 3-tab nav, steering
   wheel: non-driver tooltip (create a driver account in Profile) vs driver switch, To is
   disabled until From has a location, From/To call onPickLocation with the current origin,
-  Search trips disabled until From and To are set then calls onSearch with
-  from/to/date/seats, Seats popup stepper (−/+ with bounds,
+  Search trips disabled until From and To are set then calls onSearch with a TripSearch
+  (from/to/date/seats + coordinates), Seats popup stepper (−/+ with bounds,
   closes on re-tap), Date popup calendar (selecting a date updates the field and closes),
   both popups leave the card layout untouched, swap (rotating button), next-trip card,
   All trips → Trips tab, My rides tab (month headings, route, price, status; Become a
@@ -110,29 +111,34 @@ Decided so far:
 - `rider/CalendarPanelTest` (4) — first month disables days before today (prev arrow
   disabled), next month shows only days up to the window end (next arrow disabled),
   paging back, nothing picked before a tap.
-- `rider/LocationSearchViewModelTest` (19) — starts in its field with nothing listed,
+- `rider/LocationSearchViewModelTest` (23) — starts in its field with nothing listed,
   up to two distinct recent pickups from bookings, <2 characters does not search,
   debounce + rider lat/lng passed to the API, new query cancels the old one, failure
   message + retry, clearQuery cancels the pending search, choosing From switches to To
   and clears the query, choosing To with an origin enters route preview and finish()
-  reports both, starting from To without an origin finishes straight away, origin arg
-  shown, editField from preview restarts From or To, Current location without a fix
-  shows a hint, reverse-geocodes the fix into a place (From flow and To/route-preview
-  flow), route fetched for the preview with both coordinate pairs (loading, then
-  result), skipped when the origin has no coordinates, route failure keeps the preview,
-  editing a field cancels the pending route.
-- `rider/LocationSearchScreenTest` (18) — map pane slides in with Current location and
+  reports both with coordinates, starting from To without an origin finishes straight
+  away, origin arg shown, editField from preview restarts From or To, Current location
+  without a fix shows a hint, the fix is reverse-geocoded automatically into the
+  current place and cached, a cached place shows before a fix and is revalidated when
+  the fix arrives, reverse failure keeps the cache, tapping a cached/current place
+  picks it without another call (From flow and To/route-preview flow), route fetched
+  for the preview with both coordinate pairs (loading, then result), skipped when the
+  origin has no coordinates, route failure keeps the preview, editing a field cancels
+  the pending route.
+- `rider/LocationSearchScreenTest` (19) — map pane slides in with Current location and
   two recent pickups until tapped, tapping it opens "Your route", a quick recent place
-  as From moves on to "Where to?", Current location reverse-geocodes (and shows a hint
-  without a fix), skeletons while the gated search runs, From → "Where to?" → To →
-  route preview (From/To inputs, drive time + highway stands once the route loads,
-  skeleton while it loads, no swap button, not finished yet) → Confirm Trip finishes
-  with both places, starting from To with/without an origin (preview vs immediate),
-  preview edit To/From and the back arrow return to "Your route", Back on the map and
-  Close on Your route call onBack, Show map collapses, Clear search empties the field,
-  error + Try again, empty result.
-- `rider/SearchResultsViewModelTest` (3) — loads with from/to/date/seats and title,
-  failure message, retry.
+  as From moves on to "Where to?", the fix resolves the Current location row to the
+  actual place automatically (tap it to move on), a cached current place shows without
+  a fix and picks without calling reverse, Current location shows a hint without a fix,
+  skeletons while the gated search runs, From → "Where to?" → To → route preview
+  (From/To inputs, drive time + highway stands once the route loads, skeleton while it
+  loads, no swap button, not finished yet) → Confirm Trip finishes with both places and
+  coordinates, starting from To with/without an origin (preview vs immediate), preview
+  edit To/From and the back arrow return to "Your route", Back on the map and Close on
+  Your route call onBack, Show map collapses, Clear search empties the field, error +
+  Try again, empty result.
+- `rider/SearchResultsViewModelTest` (4) — loads with from/to/date/seats + picked
+  coordinates, omits coordinates when absent, failure message, retry.
 - `rider/SearchResultsScreenTest` (5) — skeleton cards then trip cards (time window,
   driver · seats left, price, Instant approval badge only on auto), back and close call
   onBack, error + Try again, empty state + Change search.

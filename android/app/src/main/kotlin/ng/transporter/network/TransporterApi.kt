@@ -81,6 +81,10 @@ interface TransporterApi {
         @Query("to_city") toCity: String,
         @Query("date") date: String,
         @Query("seats") seats: Int,
+        @Query("from_lat") fromLat: Double? = null,
+        @Query("from_lng") fromLng: Double? = null,
+        @Query("to_lat") toLat: Double? = null,
+        @Query("to_lng") toLng: Double? = null,
     ): SearchResultsResponse
 
     // ---- trips (old on-demand placeholders; replaced as screens are rebuilt) ----

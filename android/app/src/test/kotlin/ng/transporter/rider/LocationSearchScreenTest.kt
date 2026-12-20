@@ -22,6 +22,7 @@ import ng.transporter.model.RoutePoint
 import ng.transporter.model.RouteResponse
 import ng.transporter.model.RouteStand
 import ng.transporter.testing.FakeTransporterApi
+import ng.transporter.testing.InMemoryCurrentPlaceCache
 import ng.transporter.ui.TransporterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,16 +47,17 @@ class LocationSearchScreenTest {
         api: FakeTransporterApi = FakeTransporterApi(),
         field: LocationField = LocationField.FROM,
         origin: String = "",
+        cache: CurrentPlaceCache = InMemoryCurrentPlaceCache(),
     ): LocationSearchViewModel {
         val args = mutableMapOf<String, Any?>("field" to field.name)
         if (origin.isNotEmpty()) args["origin"] = origin
-        return LocationSearchViewModel(SavedStateHandle(args), api).apply { debounceMs = 0 }
+        return LocationSearchViewModel(SavedStateHandle(args), api, cache).apply { debounceMs = 0 }
     }
 
     private fun render(
         vm: LocationSearchViewModel,
         onBack: () -> Unit = {},
-        onPicked: (String?, String) -> Unit = { _, _ -> },
+        onPicked: (PickedLocations) -> Unit = {},
         location: LatLng? = fix,
     ) {
         compose.setContent {
@@ -117,7 +119,9 @@ class LocationSearchScreenTest {
         api.onBookings = { BookingsResponse(listOf(booking("1", "Jabi Park", "Jabi", "Abuja"), booking("2", "Ganaja Junction", "Ganaja", "Lokoja"))) }
         render(vm(api))
         waitForText("Current location")
-        compose.onNodeWithText("Use where you are now").assertExists()
+        // Once the fix's reverse lookup settles without a place, the row keeps
+        // the generic "Current location" prompt.
+        waitForText("Use where you are now")
         waitForText("Jabi Park")
         compose.onNodeWithText("Jabi, Abuja").assertExists()
         compose.onNodeWithText("Ganaja Junction").assertExists()
@@ -143,22 +147,42 @@ class LocationSearchScreenTest {
     }
 
     @Test
-    fun currentLocation_reverseGeocodesTheFix_andMovesOnToTo() {
+    fun currentLocation_resolvesTheFixAutomatically_andPickingItMovesOnToTo() {
         val calls = mutableListOf<Pair<Double, Double>>()
         val api = FakeTransporterApi()
         api.onReversePlace = { lat, lng ->
             calls += lat to lng
-            ReversePlaceResponse(PlaceResult(name = "Lokoja", state = "Kogi"))
+            ReversePlaceResponse(PlaceResult(name = "Lokoja", state = "Kogi", kind = "Town"))
         }
         render(vm(api))
-        waitForText("Current location")
-        compose.waitForIdle()
-        compose.onNodeWithText("Current location").performClick()
-        waitForText("Where to?")
+        // No tap needed: the row becomes the actual place once the fix resolves.
         waitForText("Lokoja")
-        compose.onNodeWithText("Your route").assertExists()
+        compose.onNodeWithText("Town · Kogi").assertExists()
+        compose.onNodeWithText("Current location").assertDoesNotExist()
         compose.waitUntil(timeoutMillis = 4_000) { calls.isNotEmpty() }
         assertEquals(7.8 to 6.74, calls.first())
+
+        compose.onNodeWithText("Lokoja").performClick()
+        waitForText("Where to?")
+        compose.onNodeWithText("Your route").assertExists()
+        compose.onNodeWithText("Lokoja").assertExists()
+    }
+
+    @Test
+    fun cachedCurrentPlace_showsWithoutAFix_andPickingItSkipsReverse() {
+        var reverseCalls = 0
+        val api = FakeTransporterApi()
+        api.onReversePlace = { _, _ -> reverseCalls++; ReversePlaceResponse() }
+        val cached = PlaceResult(name = "Zariagi", area = "Adavi", state = "Kogi", kind = "Town", lat = 7.8123, lng = 6.6393)
+        render(vm(api, cache = InMemoryCurrentPlaceCache(cached)), location = null)
+        waitForText("Zariagi")
+        compose.onNodeWithText("Town · Adavi, Kogi").assertExists()
+        compose.onNodeWithText("Current location").assertDoesNotExist()
+        compose.waitForIdle()
+        compose.onNodeWithText("Zariagi").performClick()
+        waitForText("Where to?")
+        waitForText("Your route")
+        assertEquals(0, reverseCalls)
     }
 
     @Test
@@ -176,7 +200,7 @@ class LocationSearchScreenTest {
 
     @Test
     fun searchFromThenTo_showsSkeletons_thenRoutePreview_andConfirmTripFinishes() {
-        val picked = arrayOfNulls<Pair<String?, String>>(1)
+        val picked = arrayOfNulls<PickedLocations>(1)
         val gate = CompletableDeferred<PlaceSearchResponse>()
         val calls = mutableListOf<Triple<String, Double?, Double?>>()
         val api = FakeTransporterApi()
@@ -184,7 +208,7 @@ class LocationSearchScreenTest {
             calls += Triple(q, lat, lng)
             if (q == "lok") gate.await() else PlaceSearchResponse(listOf(result("Abuja", "FCT")))
         }
-        render(vm(api), onPicked = { from, to -> picked[0] = from to to })
+        render(vm(api), onPicked = { picked[0] = it })
         openSearch()
 
         // Nothing is listed before typing.
@@ -221,7 +245,10 @@ class LocationSearchScreenTest {
 
         compose.onNodeWithText("Confirm Trip").performClick()
         compose.waitUntil(timeoutMillis = 4_000) { picked[0] != null }
-        assertEquals("Lokoja" to "Abuja", picked[0])
+        assertEquals(
+            PickedLocations(from = "Lokoja", to = "Abuja", fromLat = 7.8, fromLng = 6.7, toLat = 7.8, toLng = 6.7),
+            picked[0],
+        )
     }
 
     private fun sampleRoute() = RouteResponse(
@@ -284,10 +311,10 @@ class LocationSearchScreenTest {
 
     @Test
     fun startedForTo_withAnOrigin_showsIt_andFinishesFromTheRoutePreview() {
-        val picked = arrayOfNulls<Pair<String?, String>>(1)
+        val picked = arrayOfNulls<PickedLocations>(1)
         val api = FakeTransporterApi()
         api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(result("Lokoja"))) }
-        render(vm(api, LocationField.TO, origin = "Abuja"), onPicked = { from, to -> picked[0] = from to to })
+        render(vm(api, LocationField.TO, origin = "Abuja"), onPicked = { picked[0] = it })
         openSearch("Where to?")
         compose.onNodeWithText("Abuja").assertExists()
         compose.onNodeWithTag("location_search_input").performTextInput("lok")
@@ -297,21 +324,24 @@ class LocationSearchScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("Confirm Trip").performClick()
         compose.waitUntil(timeoutMillis = 4_000) { picked[0] != null }
-        assertEquals("Abuja" to "Lokoja", picked[0])
+        assertEquals(
+            PickedLocations(from = "Abuja", to = "Lokoja", toLat = 7.8, toLng = 6.7),
+            picked[0],
+        )
     }
 
     @Test
     fun startedForTo_withoutAnOrigin_choosingAResultFinishesRightAway() {
-        val picked = arrayOfNulls<Pair<String?, String>>(1)
+        val picked = arrayOfNulls<PickedLocations>(1)
         val api = FakeTransporterApi()
         api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(result("Lokoja"))) }
-        render(vm(api, LocationField.TO), onPicked = { from, to -> picked[0] = from to to })
+        render(vm(api, LocationField.TO), onPicked = { picked[0] = it })
         openSearch("Where to?")
         compose.onNodeWithTag("location_search_input").performTextInput("lok")
         waitForText("Lokoja")
         compose.onNodeWithText("Lokoja").performClick()
         compose.waitUntil(timeoutMillis = 4_000) { picked[0] != null }
-        assertEquals(null to "Lokoja", picked[0])
+        assertEquals(PickedLocations(from = null, to = "Lokoja", toLat = 7.8, toLng = 6.7), picked[0])
     }
 
     @Test

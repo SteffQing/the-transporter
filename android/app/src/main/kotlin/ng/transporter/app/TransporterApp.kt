@@ -13,6 +13,8 @@ import ng.transporter.driver.LocationService
 import ng.transporter.network.ApiConfig
 import ng.transporter.onboarding.IntroStore
 import ng.transporter.onboarding.PrefsIntroStore
+import ng.transporter.rider.CurrentPlaceCache
+import ng.transporter.rider.PrefsCurrentPlaceCache
 import javax.inject.Singleton
 
 @HiltAndroidApp
@@ -41,4 +43,7 @@ object AppModule {
 
     @Provides @Singleton
     fun introStore(@ApplicationContext context: Context): IntroStore = PrefsIntroStore(context)
+
+    @Provides @Singleton
+    fun currentPlaceCache(@ApplicationContext context: Context): CurrentPlaceCache = PrefsCurrentPlaceCache(context)
 }

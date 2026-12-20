@@ -172,16 +172,38 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun swap_swapsLabels() = runTest(dispatcher) {
+    fun swap_swapsLabelsAndCoordinates() = runTest(dispatcher) {
         val vm = vm()
         runCurrent()
         vm.swap()
         assertEquals("", vm.state.value.from)
-        vm.chooseLocation(LocationField.FROM, "Abuja")
-        vm.chooseLocation(LocationField.TO, "Lokoja")
+        vm.chooseLocation(LocationField.FROM, "Abuja", 9.06, 7.49)
+        vm.chooseLocation(LocationField.TO, "Lokoja", 7.8, 6.74)
+        assertEquals(9.06, vm.state.value.fromLat)
+        assertEquals(6.74, vm.state.value.toLng)
         vm.swap()
-        assertEquals("Lokoja", vm.state.value.from)
-        assertEquals("Abuja", vm.state.value.to)
+        val s = vm.state.value
+        assertEquals("Lokoja", s.from)
+        assertEquals("Abuja", s.to)
+        assertEquals(7.8, s.fromLat)
+        assertEquals(6.74, s.fromLng)
+        assertEquals(9.06, s.toLat)
+        assertEquals(7.49, s.toLng)
+    }
+
+    @Test
+    fun searchQuery_carriesThePickedCoordinates() = runTest(dispatcher) {
+        val vm = vm()
+        runCurrent()
+        vm.chooseLocation(LocationField.FROM, "  Zariagi  ", 7.8123, 6.6393)
+        vm.chooseLocation(LocationField.TO, "Minna", 9.6139, 6.5569)
+        val q = vm.state.value.searchQuery()
+        assertEquals("Zariagi", q.from)
+        assertEquals("Minna", q.to)
+        assertEquals(7.8123, q.fromLat)
+        assertEquals(6.6393, q.fromLng)
+        assertEquals(9.6139, q.toLat)
+        assertEquals(6.5569, q.toLng)
     }
 
     @Test

@@ -28,9 +28,21 @@ object Routes {
     const val RIDER_HOME = "rider/home"
     const val RIDER_LOCATION_PATTERN = "rider/location/{field}?origin={origin}"
     fun riderLocation(field: String, origin: String = "") = "rider/location/$field?origin=${enc(origin)}"
-    const val RIDER_SEARCH_PATTERN = "rider/search?from={from}&to={to}&date={date}&seats={seats}"
-    fun riderSearch(from: String, to: String, date: String, seats: Int) =
-        "rider/search?from=${enc(from)}&to=${enc(to)}&date=$date&seats=$seats"
+    const val RIDER_SEARCH_PATTERN =
+        "rider/search?from={from}&to={to}&date={date}&seats={seats}" +
+            "&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}"
+    fun riderSearch(
+        from: String,
+        to: String,
+        date: String,
+        seats: Int,
+        fromLat: Double? = null,
+        fromLng: Double? = null,
+        toLat: Double? = null,
+        toLng: Double? = null,
+    ): String =
+        "rider/search?from=${enc(from)}&to=${enc(to)}&date=$date&seats=$seats" +
+            "&fromLat=${fromLat ?: ""}&fromLng=${fromLng ?: ""}&toLat=${toLat ?: ""}&toLng=${toLng ?: ""}"
     const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
     const val DRIVER_HOME = "driver/home"
     const val DRIVER_TRIP_PATTERN = "driver/trip/{id}"

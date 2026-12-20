@@ -49,6 +49,10 @@ data class DashboardState(
     // From and To are picked on the map + location search screen.
     val from: String = "",
     val to: String = "",
+    val fromLat: Double? = null,
+    val fromLng: Double? = null,
+    val toLat: Double? = null,
+    val toLng: Double? = null,
     val date: LocalDate = LocalDate.now().plusDays(1),
     val seats: Int = 1,
 ) {
@@ -59,7 +63,23 @@ data class DashboardState(
     val isDriver: Boolean get() = role == "driver"
     val canSearch: Boolean get() = from.isNotBlank() && to.isNotBlank() && seats in 1..4
     val canSwap: Boolean get() = to.isNotBlank()
+
+    /** Everything Search results needs, including the picked coordinates. */
+    fun searchQuery(): TripSearch =
+        TripSearch(from.trim(), to.trim(), date.toString(), seats, fromLat, fromLng, toLat, toLng)
 }
+
+/** A trip search request built from the Search card. */
+data class TripSearch(
+    val from: String,
+    val to: String,
+    val date: String,
+    val seats: Int,
+    val fromLat: Double? = null,
+    val fromLng: Double? = null,
+    val toLat: Double? = null,
+    val toLng: Double? = null,
+)
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
@@ -94,10 +114,16 @@ class DashboardViewModel @Inject constructor(
     }
 
     /** Fills a Search card field with a place picked on the location screen. */
-    fun chooseLocation(field: LocationField, label: String) {
+    fun chooseLocation(field: LocationField, label: String, lat: Double? = null, lng: Double? = null) {
         val clean = label.trim()
         if (clean.isEmpty()) return
-        _state.update { if (field == LocationField.FROM) it.copy(from = clean) else it.copy(to = clean) }
+        _state.update {
+            if (field == LocationField.FROM) {
+                it.copy(from = clean, fromLat = lat, fromLng = lng)
+            } else {
+                it.copy(to = clean, toLat = lat, toLng = lng)
+            }
+        }
     }
 
     /** Only the next 30 days (today through today + 29) can be searched. */
@@ -109,7 +135,15 @@ class DashboardViewModel @Inject constructor(
     fun selectSeats(seats: Int) = _state.update { it.copy(seats = seats.coerceIn(1, 4)) }
 
     fun swap() = _state.update { s ->
-        if (s.to.isBlank()) s else s.copy(from = s.to, to = s.from)
+        if (s.to.isBlank()) {
+            s
+        } else {
+            s.copy(
+                from = s.to, to = s.from,
+                fromLat = s.toLat, fromLng = s.toLng,
+                toLat = s.fromLat, toLng = s.fromLng,
+            )
+        }
     }
 
     /** Ends the session; MainActivity sends a signed-out rider back to Login. */

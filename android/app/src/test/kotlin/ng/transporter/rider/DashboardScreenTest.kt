@@ -43,7 +43,7 @@ class DashboardScreenTest {
     private fun render(
         vm: DashboardViewModel,
         onDrive: () -> Unit = {},
-        onSearch: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
+        onSearch: (TripSearch) -> Unit = {},
         onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
         onSwitchToDriver: () -> Unit = {},
     ) {
@@ -149,23 +149,29 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun search_isDisabledUntilFromAndToAreSet_thenCallsOnSearchWithAllData() {
-        var searched: List<Any>? = null
+    fun search_isDisabledUntilFromAndToAreSet_thenCallsOnSearchWithAllDataAndCoordinates() {
+        var searched: TripSearch? = null
         val vm = vm()
-        render(vm, onSearch = { from, to, date, seats -> searched = listOf(from, to, date, seats) })
+        render(vm, onSearch = { searched = it })
         waitForText("Where to today?")
         compose.onNodeWithText("Search trips").assertIsNotEnabled()
 
-        compose.runOnIdle { vm.chooseLocation(LocationField.FROM, "Abuja") }
+        compose.runOnIdle { vm.chooseLocation(LocationField.FROM, "Abuja", 9.06, 7.49) }
         compose.waitForIdle()
         compose.onNodeWithText("Abuja").assertExists()
         compose.onNodeWithText("Search trips").assertIsNotEnabled()
 
-        compose.runOnIdle { vm.chooseLocation(LocationField.TO, "Lokoja") }
+        compose.runOnIdle { vm.chooseLocation(LocationField.TO, "Lokoja", 7.8, 6.74) }
         compose.waitForIdle()
         compose.onNodeWithText("Search trips").assertIsEnabled().performClick()
         compose.waitForIdle()
-        assertEquals(listOf<Any>("Abuja", "Lokoja", LocalDate.now().plusDays(1).toString(), 1), searched)
+        assertEquals(
+            TripSearch(
+                from = "Abuja", to = "Lokoja", date = LocalDate.now().plusDays(1).toString(), seats = 1,
+                fromLat = 9.06, fromLng = 7.49, toLat = 7.8, toLng = 6.74,
+            ),
+            searched,
+        )
     }
 
     @Test

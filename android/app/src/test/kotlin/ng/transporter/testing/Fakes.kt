@@ -15,6 +15,7 @@ import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
 import ng.transporter.model.PickupPoint
+import ng.transporter.model.PlaceResult
 import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
 import ng.transporter.model.ReversePlaceResponse
@@ -53,6 +54,7 @@ import ng.transporter.network.UpdateMeBody
 import ng.transporter.network.VerificationCheck
 import ng.transporter.network.VerificationStatus
 import ng.transporter.network.VerifyBody
+import ng.transporter.rider.CurrentPlaceCache
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 
@@ -200,6 +202,13 @@ class FakeIntroStore(var wasSeen: Boolean = false) : ng.transporter.onboarding.I
     override fun markSeen() { wasSeen = true }
 }
 
+/** Current-place cache without SharedPreferences. */
+class InMemoryCurrentPlaceCache(initial: PlaceResult? = null) : CurrentPlaceCache {
+    var saved: PlaceResult? = initial
+    override fun load(): PlaceResult? = saved
+    override fun save(place: PlaceResult) { saved = place }
+}
+
 /** Passkeys without the system sheet. */
 class FakePasskeys(api: TransporterApi) : Passkeys(api) {
     var onSignIn: suspend (Activity) -> Session? = { null }
@@ -245,7 +254,7 @@ class FakeTransporterApi : TransporterApi {
     var onReversePlace: suspend (Double, Double) -> ReversePlaceResponse = { _, _ -> ReversePlaceResponse() }
     var onRoute: suspend (Double, Double, Double, Double) -> RouteResponse = { _, _, _, _ -> RouteResponse() }
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
-    var onSearchTrips: suspend (String, String, String, Int) -> SearchResultsResponse = { _, _, _, _ ->
+    var onSearchTrips: suspend (String, String, String, Int, Double?, Double?, Double?, Double?) -> SearchResultsResponse = { _, _, _, _, _, _, _, _ ->
         SearchResultsResponse()
     }
     var onPickupPoints: suspend (String?) -> PointsResponse = { PointsResponse(emptyList()) }
@@ -296,7 +305,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,
-    ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats)
+        fromLat: Double?, fromLng: Double?, toLat: Double?, toLng: Double?,
+    ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats, fromLat, fromLng, toLat, toLng)
     override suspend fun pickupPoints(city: String?): PointsResponse = onPickupPoints(city)
     override suspend fun quote(from: Long, to: Long, seats: Int): Quote = onQuote(from, to, seats)
     override suspend fun requestTrip(body: RequestTripBody): Trip = onRequestTrip(body)

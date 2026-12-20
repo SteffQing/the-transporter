@@ -18,8 +18,19 @@ import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
 import javax.inject.Inject
 
-/** A completed pick: [from] is null when the screen only asked for the destination. */
-data class PickedLocations(val from: String?, val to: String)
+/**
+ * A completed pick: [from] is null when the screen only asked for the
+ * destination. Coordinates ride along (null for a text-only origin) so trip
+ * search can match stops near the chosen places, not just by city name.
+ */
+data class PickedLocations(
+    val from: String?,
+    val to: String,
+    val fromLat: Double? = null,
+    val fromLng: Double? = null,
+    val toLat: Double? = null,
+    val toLng: Double? = null,
+)
 
 data class LocationSearchState(
     val field: LocationField = LocationField.TO,
@@ -38,6 +49,12 @@ data class LocationSearchState(
     val recent: List<PlaceResult> = emptyList(),
     /** Resolving "Current location" through reverse geocoding. */
     val locating: Boolean = false,
+    /**
+     * The rider's current place (reverse-geocoded from their fix, cached on
+     * device): "Zariagi", "Area · Kogi". Shown as the first quick row so they
+     * don't have to tap "Current location" for it to exist.
+     */
+    val currentPlace: PlaceResult? = null,
     /** Driving route for the preview (GET /v1/routes); null until loaded, unavailable or failed. */
     val route: RouteResponse? = null,
     /** True while the route is being fetched for the preview. */
@@ -72,6 +89,7 @@ data class LocationSearchState(
 class LocationSearchViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val api: TransporterApi,
+    private val currentPlaceCache: CurrentPlaceCache,
 ) : ViewModel() {
     private val startField: LocationField =
         runCatching { LocationField.valueOf(savedState.get<String>("field") ?: LocationField.TO.name) }
@@ -85,6 +103,7 @@ class LocationSearchViewModel @Inject constructor(
         LocationSearchState(
             field = startField,
             chosenFrom = if (startField == LocationField.TO) initialOrigin.ifBlank { null } else null,
+            currentPlace = currentPlaceCache.load(),
         ),
     )
     val state: StateFlow<LocationSearchState> = _state
@@ -95,6 +114,7 @@ class LocationSearchViewModel @Inject constructor(
     private var fix: LatLng? = null
     private var searchJob: Job? = null
     private var routeJob: Job? = null
+    private var currentPlaceJob: Job? = null
 
     /** Type-ahead delay; tests set it to 0. */
     internal var debounceMs: Long = 300L
@@ -122,8 +142,35 @@ class LocationSearchViewModel @Inject constructor(
     fun setUserLocation(location: LatLng?) {
         if (fix == location) return
         fix = location
+        if (location != null) resolveCurrentPlace(location)
         val s = _state.value
         if (!s.tooShort && _done.value == null && !s.preview) searchNow()
+    }
+
+    /**
+     * Shows the cached current place straight away (if any) and refreshes it
+     * from the fix in the background, saving the result for next time.
+     */
+    private fun resolveCurrentPlace(location: LatLng) {
+        currentPlaceJob?.cancel()
+        _state.update { it.copy(locating = true, currentPlace = it.currentPlace ?: currentPlaceCache.load()) }
+        currentPlaceJob = viewModelScope.launch {
+            try {
+                val place = api.reversePlace(location.lat, location.lng).place
+                if (place != null && place.name.isNotBlank()) {
+                    val resolved = place.copy(lat = location.lat, lng = location.lng)
+                    currentPlaceCache.save(resolved)
+                    _state.update { it.copy(locating = false, currentPlace = resolved) }
+                } else {
+                    _state.update { it.copy(locating = false) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Keep whatever was cached; tapping "Current location" can retry.
+                _state.update { it.copy(locating = false) }
+            }
+        }
     }
 
     fun onQueryChange(value: String) {
@@ -195,7 +242,7 @@ class LocationSearchViewModel @Inject constructor(
         if (s.chosenFrom == null) {
             // No origin to preview a route for: finish straight away.
             _state.update { it.copy(query = "", results = emptyList(), loading = false, searched = false, error = null) }
-            _done.value = PickedLocations(from = null, to = place.name)
+            _done.value = PickedLocations(from = null, to = place.name, toLat = place.lat, toLng = place.lng)
         } else {
             _state.update {
                 it.copy(
@@ -239,8 +286,16 @@ class LocationSearchViewModel @Inject constructor(
     /** Confirms the route preview: reports both places and closes the screen. */
     fun finish() {
         val s = _state.value
-        val to = s.chosenTo ?: return
-        _done.value = PickedLocations(from = s.chosenFrom, to = to)
+        val to = s.toPlace ?: return
+        val from = s.fromPlace
+        _done.value = PickedLocations(
+            from = s.chosenFrom,
+            to = to.name,
+            fromLat = from?.lat,
+            fromLng = from?.lng,
+            toLat = to.lat,
+            toLng = to.lng,
+        )
     }
 
     /** From the route preview, go back to searching for [field]. */
@@ -277,9 +332,16 @@ class LocationSearchViewModel @Inject constructor(
         }
     }
 
-    /** "Current location": reverse-geocode the rider's fix and pick that town/city. */
+    /**
+     * Picks the rider's current place. The resolved (or cached) place is used
+     * straight away; without one it reverse-geocodes the fix first.
+     */
     fun chooseCurrentLocation() {
         val s = _state.value
+        s.currentPlace?.let {
+            choose(it)
+            return
+        }
         if (s.locating) return
         val f = fix
         if (f == null) {
@@ -290,11 +352,13 @@ class LocationSearchViewModel @Inject constructor(
             _state.update { it.copy(locating = true, error = null) }
             try {
                 val place = api.reversePlace(f.lat, f.lng).place
-                _state.update { it.copy(locating = false) }
                 if (place != null && place.name.isNotBlank()) {
-                    choose(place.copy(lat = f.lat, lng = f.lng))
+                    val resolved = place.copy(lat = f.lat, lng = f.lng)
+                    currentPlaceCache.save(resolved)
+                    _state.update { it.copy(locating = false, currentPlace = resolved) }
+                    choose(resolved)
                 } else {
-                    _state.update { it.copy(error = "We couldn't find your location. Type a place instead.") }
+                    _state.update { it.copy(locating = false, error = "We couldn't find your location. Type a place instead.") }
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -18,6 +18,10 @@ data class SearchResultsState(
     val to: String = "",
     val date: String = "",
     val seats: Int = 1,
+    val fromLat: Double? = null,
+    val fromLng: Double? = null,
+    val toLat: Double? = null,
+    val toLng: Double? = null,
     val loading: Boolean = true,
     val results: List<SearchResult> = emptyList(),
     val error: String? = null,
@@ -37,6 +41,10 @@ class SearchResultsViewModel @Inject constructor(
             to = savedState.get<String>("to").orEmpty(),
             date = savedState.get<String>("date").orEmpty(),
             seats = savedState.get<Int>("seats") ?: 1,
+            fromLat = savedState.get<String>("fromLat")?.toDoubleOrNull(),
+            fromLng = savedState.get<String>("fromLng")?.toDoubleOrNull(),
+            toLat = savedState.get<String>("toLat")?.toDoubleOrNull(),
+            toLng = savedState.get<String>("toLng")?.toDoubleOrNull(),
         ),
     )
     val state: StateFlow<SearchResultsState> = _state
@@ -46,7 +54,12 @@ class SearchResultsViewModel @Inject constructor(
     fun load() = viewModelScope.launch {
         val s = _state.value
         _state.update { it.copy(loading = true, error = null) }
-        runCatching { api.searchTrips(fromCity = s.from, toCity = s.to, date = s.date, seats = s.seats) }
+        runCatching {
+            api.searchTrips(
+                fromCity = s.from, toCity = s.to, date = s.date, seats = s.seats,
+                fromLat = s.fromLat, fromLng = s.fromLng, toLat = s.toLat, toLng = s.toLng,
+            )
+        }
             .onSuccess { r -> _state.update { it.copy(loading = false, results = r.results, error = null) } }
             .onFailure { e -> _state.update { it.copy(loading = false, results = emptyList(), error = e.userMessage()) } }
     }
