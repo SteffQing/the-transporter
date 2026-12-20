@@ -29,9 +29,10 @@ data class CodeState(
     val error: String? = null,
     val wrongCode: Boolean = false,
     val secondsLeft: Int = RESEND_SECONDS,
+    val signupRetryPending: Boolean = false,
 ) {
-    val canVerify: Boolean get() = code.length == 6 && !loading
-    val canResend: Boolean get() = secondsLeft == 0 && !loading
+    val canVerify: Boolean get() = code.length == 6 && !loading && !signupRetryPending
+    val canResend: Boolean get() = secondsLeft == 0 && !loading && !signupRetryPending
 
     companion object {
         /** The backend allows one code per minute; match it so Resend never hits a 429. */
@@ -55,6 +56,7 @@ class CodeViewModel @Inject constructor(
     val navigate = _navigate.receiveAsFlow()
 
     private var timer: Job? = null
+    private var verifiedSignupSession: Session? = null
 
     init { startResendTimer() }
 
@@ -70,6 +72,7 @@ class CodeViewModel @Inject constructor(
     }
 
     fun onCode(value: String) {
+        if (_state.value.signupRetryPending) return
         val digits = value.filter(Char::isDigit).take(6)
         _state.update { it.copy(code = digits, error = null, wrongCode = false) }
     }
@@ -78,56 +81,98 @@ class CodeViewModel @Inject constructor(
         val s = _state.value
         if (!s.canVerify) return@launch
         _state.update { it.copy(loading = true, error = null, wrongCode = false) }
-        runCatching { api.verifyOtp(VerifyBody(draft.email, s.code)) }
-            .onSuccess { session ->
-                sessions.save(session)
-                if (mode == Routes.MODE_SIGNUP) finishSignup()
-                val next = when {
-                    mode == Routes.MODE_SIGNUP && draft.role == OnboardingValidation.ROLE_DRIVER -> Routes.NEXT_DRIVER_ID
-                    mode == Routes.MODE_SIGNUP -> Routes.NEXT_DONE_RIDER
-                    session.role == OnboardingValidation.ROLE_DRIVER -> Routes.NEXT_DRIVER_HOME
-                    else -> Routes.NEXT_RIDER_HOME
-                }
-                val noPasskey = runCatching { api.passkeys().passkeys.isEmpty() }.getOrDefault(false)
-                _navigate.trySend(if (noPasskey) Routes.passkeyOffer(next) else Routes.destination(next))
+        try {
+            val session = api.verifyOtp(VerifyBody(draft.email, s.code))
+            sessions.save(session)
+            if (mode == Routes.MODE_SIGNUP) {
+                verifiedSignupSession = session
+                completeSignup(session)
+            } else {
+                navigateAfterAuth(session)
             }
-            .onFailure { e ->
-                if (e is HttpException && e.code() == 401) {
-                    _state.update {
-                        it.copy(error = "Incorrect code, please check and try again.", wrongCode = true)
-                    }
-                } else {
-                    _state.update { it.copy(error = e.userMessage()) }
+        } catch (e: Exception) {
+            if (mode == Routes.MODE_SIGNUP && verifiedSignupSession != null) {
+                _state.update {
+                    it.copy(
+                        signupRetryPending = true,
+                        error = "Your email is verified, but account setup couldn't be completed. Retry setup below.",
+                    )
                 }
+            } else if (e is HttpException && e.code() == 401) {
+                _state.update {
+                    it.copy(error = "Incorrect code, please check and try again.", wrongCode = true)
+                }
+            } else {
+                _state.update { it.copy(error = e.userMessage()) }
             }
-        _state.update { it.copy(loading = false) }
+        } finally {
+            _state.update { it.copy(loading = false) }
+        }
+    }
+
+    /** Retries profile/consent setup using the verified session; never asks the user to reuse an OTP. */
+    fun retrySignupSetup() = viewModelScope.launch {
+        val session = verifiedSignupSession ?: return@launch
+        if (_state.value.loading) return@launch
+        _state.update { it.copy(loading = true, error = null) }
+        try {
+            completeSignup(session)
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(
+                    signupRetryPending = true,
+                    error = "Your email is verified, but account setup still needs attention: ${e.userMessage()}",
+                )
+            }
+        } finally {
+            _state.update { it.copy(loading = false) }
+        }
+    }
+
+    private suspend fun completeSignup(session: Session) {
+        finishSignup()
+        verifiedSignupSession = null
+        _state.update { it.copy(signupRetryPending = false, error = null) }
+        navigateAfterAuth(session)
+    }
+
+    private suspend fun navigateAfterAuth(session: Session) {
+        val next = when {
+            mode == Routes.MODE_SIGNUP && draft.role == OnboardingValidation.ROLE_DRIVER -> Routes.NEXT_DRIVER_ID
+            mode == Routes.MODE_SIGNUP -> Routes.NEXT_DONE_RIDER
+            session.role == OnboardingValidation.ROLE_DRIVER -> Routes.NEXT_DRIVER_HOME
+            else -> Routes.NEXT_RIDER_HOME
+        }
+        val noPasskey = runCatching { api.passkeys().passkeys.isEmpty() }.getOrDefault(false)
+        _navigate.trySend(if (noPasskey) Routes.passkeyOffer(next) else Routes.destination(next))
     }
 
     /** After a new account's first verify: save name + phone and record privacy consent. */
     private suspend fun finishSignup() {
-        runCatching {
-            api.updateMe(
-                UpdateMeBody(
-                    fullName = draft.fullName.takeIf { it.isNotBlank() },
-                    phone = draft.phone.takeIf { it.isNotBlank() },
-                ),
-            )
-        }
+        api.updateMe(
+            UpdateMeBody(
+                fullName = draft.fullName.takeIf { it.isNotBlank() },
+                phone = draft.phone.takeIf { it.isNotBlank() },
+            ),
+        )
         recordPrivacyConsent()
     }
 
     private suspend fun recordPrivacyConsent() {
-        repeat(2) {
+        repeat(2) { attempt ->
             val version = draft.privacyVersion
-                ?: runCatching { api.legalDocument(OnboardingValidation.PRIVACY_DOCUMENT) }
-                    .getOrNull()?.also { draft.privacyVersion = it.version }?.version
-                ?: return
-            val accepted = runCatching {
+                ?: api.legalDocument(OnboardingValidation.PRIVACY_DOCUMENT)
+                    .also { draft.privacyVersion = it.version }.version
+            try {
                 api.acceptConsent(ConsentBody(OnboardingValidation.PRIVACY_DOCUMENT, version))
-            }.isSuccess
-            if (accepted) return
-            draft.privacyVersion = null // notice was updated; fetch the latest and try once more
+                return
+            } catch (e: HttpException) {
+                // A 409 means the notice changed between display and acceptance.
+                if (e.code() != 409 || attempt == 1) throw e
+                draft.privacyVersion = null
+            }
         }
+        error("Privacy consent could not be recorded. Please retry.")
     }
 
     fun resend() = viewModelScope.launch {
