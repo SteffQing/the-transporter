@@ -1,0 +1,198 @@
+package ng.transporter.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import dagger.hilt.android.AndroidEntryPoint
+import ng.transporter.driver.DriverHomeScreen
+import ng.transporter.driver.DriverTripScreen
+import ng.transporter.driver.LocationService
+import ng.transporter.network.RealtimeClient
+import ng.transporter.network.SessionState
+import ng.transporter.network.SessionStore
+import ng.transporter.onboarding.CodeScreen
+import ng.transporter.onboarding.CreateAccountScreen
+import ng.transporter.onboarding.DoneDriverScreen
+import ng.transporter.onboarding.DoneRiderScreen
+import ng.transporter.onboarding.DriverIdScreen
+import ng.transporter.onboarding.IntroScreen
+import ng.transporter.onboarding.LoginScreen
+import ng.transporter.onboarding.OnboardingDraft
+import ng.transporter.onboarding.OnboardingValidation
+import ng.transporter.onboarding.PasskeyOfferScreen
+import ng.transporter.onboarding.PrivacyScreen
+import ng.transporter.onboarding.Routes
+import ng.transporter.onboarding.SplashScreen
+import ng.transporter.onboarding.YourCarScreen
+import ng.transporter.rider.HomeScreen
+import ng.transporter.rider.TripScreen
+import ng.transporter.ui.TransporterTheme
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    @Inject lateinit var sessions: SessionStore
+    @Inject lateinit var realtime: RealtimeClient
+    @Inject lateinit var draft: OnboardingDraft
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            TransporterTheme {
+                Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    AppNavHost(sessions, realtime, draft)
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        realtime.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // While a driver is online, LocationService keeps the socket open for offers.
+        if (!LocationService.running) realtime.stop()
+    }
+}
+
+/**
+ * One navigation graph for the whole app.
+ *
+ * Splash -> first launch: intro carousel -> Create account -> email code -> [passkey offer]
+ *              -> Done, Rider (Find a trip)  /  driver: ID check -> Your car -> Done, Driver
+ *        -> returning, signed out: Login (passkey first, email code fallback)
+ *        -> signed in: rider/home or driver/home
+ */
+@Composable
+private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: OnboardingDraft) {
+    val state by sessions.state.collectAsState(initial = SessionState.Loading)
+    val ready = state as? SessionState.Ready
+    val nav = rememberNavController()
+    val context = LocalContext.current
+
+    // Session cleared while in the signed-in area (refresh failed / signed out): back to Login.
+    LaunchedEffect(ready?.session) {
+        val route = nav.currentDestination?.route ?: return@LaunchedEffect
+        val inSignedInArea = route.startsWith("rider/") || route == Routes.DRIVER_HOME || route == Routes.DRIVER_TRIP_PATTERN
+        if (ready != null && ready.session == null && inSignedInArea) {
+            nav.navigate(Routes.LOGIN) { popUpTo(0) }
+        }
+    }
+
+    NavHost(navController = nav, startDestination = Routes.SPLASH) {
+        composable(Routes.SPLASH) {
+            SplashScreen(onFinished = { route ->
+                nav.navigate(route) { popUpTo(Routes.SPLASH) { inclusive = true } }
+            })
+        }
+
+        // ---- intro + intro carousel ----
+        composable(
+            Routes.INTRO_PATTERN,
+            arguments = listOf(navArgument("page") { type = NavType.IntType; defaultValue = 0 }),
+        ) {
+            IntroScreen(
+                onLogin = { nav.navigate(Routes.LOGIN) { popUpTo(0) } },
+                onSignup = { nav.navigate(Routes.SIGNUP) },
+            )
+        }
+
+        // ---- auth ----
+        composable(Routes.LOGIN) {
+            LoginScreen(
+                onNavigate = { route -> nav.navigate(route) { popUpTo(0) } },
+                onCreateAccount = { nav.navigate(Routes.intro(1)) },
+            )
+        }
+        composable(Routes.SIGNUP) {
+            CreateAccountScreen(
+                totalSteps = if (draft.role == OnboardingValidation.ROLE_DRIVER) 4 else 3,
+                onBack = { nav.popBackStack() },
+                onPrivacy = { nav.navigate(Routes.PRIVACY) },
+                onLogin = { nav.navigate(Routes.LOGIN) { popUpTo(0) } },
+                onSent = { nav.navigate(Routes.code(Routes.MODE_SIGNUP)) },
+            )
+        }
+        composable(Routes.PRIVACY) {
+            PrivacyScreen(onBack = { nav.popBackStack() })
+        }
+        composable(Routes.CODE_PATTERN) { entry ->
+            CodeScreen(
+                mode = entry.arguments?.getString("mode").orEmpty(),
+                totalSteps = if (draft.role == OnboardingValidation.ROLE_DRIVER) 4 else 3,
+                onNavigate = { route -> nav.navigate(route) { popUpTo(0) } },
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable(Routes.PASSKEY_OFFER_PATTERN) {
+            PasskeyOfferScreen(onNavigate = { route -> nav.navigate(route) { popUpTo(0) } })
+        }
+
+        // ---- role-specific endings ----
+        composable(Routes.DONE_RIDER) {
+            DoneRiderScreen(
+                firstName = draft.firstName(),
+                onFindTrip = { nav.navigate(Routes.RIDER_HOME) { popUpTo(0) } },
+            )
+        }
+        composable(Routes.DRIVER_ID) {
+            DriverIdScreen(
+                onContinue = { nav.navigate(Routes.DRIVER_CAR) },
+                onDoLater = { nav.navigate(Routes.DRIVER_CAR) },
+                onOpenUrl = { url ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                },
+            )
+        }
+        composable(Routes.DRIVER_CAR) {
+            YourCarScreen(onDone = { nav.navigate(Routes.DONE_DRIVER) })
+        }
+        composable(Routes.DONE_DRIVER) {
+            DoneDriverScreen(onContinue = { nav.navigate(Routes.DRIVER_HOME) { popUpTo(0) } })
+        }
+
+        // ---- dashboard area: old placeholder screens, rebuilt next ----
+        composable(Routes.RIDER_HOME) {
+            HomeScreen(
+                onTripStarted = { id -> nav.navigate("rider/trip/$id") },
+                onDrive = { nav.navigate(Routes.DRIVER_ID) },
+            )
+        }
+        composable(Routes.RIDER_TRIP_PATTERN) { entry ->
+            TripScreen(
+                tripId = entry.arguments?.getString("id").orEmpty(),
+                onDone = { nav.popBackStack(Routes.RIDER_HOME, inclusive = false) },
+            )
+        }
+        composable(Routes.DRIVER_HOME) {
+            DriverHomeScreen(
+                onTripAccepted = { id -> nav.navigate("driver/trip/$id") },
+                onRide = { nav.navigate(Routes.RIDER_HOME) },
+            )
+        }
+        composable(Routes.DRIVER_TRIP_PATTERN) {
+            DriverTripScreen(onDone = { nav.popBackStack(Routes.DRIVER_HOME, inclusive = false) })
+        }
+    }
+}

@@ -1,0 +1,39 @@
+package ng.transporter.onboarding
+
+/** Every route in the app's single navigation graph. */
+object Routes {
+    const val SPLASH = "splash"
+    const val INTRO_PATTERN = "intro?page={page}"
+    fun intro(page: Int = 0) = "intro?page=$page"
+    const val LOGIN = "login"
+    const val SIGNUP = "signup"
+    const val PRIVACY = "privacy"
+    const val CODE_PATTERN = "code/{mode}"
+    fun code(mode: String) = "code/$mode"
+    const val MODE_SIGNUP = "signup"
+    const val MODE_LOGIN = "login"
+    const val PASSKEY_OFFER_PATTERN = "passkey-offer/{next}"
+    fun passkeyOffer(next: String) = "passkey-offer/$next"
+    const val DONE_RIDER = "done/rider"
+    const val DRIVER_ID = "driver/id"
+    const val DRIVER_CAR = "driver/car"
+    const val DONE_DRIVER = "done/driver"
+    const val RIDER_HOME = "rider/home"
+    const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
+    const val DRIVER_HOME = "driver/home"
+    const val DRIVER_TRIP_PATTERN = "driver/trip/{id}"
+
+    // What comes after email verification (and after the optional passkey offer).
+    const val NEXT_DONE_RIDER = "done_rider"
+    const val NEXT_DRIVER_ID = "driver_id"
+    const val NEXT_RIDER_HOME = "rider_home"
+    const val NEXT_DRIVER_HOME = "driver_home"
+
+    /** Final route for a post-auth destination key. */
+    fun destination(next: String): String = when (next) {
+        NEXT_DONE_RIDER -> DONE_RIDER
+        NEXT_DRIVER_ID -> DRIVER_ID
+        NEXT_DRIVER_HOME -> DRIVER_HOME
+        else -> RIDER_HOME
+    }
+}

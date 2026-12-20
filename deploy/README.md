@@ -37,9 +37,9 @@ Passkeys are tied to your domain. Two things make them work:
 1. **API settings** (`.env`):
    ```
    PASSKEY_RP_ID=yourdomain.ng
-   PASSKEY_ORIGINS=https://admin.yourdomain.ng,https://app.yourdomain.ng,android:apk-key-hash:<RIDER_HASH>,android:apk-key-hash:<DRIVER_HASH>
+   PASSKEY_ORIGINS=https://admin.yourdomain.ng,https://app.yourdomain.ng,android:apk-key-hash:<APP_HASH>
    ```
-   Get each hash from the app's signing certificate SHA-256 (Play Console >
+   Get the hash from the app's signing certificate SHA-256 (Play Console >
    App integrity, or `keytool -list -v -keystore your.jks`), then convert the
    hex fingerprint to base64url:
    `echo <HEX_WITHOUT_COLONS> | xxd -r -p | base64 | tr '+/' '-_' | tr -d '='`

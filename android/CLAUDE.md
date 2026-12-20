@@ -1,0 +1,137 @@
+# Android app — working notes
+
+One app for passengers and drivers: Gradle module `:app`, package root `ng.transporter`.
+Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target 35, Java 17.
+
+**State of the code:** the **splash and onboarding flow** are built against the
+planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDING_FLOW.md`).
+The **dashboard** screens (rider home/trip, driver home/trip) are still the old
+on-demand placeholders that call endpoints that no longer exist — the next rebuild.
+The network layer, session storage, theme and tokens are current and tested.
+
+## Build & test — CI is the only build machine
+
+There is no JDK or Android SDK on the development laptop. GitHub Actions is the build
+and test loop. After pushing, read results with:
+
+    gh run list --workflow CI
+    gh run view --log-failed
+
+The `android` job runs on GitHub-hosted `ubuntu-latest` (Android SDK + Java 17 preinstalled).
+
+    ./gradlew :app:testDebugUnitTest         # all JVM tests: unit, network, ViewModel, Compose UI (Robolectric)
+    ./gradlew :app:assembleDebug             # debug APK
+    ./gradlew :app:bundleRelease             # AAB for Play
+    ./gradlew :app:assembleRelease           # minified + resource-shrunk APK
+    ./gradlew :app:assembleDebugAndroidTest  # compile instrumented tests (no emulator needed)
+    ./gradlew :app:connectedDebugAndroidTest # instrumented tests — needs an emulator/device
+
+Workflows:
+- `.github/workflows/ci.yml` → job `android`: JVM tests, instrumented-test compile, debug APK,
+  release AAB + APK on every push/PR; uploads artifacts, prints artifact sizes in the job
+  summary. Can be run by hand: Actions → CI → Run workflow.
+- `.github/workflows/android-emulator.yml`: emulator smoke tests (API 30, GitHub
+  `ubuntu-latest`). Runs **only** when a PR has the `emulator` label (also on later pushes
+  while the label stays), or by manual `workflow_dispatch`. Never on ordinary pushes.
+
+## Layout
+
+Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per area:
+
+    app/          TransporterApp (Application + Hilt AppModule), MainActivity (AppNavHost)
+    onboarding/   Routes, splash, intro carousel, create account, email code, privacy,
+                  passkey offer, login, driver ID check, your car, done screens (+ draft/validation)
+    auth/         Passkeys (Credential Manager wrapper used by onboarding)
+    rider/        passenger dashboard placeholders (old on-demand flow — rebuild next)
+    driver/       driver dashboard placeholders, LocationService (foreground GPS)
+    model/        @Serializable data classes matching docs/api.md
+    network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
+    ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput, StepProgress,
+                  BackButton, OrDivider), OnboardingArt.kt (hand-built vector art), Tokens.kt
+                  (generated — never edit by hand), TransporterMap.kt
+
+Tests mirror this under `app/src/test/kotlin/ng/transporter/...`; shared fakes and sample
+builders live in `app/src/test/kotlin/ng/transporter/testing/Fakes.kt`.
+Instrumented smoke tests: `app/src/androidTest/kotlin/...`.
+Test plan and per-screen checklist: `TESTING.md`.
+
+## App rules
+
+- **One app, one navigation graph** (`MainActivity.kt`, routes in
+  `onboarding/Routes.kt`): start at `splash`. Signed in → `rider/home` or `driver/home`
+  by session role. Signed out → first launch (intro not seen): intro carousel → create
+  account → email code → optional passkey offer → `done/rider` or (driver) `driver/id`
+  → `driver/car` → `done/driver`. Returning (intro seen): `login` (passkey first, email
+  code fallback). Session cleared in the dashboard area → back to `login`. The two
+  dashboard screens are placeholders until the dashboard rebuild.
+- **Onboarding state**: `OnboardingDraft` (Hilt singleton) carries role, name, phone,
+  email and privacy-notice version across the flow; `IntroStore` remembers the intro
+  was seen. `CodeViewModel` saves the session, PATCHes name/phone, records the privacy
+  consent and decides the next route (passkey offer only when `/v1/auth/passkeys` is
+  empty). Real backend calls only — no mocks in production.
+- **Screens** are `XScreen.kt` (UI) + `XViewModel.kt` (state + API) in the same folder.
+  Screens accept `vm: XViewModel = hiltViewModel()` so tests can pass a constructed VM.
+  For any screen that renders `TransporterMap`, keep a map slot parameter (a composable
+  lambda defaulting to `TransporterMap`) so Robolectric tests never load MapLibre's native
+  library. Don't construct `MapView` inside a screen directly.
+- **DI**: `TransporterApp.kt` provides `ApiConfig` from `BuildConfig`. `NetworkModule`
+  provides `Json`, `OkHttpClient`, `TransporterApi`, `SessionStore`. `SessionStore` is an
+  interface: `DataStoreSessionStore` in the app, `InMemorySessionStore` in tests.
+  `RealtimeClient` and `Passkeys` are `open` so tests can subclass them (`FakeRealtime`,
+  `FakePasskeys`).
+- **Errors** shown to users come from `Throwable.userMessage()`. Money is kobo; display
+  with `formatNaira()`. One-off navigation/events from a ViewModel go through a
+  `Channel` exposed as a `Flow` (see `HomeViewModel.openTrip`).
+- **Design core / tokens**: `packages/tokens/tokens.json` is the single source of truth
+  for colour, gradients, type, radius, space, touch and motion; the human-readable guide
+  is `docs/design/DESIGN_CORE.md`. Never hard-code a hex, font size, spacing or radius in
+  Compose. Edit `tokens.json`, then run `npm run build` in `packages/tokens/` (writes
+  `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` — `TColor`, `TGradient`,
+  `TType`, `TRadius`, `TSpace`, `TTouch` — and the web tokens). Screen headers use
+  `TText.heading`; gradients use `gradientBrush(TGradient.brand|glow)`; form fields use
+  `TColor.field`. Components live in `ui/Theme.kt` (`PrimaryButton`, `SecondaryButton`,
+  `DestructiveButton`, `Badge`, `Card`, `SpreadRow`, `ScreenColumn`, `ErrorText`).
+
+## Size & performance (low- and mid-range Android phones)
+
+- Release keeps R8 (`isMinifyEnabled = true`) and resource shrinking
+  (`isShrinkResources = true`). Never turn them off. Keep `proguard-rules.pro` to the
+  minimum; check release behaviour before adding keep rules.
+- Play receives the `.aab` (`bundleRelease`); Play splits by CPU architecture, density
+  and language automatically. APKs are split per ABI in `app/build.gradle.kts`
+  (`arm64-v8a`, `armeabi-v7a`, plus `x86_64` for emulators) so each sideloaded APK
+  carries only one copy of MapLibre's native library — never switch back to a
+  universal APK; it was 48 MB.
+- Don't add a dependency unless nothing existing does the job — every library costs app
+  size and startup time. No extra map, image-loading, JSON, DI or state libraries.
+- Use `LazyColumn`/`LazyRow` with `key` for lists; keep composables cheap; no I/O or
+  allocations in composition; no blocking calls on the main thread; remember lambdas
+  passed to children when needed to avoid recomposition.
+- MapLibre is the heaviest native dependency: one `MapView` per screen, released in
+  `onDispose` (pattern already in `TransporterMap.kt`). Don't add another map SDK. Keep
+  the map out of Compose previews and JVM tests (see the map slot rule above).
+- **Size budget: 35 MB.** CI prints APK/AAB sizes in the job summary and fails the job if
+  the release AAB or release APK is over 35 MB. Check the numbers in the summary on every
+  PR; if a change pushes us near the limit, trim before adding.
+- minSdk is 26. Don't raise it casually. `applicationId` (`ng.transporter.app`) is a
+  placeholder and cannot change after the first Play upload.
+
+## Tests — rules for every change
+
+Full plan and backlog: `TESTING.md`. The short version:
+
+- Every new or changed screen gets an `XScreenTest` (Robolectric + Compose UI) covering
+  every state, every visible section, every button (enabled / disabled / loading / click
+  effect), every input rule, and navigation callbacks.
+- Every ViewModel gets an `XViewModelTest` covering initial load, every action, success
+  and failure paths, and realtime events through `FakeRealtime`.
+- Use the fakes in `testing/Fakes.kt`. Never touch the real network in JVM tests
+  (MockWebServer is only for network-layer tests). No `Thread.sleep`; drive coroutines
+  with `StandardTestDispatcher` + `advanceUntilIdle()` / `runCurrent()` / `advanceTimeBy()`.
+- Robolectric API level is set once in `app/src/test/resources/robolectric.properties`
+  (34). Compose tests are annotated `@GraphicsMode(GraphicsMode.Mode.NATIVE)`.
+- Everything must run on the JVM on GitHub's `ubuntu-latest` runner. `androidTest` is a
+  tiny smoke set for the labelled emulator workflow; `assembleDebugAndroidTest` must keep
+  compiling on every push.
+- Name tests as behaviour: `clickingCancel_callsApiAndReloads`,
+  `showsError_whenRefreshFails`.

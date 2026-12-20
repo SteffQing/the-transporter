@@ -1,45 +1,66 @@
-# Android apps
+# Android app
 
-> **Out of date.** These apps were written for the earlier on-demand design
-> (quotes, going online, wallets). The backend has since moved to planned
-> trips (see `docs/api.md`), so the trip, home and onboarding screens call
-> endpoints that no longer exist. Sign-in, the network layer, the map and
-> the theme still apply; the screens are due a rebuild against the new API.
+> **Partly out of date.** The splash and onboarding flow are built against the
+> current planned-trips API and the designs in `docs/design/`. The dashboard
+> screens (rider home/trip, driver home/trip) are still the old on-demand
+> screens and call endpoints that no longer exist — they are the next rebuild.
 
-Two apps sharing one codebase: **rider** and **driver**. Kotlin, Jetpack
+One app for both passengers and drivers: **Transporter**. Kotlin, Jetpack
 Compose, Hilt, Retrofit, MapLibre (free OpenFreeMap tiles).
 
 ```
-app-rider/          pick points, see fare, request, follow the trip live
-app-driver/         onboarding, go online, accept offers, run the trip
-  location/         foreground service streaming GPS while online
-core/model/         data classes matching docs/api.md
-core/network/       Retrofit API, WebSocket client, session + token refresh
-core/map/           TransporterMap composable (points + live driver dot)
-core/designsystem/  theme and shared UI bits (placeholder look until designs land)
-feature/auth/       email OTP sign-in, used by both apps
+app/                     the whole app (one module)
+  src/main/kotlin/ng/transporter/
+    app/                 TransporterApp (Application) and MainActivity (navigation)
+    onboarding/          splash, intro, create account, email code, passkey offer,
+                         login, driver ID check, your car, done screens
+    auth/                passkeys (Android Credential Manager)
+    rider/               passenger dashboard placeholders (old on-demand flow)
+    driver/              driver dashboard placeholders, LocationService (foreground GPS)
+    model/               data classes matching docs/api.md
+    network/             Retrofit API, WebSocket client, session + token refresh
+    ui/                  theme, tokens, forms, onboarding art, TransporterMap
 ```
 
-Each screen is a `XScreen.kt` (UI only) plus `XViewModel.kt` (state and API calls).
+Each screen is an `XScreen.kt` (UI only) plus an `XViewModel.kt` (state and
+API calls), both in the same folder.
+
+## Who sees what
+
+First launch: splash → 3-slide intro (role choice on slide 2) → Create account
+(full name, email, phone) → 6-digit email code → optional passkey offer →
+"Done, Rider!" for passengers, or for drivers an NIN/selfie ID check and the
+"Your car" form (which applies them as a driver). Returning signed-out users go
+from splash to Login: **Sign in with passkey** first, email code as fallback.
+Signed-in users land on the rider or driver home by account role. Full spec:
+`docs/design/ONBOARDING_FLOW.md`.
 
 ## Run
 
 1. Start the backend on your PC (`backend/README` steps).
 2. Open the `android/` folder in Android Studio and let Gradle sync.
-3. Pick `app-rider` or `app-driver` in the run dropdown.
+3. Pick `app` in the run dropdown.
 
 `gradle.properties` sets `transporter.apiBaseUrl`. The default `http://10.0.2.2:8080/`
 reaches your PC from the emulator. On a real phone, use your PC's LAN IP.
 
-To test a full trip with one machine: run the driver app on a phone and the
-rider app on the emulator, sign in with two different emails, and approve the
-driver with `POST /v1/admin/drivers/{id}/approve` (see docs/api.md for making
-yourself admin).
+To test a full trip with one machine: run the app on two devices/emulators and
+sign in with two different emails. Use "Drive with us" on the second account,
+then approve the driver with `POST /v1/admin/drivers/{id}/approve` (see
+docs/api.md for making yourself admin).
+
+## Tests & CI
+
+You don't need Android Studio for this: tests and builds run on GitHub Actions.
+`.github/workflows/ci.yml` tests and builds the app on every push/PR (artifacts and an
+"Android build sizes" table are in the run). `.github/workflows/android-emulator.yml`
+runs the emulator smoke suite only when a PR has the `emulator` label or when started by
+hand. See `TESTING.md` for the plan and `CLAUDE.md` for working notes.
 
 ## Sentry
 
-Set `transporter.sentryDsn.rider` / `.driver` in `gradle.properties` (or in
-`~/.gradle/gradle.properties` to keep DSNs out of git). Empty means off.
+Set `transporter.sentryDsn` in `gradle.properties` (or in
+`~/.gradle/gradle.properties` to keep the DSN out of git). Empty means off.
 
 ## Heads-up
 

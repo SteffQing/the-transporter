@@ -1,7 +1,7 @@
 // Turns tokens.json into one file per platform. Run: npm run build
 //   dist/tokens.css   CSS custom properties (web apps, landing)
 //   dist/tokens.ts    typed object (web apps that need values in JS)
-//   android/.../Tokens.kt  Kotlin constants (both Android apps via core:designsystem)
+//   android/.../Tokens.kt  Kotlin constants (the Android app)
 // Generated files are committed so the apps build without running this.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -21,10 +21,14 @@ const tintHex = (hex, a) => {
 };
 const tints = Object.fromEntries(t.tint.of.map((k) => [k + "Tint", tintHex(colors[k], t.tint.opacity)]));
 const allColors = { ...colors, ...tints };
+const gradients = Object.fromEntries(
+  Object.entries(t.gradient || {}).filter(([, v]) => Array.isArray(v.stops)).map(([k, v]) => [k, v.stops]),
+);
 
 // ---------- CSS ----------
 const css = [`/* ${banner} */`, ":root {"];
 for (const [k, v] of Object.entries(allColors)) css.push(`  --color-${kebab(k)}: ${v};`);
+for (const [k, stops] of Object.entries(gradients)) css.push(`  --gradient-${kebab(k)}: linear-gradient(135deg, ${stops.join(", ")});`);
 css.push(`  --font-family: "${t.font.family}", ${t.font.fallback};`);
 for (const [k, v] of Object.entries(t.type)) {
   css.push(`  --type-${kebab(k)}-size: ${v.size}px;`, `  --type-${kebab(k)}-weight: ${v.weight};`, `  --type-${kebab(k)}-line: ${v.lineHeight};`);
@@ -40,7 +44,7 @@ writeFileSync(resolve(here, "dist/tokens.css"), css.join("\n"));
 // ---------- TypeScript ----------
 const ts = `// ${banner}
 export const tokens = ${JSON.stringify(
-  { color: allColors, font: t.font, type: t.type, radius: t.radius, space: t.space, touch: t.touch, motion: t.motion },
+  { color: allColors, gradient: gradients, font: t.font, type: t.type, radius: t.radius, space: t.space, touch: t.touch, motion: t.motion },
   null,
   2,
 )} as const;
@@ -53,7 +57,7 @@ writeFileSync(resolve(here, "dist/tokens.ts"), ts);
 const kt = (hex) => "Color(0xFF" + hex.slice(1).toUpperCase() + ")";
 const lines = [
   `// ${banner}`,
-  "package ng.transporter.core.designsystem",
+  "package ng.transporter.ui",
   "",
   "import androidx.compose.ui.graphics.Color",
   "import androidx.compose.ui.text.font.FontWeight",
@@ -61,6 +65,10 @@ const lines = [
   "",
   "object TColor {",
   ...Object.entries(allColors).map(([k, v]) => `    val ${k} = ${kt(v)}`),
+  "}",
+  "",
+  "object TGradient {",
+  ...Object.entries(gradients).map(([k, stops]) => `    val ${k} = listOf(${stops.map(kt).join(", ")})`),
   "}",
   "",
   "data class TypeToken(val size: Float, val weight: FontWeight, val lineHeight: Float)",
@@ -84,6 +92,6 @@ const lines = [
   `const val FONT_FAMILY = "${t.font.family}"`,
   "",
 ];
-const ktPath = resolve(here, "../../android/core/designsystem/src/main/kotlin/ng/transporter/core/designsystem/Tokens.kt");
+const ktPath = resolve(here, "../../android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt");
 writeFileSync(ktPath, lines.join("\n"));
 console.log("tokens built: dist/tokens.css, dist/tokens.ts, android Tokens.kt");
