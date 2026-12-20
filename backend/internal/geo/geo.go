@@ -1,15 +1,20 @@
-// Package geo finds towns, cities and areas for the rider's location search.
-// Places come from Photon (OpenStreetMap data, Nigeria only). When the rider's
-// coordinates are known, places in their state are ranked first.
+// Package geo finds towns, cities, areas, highways and landmarks for the
+// rider's location search (Nigeria only). Places come from HeiGIT Pelias (the
+// OpenRouteService key) plus an Overpass/OpenStreetMap pass for small OSM towns
+// and junctions Pelias misses, or from a self-hosted Photon when
+// GEOCODER_BASE_URL says so. When the rider's coordinates are known, places in
+// their state are ranked first.
 package geo
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +41,38 @@ type Geocoder interface {
 }
 
 const userAgent = "Transporter/0.1 (+https://transporter.robin-syndicate.xyz)"
+
+// ErrUnavailable means no place source answered; handlers turn it into 503.
+var ErrUnavailable = errors.New("place search is unavailable")
+
+// photonDemoURL is komoot's shared Photon demo. It throttles/blocks app
+// traffic (type-ahead bursts), so it isn't used even if copied into .env.
+const photonDemoURL = "https://photon.komoot.io"
+
+// NewGeocoder picks the place lookup: a self-hosted Photon when a Photon URL
+// other than the public komoot demo is set, otherwise HeiGIT Pelias with the
+// ORS key. Returns nil when neither is available.
+func NewGeocoder(orsAPIKey, photonBaseURL string) Geocoder {
+	base := strings.TrimRight(strings.TrimSpace(photonBaseURL), "/")
+	if base != "" && !strings.EqualFold(base, photonDemoURL) {
+		return NewPhoton(base)
+	}
+	if k := strings.TrimSpace(orsAPIKey); k != "" {
+		return NewPelias(PeliasBaseURL, k)
+	}
+	return nil
+}
+
+// adminEnricher looks up the LGA/state around a point (Pelias reverse or
+// Overpass is_in), used to give OSM place results their state.
+type adminEnricher interface {
+	adminAt(ctx context.Context, lat, lng float64) (area, state string, ok bool)
+}
+
+// OSMPlaces is the OpenStreetMap supplement to the main geocoder.
+type OSMPlaces interface {
+	Places(ctx context.Context, q string, lat, lng *float64, limit int) []Place
+}
 
 // Photon calls a Photon geocoder over HTTP.
 type Photon struct {
@@ -250,62 +287,123 @@ func (p *Photon) Reverse(ctx context.Context, lat, lng float64) (Place, error) {
 	return pl, nil
 }
 
-// Service runs the two lookups (near the rider, and nationwide) and ranks
-// places in the rider's state first.
+// Service runs the lookups (near the rider, nationwide and the OpenStreetMap
+// supplement), ranks places in the rider's state first and keeps the whole
+// search within a few seconds so a slow upstream can't hang the request.
 type Service struct {
 	g     Geocoder
+	osm   OSMPlaces
 	mu    sync.Mutex
 	state map[string]string // rounded coordinates -> state name
 }
 
-func NewService(g Geocoder) *Service { return &Service{g: g, state: map[string]string{}} }
+func NewService(g Geocoder, osm OSMPlaces) *Service {
+	return &Service{g: g, osm: osm, state: map[string]string{}}
+}
 
 const (
-	resultLimit = 10
-	scopedLimit = 8
+	resultLimit   = 10
+	scopedLimit   = 8
+	osmLimit      = 4
+	stateTimeout  = 1500 * time.Millisecond
+	enrichTimeout = 1500 * time.Millisecond
 )
 
-// Search finds places for q. With the rider's coordinates it runs one lookup
-// biased to their area and one nationwide, then puts places in their state
-// first, without duplicates.
+// searchTimeout caps the whole lookup so a hanging upstream can't hold the
+// request open past the app's 10s timeout. A variable so tests can shorten it.
+var searchTimeout = 4500 * time.Millisecond
+
+// Search finds places for q. With the rider's coordinates it runs a lookup
+// biased to their area, a nationwide lookup and an OSM pass together, then
+// puts places in their state first, without duplicates. One failing lookup
+// doesn't sink the search; only when nothing answers is ErrUnavailable
+// returned.
 func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Place, error) {
 	q = strings.TrimSpace(q)
 	if len([]rune(q)) < 2 {
 		return []Place{}, nil
 	}
-	var userState string
-	if lat != nil && lng != nil {
-		userState = s.stateAt(ctx, *lat, *lng)
+	if s.g == nil && s.osm == nil {
+		return nil, ErrUnavailable
 	}
-	var scoped, national []Place
-	var scopedErr, nationalErr error
-	var wg sync.WaitGroup
-	if lat != nil && lng != nil {
+	searchCtx, cancel := context.WithTimeout(ctx, searchTimeout)
+	defer cancel()
+
+	var (
+		scoped, national, osm  []Place
+		scopedErr, nationalErr error
+		userState              string
+		wg                     sync.WaitGroup
+	)
+	if s.g != nil && lat != nil && lng != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			scoped, scopedErr = s.g.Search(ctx, q, scopedLimit, lat, lng)
+			scoped, scopedErr = s.g.Search(searchCtx, q, scopedLimit, lat, lng)
 		}()
 	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		national, nationalErr = s.g.Search(ctx, q, resultLimit, nil, nil)
-	}()
+	if s.g != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+		}()
+	}
+	if s.osm != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			osm = s.osm.Places(searchCtx, q, lat, lng, osmLimit)
+		}()
+	}
+	if lat != nil && lng != nil && s.g != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			stateCtx, cancelState := context.WithTimeout(ctx, stateTimeout)
+			defer cancelState()
+			userState = s.stateAt(stateCtx, *lat, *lng)
+		}()
+	}
 	wg.Wait()
-	if nationalErr != nil && scopedErr != nil {
-		return nil, nationalErr
+
+	if s.g != nil && scopedErr != nil && nationalErr != nil && len(osm) == 0 {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, errors.Join(scopedErr, nationalErr))
+	}
+	// Give the first OSM hit its LGA/state so it ranks with the Pelias places.
+	if len(osm) > 0 {
+		if en, ok := s.enricher(); ok {
+			enrichCtx, cancelEnrich := context.WithTimeout(ctx, enrichTimeout)
+			if area, state, ok := en.adminAt(enrichCtx, osm[0].Lat, osm[0].Lng); ok {
+				if osm[0].State == "" {
+					osm[0].State = state
+				}
+				if osm[0].Area == "" {
+					osm[0].Area = area
+				}
+			}
+			cancelEnrich()
+		}
 	}
 
 	var inState, elsewhere []Place
-	seen := map[string]bool{}
+	seenKey := map[string]bool{}
+	seenName := map[string]string{} // lowercase name -> state of the kept one
 	add := func(list []Place) {
 		for _, p := range list {
 			key := fmt.Sprintf("%.3f,%.3f", p.Lat, p.Lng)
-			if seen[key] {
+			if seenKey[key] {
 				continue
 			}
-			seen[key] = true
+			nameKey := strings.ToLower(strings.TrimSpace(p.Name))
+			if prevState, ok := seenName[nameKey]; ok && nameKey != "" &&
+				(prevState == "" || p.State == "" || strings.EqualFold(prevState, p.State)) {
+				continue
+			}
+			seenKey[key] = true
+			if _, ok := seenName[nameKey]; !ok && nameKey != "" {
+				seenName[nameKey] = p.State
+			}
 			if userState != "" && sameState(p.State, userState) {
 				inState = append(inState, p)
 			} else {
@@ -313,8 +411,27 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 			}
 		}
 	}
+	// Exact-prefix OSM places (towns, junctions) go before the nationwide
+	// Pelias list so a junction next to the rider isn't buried by far towns.
 	add(scoped)
+	add(osm)
 	add(national)
+	// Inside each group an exact name match wins, then towns/areas before
+	// junctions and roads, and those before landmarks ("Jabi" before
+	// "Jabilamba check point").
+	rank := func(list []Place) {
+		sort.SliceStable(list, func(i, j int) bool {
+			a, b := list[i], list[j]
+			ae := strings.EqualFold(strings.TrimSpace(a.Name), q)
+			be := strings.EqualFold(strings.TrimSpace(b.Name), q)
+			if ae != be {
+				return ae
+			}
+			return kindRank(a.Kind) < kindRank(b.Kind)
+		})
+	}
+	rank(inState)
+	rank(elsewhere)
 	out := append(inState, elsewhere...)
 	if len(out) > resultLimit {
 		out = out[:resultLimit]
@@ -322,12 +439,43 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 	return out, nil
 }
 
+// kindRank orders result groups: settlements first, then junctions, roads and
+// other landmarks.
+func kindRank(kind string) int {
+	switch kind {
+	case "City", "Town", "Village", "Area":
+		return 0
+	case "Junction":
+		return 1
+	case "Highway", "Expressway", "Road":
+		return 2
+	case "", "Landmark":
+		return 4 // untyped places last
+	}
+	return 3
+}
+
+func (s *Service) enricher() (adminEnricher, bool) {
+	if en, ok := s.g.(adminEnricher); ok {
+		return en, true
+	}
+	if en, ok := s.osm.(adminEnricher); ok {
+		return en, true
+	}
+	return nil, false
+}
+
 // Reverse turns the rider's coordinates into the place they are in (town or
 // city name, area and state) for the "Current location" shortcut.
 func (s *Service) Reverse(ctx context.Context, lat, lng float64) (Place, error) {
-	p, err := s.g.Reverse(ctx, lat, lng)
+	if s.g == nil {
+		return Place{}, ErrUnavailable
+	}
+	rctx, cancel := context.WithTimeout(ctx, searchTimeout)
+	defer cancel()
+	p, err := s.g.Reverse(rctx, lat, lng)
 	if err != nil {
-		return Place{}, err
+		return Place{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	p.Name, p.Area, p.State = strings.TrimSpace(p.Name), strings.TrimSpace(p.Area), strings.TrimSpace(p.State)
 	return p, nil

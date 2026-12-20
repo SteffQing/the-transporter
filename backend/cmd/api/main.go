@@ -116,7 +116,7 @@ func run() error {
 		return err
 	}
 	moneySvc := money.NewService(pool, provider, box, rates)
-	geoSvc := geo.NewService(geo.NewPhoton(cfg.GeocoderBaseURL))
+	geoSvc := geo.NewService(geo.NewGeocoder(cfg.ORSAPIKey, cfg.GeocoderBaseURL), geo.NewOverpass(cfg.OverpassURL))
 	routeSvc := routing.NewService(routing.NewRouter(cfg.ORSAPIKey, cfg.RoutingBaseURL, nil), routing.NewOverpass(cfg.OverpassURL))
 	consents := consent.NewService(pool)
 	var hosted identity.Provider

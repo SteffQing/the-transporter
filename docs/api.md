@@ -72,6 +72,8 @@ need `nin`, `licence` and `vehicle` approved before they can publish.
 | GET | `/v1/places/search?q=&lat=&lng=` | user | Towns, cities, areas, highways, junctions, bus stations, markets and landmarks in Nigeria: `{results: [{name, area?, state?, kind?, lat, lng}]}` (`kind`: City, Town, Village, Area, Highway, Expressway, Road, Junction, Bus station, Bus stop, Market, ...). Results are restricted to Nigeria's bounding box. `lat`/`lng` (the rider's location, optional) add a nearby lookup and rank places in their state first; a second lookup covers the whole country. Fewer than 2 characters returns an empty list |
 | GET | `/v1/places/reverse?lat=&lng=` | user | The town or city at the rider's coordinates: `{place: {name, area?, state?, lat, lng}}` (used by "Current location") |
 
+Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `ORS_API_KEY`; its own 3,000/day quota) plus an Overpass/OpenStreetMap pass for small OSM towns and junctions Pelias misses. Setting `GEOCODER_BASE_URL` to a self-hosted Photon uses that instead (the public `photon.komoot.io` demo is throttled/blocked and ignored). A search is capped at ~4.5s; one failing lookup is skipped, and if no source answers the API returns `503` with code `geocoder_unavailable`.
+
 ## Routing
 
 | Method | Path | Who | Notes |

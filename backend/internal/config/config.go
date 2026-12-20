@@ -80,8 +80,10 @@ type Config struct {
 	// Empty uses the public OpenStreetMap France instance.
 	OverpassURL string
 
-	// Location search (towns, cities and areas). Photon serves the place data;
-	// point GeocoderBaseURL at a self-hosted Photon later.
+	// Location search. Empty uses HeiGIT Pelias with ORS_API_KEY (plus the
+	// Overpass OSM pass). Set GeocoderBaseURL to a self-hosted Photon to use
+	// that instead; the public photon.komoot.io demo is ignored (it throttles
+	// app traffic).
 	GeocoderBaseURL string
 
 	// Error tracking. Empty DSN disables Sentry.
@@ -133,7 +135,7 @@ func Load() (Config, error) {
 		ORSAPIKey:        get("ORS_API_KEY", ""),
 		RoutingBaseURL:   get("ROUTING_BASE_URL", ""),
 		OverpassURL:      get("OVERPASS_URL", ""),
-		GeocoderBaseURL:  get("GEOCODER_BASE_URL", "https://photon.komoot.io"),
+		GeocoderBaseURL:  get("GEOCODER_BASE_URL", ""),
 		SentryDSN:        get("SENTRY_DSN", ""),
 		Release:          get("RELEASE", "dev"),
 	}

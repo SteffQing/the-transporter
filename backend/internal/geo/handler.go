@@ -1,6 +1,7 @@
 package geo
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -25,7 +26,7 @@ func (h *Handler) reverse(w http.ResponseWriter, r *http.Request) error {
 	}
 	place, err := h.svc.Reverse(r.Context(), lat, lng)
 	if err != nil {
-		return err
+		return placeError(err)
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"place": place})
 }
@@ -42,7 +43,20 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 	}
 	results, err := h.svc.Search(r.Context(), q.Get("q"), lat, lng)
 	if err != nil {
-		return err
+		return placeError(err)
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// placeError turns "no place source answered in time" into a retryable 503
+// with a message the app can show instead of a generic 500.
+func placeError(err error) error {
+	if errors.Is(err, ErrUnavailable) {
+		return &httpx.Error{
+			Status:  http.StatusServiceUnavailable,
+			Code:    "geocoder_unavailable",
+			Message: "Place search is having trouble right now. Try again.",
+		}
+	}
+	return err
 }
