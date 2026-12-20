@@ -99,6 +99,7 @@ func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) (
 	if q.ToLat != nil && q.ToLng != nil {
 		toLat, toLng = *q.ToLat, *q.ToLng
 	}
+	pickupRadiusM := q.SearchRadiusKm * 1000
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (t.id) t.id, b.seq, a.seq
 		FROM trips t
@@ -118,7 +119,7 @@ func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) (
 		          ST_SetSRID(ST_MakePoint(COALESCE($9::float8, 0), COALESCE($8::float8, 0)), 4326)::geography, $10::float8))
 		  )
 		ORDER BY t.id, b.seq, a.seq`,
-		q.FromCity, q.ToCity, from, to, fromLat, fromLng, stopMatchRadiusM, toLat, toLng, stopMatchRadiusM)
+		q.FromCity, q.ToCity, from, to, fromLat, fromLng, pickupRadiusM, toLat, toLng, stopMatchRadiusM)
 	if err != nil {
 		return nil, err
 	}
