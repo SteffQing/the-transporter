@@ -388,7 +388,7 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 	}
 	wg.Wait()
 
-	if s.g != nil && scopedErr != nil && nationalErr != nil && len(osm) == 0 {
+	if s.g != nil && nationalErr != nil && (singlePass || scopedErr != nil) && len(osm) == 0 {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, errors.Join(scopedErr, nationalErr))
 	}
 	// Give the first OSM hit its LGA/state so it ranks with the Pelias places.
