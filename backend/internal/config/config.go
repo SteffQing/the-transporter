@@ -2,9 +2,11 @@
 package config
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -73,6 +75,11 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	// `go run ./cmd/api` from backend/ picks up backend/.env on any OS without
+	// needing make or a shell helper. Variables already in the real environment
+	// win, so production (which sets them directly) is unaffected.
+	loadDotEnv(".env")
+
 	c := Config{
 		Env:              get("APP_ENV", "dev"),
 		HTTPAddr:         get("HTTP_ADDR", ":8080"),
@@ -126,6 +133,39 @@ func Load() (Config, error) {
 		c.DataKey = "ZGV2LW9ubHktaW5zZWN1cmUtZGF0YS1rZXktMzJieSE=" // 32 bytes, dev only
 	}
 	return c, nil
+}
+
+// loadDotEnv sets environment variables from a KEY=VALUE file for any key not
+// already present in the environment. A missing file is fine (defaults apply).
+// Blank lines, # comments, an optional leading "export", surrounding spaces and
+// matching single or double quotes are handled. The value may contain '=' and
+// '&' (base64 keys, query strings); only the first '=' splits.
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close() //nolint:errcheck // read-only file
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, val, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {
+			val = val[1 : len(val)-1]
+		}
+		if _, set := os.LookupEnv(key); !set {
+			_ = os.Setenv(key, val)
+		}
+	}
 }
 
 func get(k, def string) string {

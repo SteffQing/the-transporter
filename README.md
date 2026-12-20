@@ -17,9 +17,12 @@ deploy/      server setup
 ```bash
 cd backend
 make db && cp .env.example .env
-go mod tidy    # first time only
 make run       # http://localhost:8080/healthz
 ```
+
+No `make` (e.g. on Windows)? `go run ./cmd/api` from `backend/` does the same:
+the server reads `backend/.env` itself, and variables already set in the real
+environment win.
 
 `make test` runs the fast tests; `make test-db` also runs the money and trip
 tests against the local database.
@@ -27,9 +30,9 @@ tests against the local database.
 OTP codes print in the console. Payments and identity run on mocks until
 you set real keys.
 
-On Windows without `make` or Docker: install PostgreSQL 16 with PostGIS, create the
-`transporter` user and `transporter` database (password `transporter`), then run
-`go mod tidy && go run ./cmd/api` from `backend/` — every setting has a dev default.
+On Windows without Docker: point `DATABASE_URL` in `backend/.env` at any
+PostgreSQL 16 with PostGIS (e.g. a free Neon database), then run
+`go run ./cmd/api` from `backend/`.
 
 ## Try the app on a phone
 
