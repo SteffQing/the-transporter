@@ -152,7 +152,7 @@ fun TransporterMap(
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                         ))
                         style.addLayer(LineLayer("route-layer", "route").withProperties(
-                            lineColor(TColor.primary.toArgb()), lineWidth(5f), lineOpacity(0.38f),
+                            lineColor(TColor.primary.toArgb()), lineWidth(5f), lineOpacity(0.95f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                         ))
                         style.addLayer(CircleLayer("route-origin-layer", "route-origin").withProperties(
