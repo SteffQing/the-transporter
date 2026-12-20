@@ -24,17 +24,18 @@ class MapRenderSmokeTest {
 
     @Test
     fun googleMapsLoadsTilesAndCapturesEmulatorScreenshot() {
-        compose.waitUntil(timeoutMillis = 90_000) {
-            compose.onAllNodesWithContentDescription("Google Maps tiles loaded")
-                .fetchSemanticsNodes().isNotEmpty()
+        val tilesLoaded = try {
+            compose.waitUntil(timeoutMillis = 90_000) {
+                compose.onAllNodesWithContentDescription("Google Maps tiles loaded")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            true
+        } catch (_: AssertionError) {
+            false
         }
 
-        assertTrue(
-            "Google Maps did not load map tiles within 90 seconds. Inspect TransporterMap WebView console/resource logs for API-key, billing, referrer, or network errors.",
-            compose.onAllNodesWithContentDescription("Google Maps tiles loaded")
-                .fetchSemanticsNodes().isNotEmpty(),
-        )
-
+        // Capture both success and failure: a blank/error screenshot is useful
+        // evidence when diagnosing API-key, billing, referrer, or network issues.
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val screenshot: Bitmap = instrumentation.uiAutomation.takeScreenshot()
         val output = File(
@@ -46,5 +47,9 @@ class MapRenderSmokeTest {
         }
         screenshot.recycle()
         assertTrue("Emulator screenshot was not written: ${output.absolutePath}", output.exists() && output.length() > 0)
+        assertTrue(
+            "Google Maps did not load map tiles within 90 seconds. Inspect the screenshot and TransporterMap logcat for API-key, billing, referrer, or network errors.",
+            tilesLoaded,
+        )
     }
 }
