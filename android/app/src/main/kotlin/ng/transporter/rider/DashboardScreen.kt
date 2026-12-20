@@ -133,6 +133,7 @@ fun DashboardScreen(
     onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
     onPublishTrip: () -> Unit = {},
+    onOpenDriverRequests: (String) -> Unit = {},
     vm: DashboardViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -166,10 +167,11 @@ fun DashboardScreen(
                         onSearch = onSearch,
                         onPickLocation = onPickLocation,
                         onPublishTrip = onPublishTrip,
+                        onOpenDriverRequests = onOpenDriverRequests,
                         driverMode = driverMode,
                         onSwitchToDriver = { driverMode = !driverMode },
                     )
-                    DashboardTab.TRIPS -> if (driverMode) DriverTripsTab(s) else TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
+                    DashboardTab.TRIPS -> if (driverMode) DriverTripsTab(s, onOpenDriverRequests) else TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
                     DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
                 }
             }
@@ -200,6 +202,7 @@ private fun HomeTab(
     onSearch: (TripSearch) -> Unit,
     onPickLocation: (LocationField, String) -> Unit,
     onPublishTrip: () -> Unit,
+    onOpenDriverRequests: (String) -> Unit,
     driverMode: Boolean,
     onSwitchToDriver: () -> Unit,
 ) {
@@ -240,7 +243,7 @@ private fun HomeTab(
         ) {
             ErrorText(s.error)
             if (driverMode) {
-                DriverWorkspaceSection(s, onPublishTrip)
+                DriverWorkspaceSection(s, onPublishTrip, onOpenDriverRequests)
             } else {
                 SearchCard(s, vm, onPickLocation, onSearch)
                 s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
@@ -255,7 +258,7 @@ private fun HomeTab(
  * available preview switch; driver verification is enforced by publishing APIs.
  */
 @Composable
-private fun DriverWorkspaceSection(s: DashboardState, onPublishTrip: () -> Unit) {
+private fun DriverWorkspaceSection(s: DashboardState, onPublishTrip: () -> Unit, onOpenDriverRequests: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(TSpace.md)) {
         Text("Your driver workspace", style = TText.heading)
         if (!s.isDriver) {
@@ -292,7 +295,7 @@ private fun DriverWorkspaceSection(s: DashboardState, onPublishTrip: () -> Unit)
                 )
             }
         } else {
-            PublishedJourneyCard(published)
+            PublishedJourneyCard(published, onClick = { onOpenDriverRequests(published.id) })
         }
 
         PrimaryButton(
@@ -303,7 +306,7 @@ private fun DriverWorkspaceSection(s: DashboardState, onPublishTrip: () -> Unit)
 }
 
 @Composable
-private fun PublishedJourneyCard(trip: DriverPublishedTrip) {
+private fun PublishedJourneyCard(trip: DriverPublishedTrip, onClick: (() -> Unit)? = null) {
     val from = trip.origin?.name.orEmpty()
     val to = trip.destination?.name.orEmpty()
     Column(
@@ -311,6 +314,7 @@ private fun PublishedJourneyCard(trip: DriverPublishedTrip) {
             .clip(RoundedCornerShape(TRadius.card))
             .background(TColor.surface)
             .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(TSpace.md),
         verticalArrangement = Arrangement.spacedBy(TSpace.sm),
     ) {
@@ -796,7 +800,7 @@ private fun TripsTab(s: DashboardState, onFindTrip: () -> Unit) {
 }
 
 @Composable
-private fun DriverTripsTab(s: DashboardState) {
+private fun DriverTripsTab(s: DashboardState, onOpenDriverRequests: (String) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.statusBars)
@@ -812,7 +816,7 @@ private fun DriverTripsTab(s: DashboardState) {
                 style = TText.body.copy(color = TColor.textMuted),
             )
         } else {
-            s.driverTrips.forEach { trip -> PublishedJourneyCard(trip) }
+            s.driverTrips.forEach { trip -> PublishedJourneyCard(trip, onClick = { onOpenDriverRequests(trip.id) }) }
         }
     }
 }
