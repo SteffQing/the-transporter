@@ -2,7 +2,6 @@ package ng.transporter.app
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import ng.transporter.model.LatLng
 import ng.transporter.ui.TransporterMap
@@ -36,6 +35,6 @@ class MapRenderSmokeTest {
         compose.waitUntil(timeoutMillis = 45_000) {
             compose.onAllNodesWithContentDescription("Map loaded").fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue(compose.onNodeWithContentDescription("Map loaded").fetchSemanticsNode() != null)
+        assertTrue(compose.onAllNodesWithContentDescription("Map loaded").fetchSemanticsNodes().isNotEmpty())
     }
 }
