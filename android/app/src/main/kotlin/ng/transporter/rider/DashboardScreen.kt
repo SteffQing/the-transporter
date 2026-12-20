@@ -76,6 +76,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import ng.transporter.app.R
+import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.formatDayOfMonth
 import ng.transporter.model.formatNaira
@@ -239,7 +240,7 @@ private fun HomeTab(
         ) {
             ErrorText(s.error)
             if (driverMode) {
-                DriverWorkspaceSection()
+                DriverWorkspaceSection(s)
             } else {
                 SearchCard(s, vm, onPickLocation, onSearch)
                 s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
@@ -254,14 +255,73 @@ private fun HomeTab(
  * available preview switch; driver verification is enforced by publishing APIs.
  */
 @Composable
-private fun DriverWorkspaceSection() {
-    Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+private fun DriverWorkspaceSection(s: DashboardState) {
+    Column(verticalArrangement = Arrangement.spacedBy(TSpace.md)) {
         Text("Your driver workspace", style = TText.heading)
-        Text(
-            "Your planned journeys, passenger requests and trip management will live here. " +
-                "The driver journey is being built around trips you already intend to make, not on-demand dispatch.",
-            style = TText.body.copy(color = TColor.textMuted),
-        )
+        if (!s.isDriver) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(TRadius.card))
+                    .background(TColor.primaryTint)
+                    .padding(TSpace.md),
+                verticalArrangement = Arrangement.spacedBy(TSpace.xs),
+            ) {
+                Text("PREVIEW MODE", style = TText.caption.copy(color = TColor.primary))
+                Text("You're viewing the driver home.", style = TText.bodyStrong)
+                Text(
+                    "You can explore this side of Transporter. Driver verification is still required before you can publish a journey or manage passengers.",
+                    style = TText.body.copy(color = TColor.textMuted),
+                )
+            }
+        }
+
+        val published = s.driverTrips.firstOrNull { it.status == "published" || it.status == "in_progress" }
+        if (published == null) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(TRadius.card))
+                    .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
+                    .padding(TSpace.md),
+                verticalArrangement = Arrangement.spacedBy(TSpace.xs),
+            ) {
+                Text("No published journey yet", style = TText.bodyStrong)
+                Text(
+                    if (s.isDriver) "Your next planned journey will appear here."
+                    else "A driver's published journey will appear here once one is available.",
+                    style = TText.body.copy(color = TColor.textMuted),
+                )
+            }
+        } else {
+            PublishedJourneyCard(published)
+        }
+    }
+}
+
+@Composable
+private fun PublishedJourneyCard(trip: DriverPublishedTrip) {
+    val from = trip.origin?.name.orEmpty()
+    val to = trip.destination?.name.orEmpty()
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(TRadius.card))
+            .background(TColor.surface)
+            .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
+            .padding(TSpace.md),
+        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Your published trip", style = TText.bodyStrong, modifier = Modifier.weight(1f))
+            Badge(if (trip.status == "in_progress") "In progress" else "Published", if (trip.status == "in_progress") Tone.Success else Tone.Primary)
+        }
+        Text("$from  →  $to", style = TText.lead)
+        Text(formatRideWhen(trip.departureAt), style = TText.caption.copy(color = TColor.textMuted))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${trip.seatsConfirmed} / ${trip.seatsTotal} seats confirmed", style = TText.body)
+            if (trip.pendingRequests > 0) {
+                Text("${trip.pendingRequests} pending requests", style = TText.bodyStrong.copy(color = TColor.primary))
+            }
+        }
+        Text(formatNaira(trip.contributionKobo) + " per seat", style = TText.bodyStrong)
     }
 }
 
