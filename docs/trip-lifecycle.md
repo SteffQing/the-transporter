@@ -18,6 +18,9 @@ the routing work).
   and the passenger can pay immediately, with the same payment window).
 - Passengers can only board and alight at those stops. That's how the
   **no-detour rule** is enforced: the driver never goes anywhere unplanned.
+  Trip search matches a stop by city name or by the passenger's picked
+  coordinates being within 25 km of it (so picking a town or landmark near a
+  stop, e.g. Zariagi for the Lokoja stop, finds the trip and boards at the stop).
 - The contribution is capped at `MAX_KOBO_PER_KM` (default N150/km per seat)
   to keep it cost-sharing, not a commercial fare.
 - Publishing needs: privacy notice accepted, identity, licence and vehicle checks approved.

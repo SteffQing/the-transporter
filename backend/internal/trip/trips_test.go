@@ -79,6 +79,21 @@ func TestSearchNeedsBothCitiesAndAValidDate(t *testing.T) {
 	wantBadRequest(t, err, "bad date")
 }
 
+func TestSearchAcceptsCoordinatePairsInsteadOfCityNames(t *testing.T) {
+	ctx := context.Background()
+	s := validationService()
+	lat, lng := 7.8123, 6.6393
+	_, err := s.Search(ctx, SearchQuery{FromLat: &lat, ToCity: "Minna", Date: "2026-12-21"})
+	wantBadRequest(t, err, "from_lat without from_lng")
+	_, err = s.Search(ctx, SearchQuery{ToLng: &lng, FromCity: "Zariagi", Date: "2026-12-21"})
+	wantBadRequest(t, err, "to_lng without to_lat")
+	_, err = s.Search(ctx, SearchQuery{FromLat: &lat, FromLng: &lng, Date: "2026-12-21"})
+	wantBadRequest(t, err, "no destination at all")
+	bad := 91.0
+	_, err = s.Search(ctx, SearchQuery{FromLat: &bad, FromLng: &lng, ToCity: "Minna", Date: "2026-12-21"})
+	wantBadRequest(t, err, "latitude out of range")
+}
+
 func TestHaversineM(t *testing.T) {
 	// Lokoja Main Market to Ganaja Junction, straight line.
 	got := haversineM(7.8023, 6.7429, 7.7820, 6.7230)

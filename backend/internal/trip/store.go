@@ -87,9 +87,18 @@ type match struct {
 	boardSeq, alightSeq int
 }
 
-// search finds published trips leaving within [from, to) with a stop in the
-// origin city before a stop in the destination city.
+// search finds published trips leaving within [from, to) with a boarding stop
+// before an alighting stop. A stop matches when its city matches the searched
+// city or (when the passenger's picked coordinates are given) when it is
+// within stopMatchRadiusM of that point.
 func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) ([]match, error) {
+	var fromLat, fromLng, toLat, toLng any
+	if q.FromLat != nil && q.FromLng != nil {
+		fromLat, fromLng = *q.FromLat, *q.FromLng
+	}
+	if q.ToLat != nil && q.ToLng != nil {
+		toLat, toLng = *q.ToLat, *q.ToLng
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (t.id) t.id, b.seq, a.seq
 		FROM trips t
@@ -98,10 +107,18 @@ func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) (
 		WHERE t.status = 'published'
 		  AND t.departure_at >= $3 AND t.departure_at < $4
 		  AND t.departure_at + b.minutes_after_start * interval '1 minute' > now()
-		  AND b.city ILIKE $1
-		  AND a.city ILIKE $2
+		  AND (
+		    b.city ILIKE $1
+		    OR ($5::float8 IS NOT NULL AND ST_DWithin(b.location,
+		          ST_SetSRID(ST_MakePoint(COALESCE($6::float8, 0), COALESCE($5::float8, 0)), 4326)::geography, $7::float8))
+		  )
+		  AND (
+		    a.city ILIKE $2
+		    OR ($8::float8 IS NOT NULL AND ST_DWithin(a.location,
+		          ST_SetSRID(ST_MakePoint(COALESCE($9::float8, 0), COALESCE($8::float8, 0)), 4326)::geography, $10::float8))
+		  )
 		ORDER BY t.id, b.seq, a.seq`,
-		q.FromCity, q.ToCity, from, to)
+		q.FromCity, q.ToCity, from, to, fromLat, fromLng, stopMatchRadiusM, toLat, toLng, stopMatchRadiusM)
 	if err != nil {
 		return nil, err
 	}

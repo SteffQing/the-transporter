@@ -162,6 +162,10 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 	return s.store.getTrip(ctx, s.pool, t.ID, false)
 }
 
+func outOfRange(lat, lng float64) bool {
+	return lat < -90 || lat > 90 || lng < -180 || lng > 180
+}
+
 // haversineM is the great-circle distance in metres.
 func haversineM(lat1, lng1, lat2, lng2 float64) float64 {
 	const earthR = 6_371_000.0
@@ -175,11 +179,21 @@ func haversineM(lat1, lng1, lat2, lng2 float64) float64 {
 
 // ---------- searching ----------
 
+// stopMatchRadiusM is how close a picked place must be to a trip stop to
+// count as boarding/alighting there. Towns and landmarks from place search are
+// often near a stop without sharing its city name (Zariagi is 11 km from the
+// Lokoja stop).
+const stopMatchRadiusM = 25000
+
 type SearchQuery struct {
 	FromCity string `json:"from_city"`
 	ToCity   string `json:"to_city"`
 	Date     string `json:"date"` // YYYY-MM-DD, Lagos time
 	Seats    int    `json:"seats"`
+	// Optional coordinates of the places the passenger picked. When set, stops
+	// within stopMatchRadiusM also match (in addition to the city names).
+	FromLat, FromLng *float64 `json:"-"`
+	ToLat, ToLng     *float64 `json:"-"`
 }
 
 // Result is one trip card in search results.
@@ -195,8 +209,17 @@ type Result struct {
 
 func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 	q.FromCity, q.ToCity = strings.TrimSpace(q.FromCity), strings.TrimSpace(q.ToCity)
-	if q.FromCity == "" || q.ToCity == "" {
+	if (q.FromLat == nil) != (q.FromLng == nil) {
+		return nil, httpx.BadRequest("from_lat and from_lng must be given together")
+	}
+	if (q.ToLat == nil) != (q.ToLng == nil) {
+		return nil, httpx.BadRequest("to_lat and to_lng must be given together")
+	}
+	if (q.FromCity == "" && q.FromLat == nil) || (q.ToCity == "" && q.ToLat == nil) {
 		return nil, httpx.BadRequest("choose where you're leaving from and where you're going")
+	}
+	if q.FromLat != nil && outOfRange(*q.FromLat, *q.FromLng) || q.ToLat != nil && outOfRange(*q.ToLat, *q.ToLng) {
+		return nil, httpx.BadRequest("coordinates are out of range")
 	}
 	day, err := time.ParseInLocation("2006-01-02", q.Date, lagos)
 	if err != nil {

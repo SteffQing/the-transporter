@@ -656,3 +656,19 @@ func TestSearchRanksExactNameThenSettlementsThenLandmarks(t *testing.T) {
 		t.Fatalf("order = %v, want %s", names, want)
 	}
 }
+
+func TestHandlerEncodesAnEmptySearchAsAnEmptyArrayNotNull(t *testing.T) {
+	allow := func(h http.Handler) http.Handler { return h }
+	mux := http.NewServeMux()
+	g := &fakeGeocoder{national: []Place{}}
+	NewHandler(NewService(g, &fakeOSM{})).Routes(mux, httpx.Guards{User: allow})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/places/search?q=Gidan+Kwano+Minna", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	body := strings.TrimSpace(rec.Body.String())
+	if body != `{"results":[]}` {
+		t.Fatalf("body = %s, want an empty array", body)
+	}
+}

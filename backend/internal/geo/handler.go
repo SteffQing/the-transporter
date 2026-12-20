@@ -45,6 +45,9 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return placeError(err)
 	}
+	if results == nil {
+		results = []Place{}
+	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"results": results})
 }
 

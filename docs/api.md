@@ -84,7 +84,7 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=` | Trips with a stop in `from_city` before a stop in `to_city` (case-insensitive). Results: `approval` (`manual` or `auto`), board and alight stops, driver card, `seats_left`, `price_kobo` per seat |
+| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=&from_lat=&from_lng=&to_lat=&to_lng=` | Trips with a boarding stop before an alighting stop. A stop matches its city name (case-insensitive) or, when the picked coordinates are given (`from_lat`/`from_lng`, `to_lat`/`to_lng`; city names may then be blank), when it is within 25 km of that point. Results: `approval` (`manual` or `auto`), board and alight stops (the trip's stops), driver card, `seats_left`, `price_kobo` per seat |
 | GET | `/v1/trips/{id}?board=0&alight=2` | Stops, driver card, and for the chosen segment: seats left and price. `location` while in progress, for people on the trip |
 | POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |

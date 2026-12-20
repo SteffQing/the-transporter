@@ -432,7 +432,11 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 	}
 	rank(inState)
 	rank(elsewhere)
-	out := append(inState, elsewhere...)
+	// Never nil: an empty search must encode as {"results":[]}, not null
+	// (the app fails to decode null into its list).
+	out := make([]Place, 0, len(inState)+len(elsewhere))
+	out = append(out, inState...)
+	out = append(out, elsewhere...)
 	if len(out) > resultLimit {
 		out = out[:resultLimit]
 	}

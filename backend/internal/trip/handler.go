@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
@@ -46,14 +47,40 @@ func caller(r *http.Request) httpx.Identity { return httpx.Caller(r.Context()) }
 func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	num := func(k string) int64 { n, _ := strconv.ParseInt(q.Get(k), 10, 64); return n }
+	fromLat, fromLng, err := coordPair(q.Get("from_lat"), q.Get("from_lng"), "from_lat", "from_lng")
+	if err != nil {
+		return err
+	}
+	toLat, toLng, err := coordPair(q.Get("to_lat"), q.Get("to_lng"), "to_lat", "to_lng")
+	if err != nil {
+		return err
+	}
 	results, err := h.svc.Search(r.Context(), SearchQuery{
 		FromCity: q.Get("from_city"), ToCity: q.Get("to_city"),
 		Date: q.Get("date"), Seats: int(num("seats")),
+		FromLat: fromLat, FromLng: fromLng, ToLat: toLat, ToLng: toLng,
 	})
 	if err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// coordPair parses an optional lat/lng pair; both empty means "not given".
+func coordPair(latStr, lngStr, latName, lngName string) (*float64, *float64, error) {
+	latStr, lngStr = strings.TrimSpace(latStr), strings.TrimSpace(lngStr)
+	if latStr == "" && lngStr == "" {
+		return nil, nil, nil
+	}
+	if latStr == "" || lngStr == "" {
+		return nil, nil, httpx.BadRequest(latName + " and " + lngName + " must be given together")
+	}
+	lat, err1 := strconv.ParseFloat(latStr, 64)
+	lng, err2 := strconv.ParseFloat(lngStr, 64)
+	if err1 != nil || err2 != nil {
+		return nil, nil, httpx.BadRequest(latName + " and " + lngName + " must be numbers")
+	}
+	return &lat, &lng, nil
 }
 
 func (h *Handler) detail(w http.ResponseWriter, r *http.Request) error {
