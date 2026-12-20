@@ -93,7 +93,7 @@ type PublishInput struct {
 	ContributionKobo int64     `json:"contribution_kobo"` // per seat, whole route
 	Notes            string    `json:"notes"`
 	Approval         string    `json:"approval"` // "manual" (default) or "auto"
-	RouteIndex       int       `json:"route_index"` // selected route alternative (legacy fallback)
+	RouteIndex       int       `json:"route_index"`
 	RouteID          string    `json:"route_id"`
 }
 
