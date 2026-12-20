@@ -21,10 +21,13 @@ cd packages/tokens && npm run build
 Commit `tokens.json` and the regenerated files together. Web admin picks up new
 CSS variable values on rebuild automatically; Android picks up `Tokens.kt`.
 
-**Rule:** no hex colour, font size, radius or spacing value is hard-coded in
-Compose or in web CSS. If a screen needs a value that isn't a token, add it to
-`tokens.json` first. (The Android map colours were moved into tokens for this
-reason.)
+**Rule:** no hex colour, gradient stop, font size, radius, spacing, dimension,
+or motion value is hard-coded in Compose or web CSS. This includes seemingly
+innocent values such as `300.dp` for an illustration. Add a descriptive token
+to `packages/tokens/tokens.json` first, regenerate platform outputs, then use
+the generated constant. Never replace a missing token with a magic multiplier
+of another token. (The Android map colours and the intro illustration height
+are examples of values that must be tokenised.)
 
 ### How to change common things
 
@@ -39,7 +42,11 @@ reason.)
   compact ones).
 - **Spacing / margins** → `space` (`space.screen` is the 20dp side margin).
 - **Brand gradient** → `gradient.brand`; icon/illustration gradient →
-  `gradient.glow`.
+  `gradient.glow`. Every gradient and every colour stop must be declared in
+  `tokens.json`; Compose screens use only `TGradient` and `gradientBrush()`.
+  Do not create inline `Brush.linearGradient(...)` definitions or hard-code
+  gradient stop colours in a screen. Gradients remain optional: use them only
+  where the approved design calls for one.
 
 ## Tokens
 
