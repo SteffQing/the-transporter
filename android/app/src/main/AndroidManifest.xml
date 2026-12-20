@@ -18,8 +18,6 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
-        <!-- Google Maps key is injected from the local/CI Gradle property. -->
-        <meta-data android:name="com.google.android.geo.API_KEY" android:value="${GOOGLE_MAPS_API_KEY}" />
 
         <!-- Sentry is started in code (TransporterApp) so the DSN can come from Gradle. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
