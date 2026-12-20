@@ -15,6 +15,10 @@ plugins {
 val mapProvider = providers.gradleProperty("transporter.mapProvider").getOrElse("google").trim().lowercase()
 require(mapProvider == "google" || mapProvider == "openmap") { "transporter.mapProvider must be google or openmap" }
 val googleMapsApiKey = providers.gradleProperty("transporter.googleMapsApiKey").getOrElse("").trim()
+val placesProvider = providers.gradleProperty("transporter.placesProvider").getOrElse("pelias").trim().lowercase()
+val routingProvider = providers.gradleProperty("transporter.routingProvider").getOrElse("ors").trim().lowercase()
+require(placesProvider != "google" && routingProvider != "google" || mapProvider == "google") { "Google Places/Routes content must be displayed on Google Maps; set transporter.mapProvider=google" }
+require((placesProvider != "google" && routingProvider != "google" && mapProvider != "google") || googleMapsApiKey.isNotEmpty()) { "Google Maps selected or required by a Google data provider: set transporter.googleMapsApiKey" }
 require(mapProvider != "google" || googleMapsApiKey.isNotEmpty()) { "Google Maps selected: set -Ptransporter.googleMapsApiKey or switch transporter.mapProvider=openmap" }
 
 val apiBaseUrl = providers.gradleProperty("transporter.apiBaseUrl").get().trim().let {
