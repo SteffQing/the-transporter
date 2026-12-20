@@ -40,8 +40,8 @@ func (o *ORS) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64
 		base = ORSBaseURL
 	}
 	body, err := json.Marshal(map[string]any{
-		"coordinates": [][]float64{{fromLng, fromLat}, {toLng, toLat}},
-		"instructions": false,
+		"coordinates":        [][]float64{{fromLng, fromLat}, {toLng, toLat}},
+		"instructions":       false,
 		"alternative_routes": map[string]any{"target_count": 2, "share_factor": 0.6, "weight_factor": 1.4},
 	})
 	if err != nil {
@@ -86,7 +86,7 @@ func (o *ORS) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64
 		out = append(out, Route{
 			DistanceM: int(r.Summary.Distance + 0.5),
 			DurationS: int(r.Summary.Duration + 0.5),
-			Geometry: downsample(pts, maxGeometryPoints),
+			Geometry:  downsample(pts, maxGeometryPoints),
 		})
 	}
 	return out, nil
