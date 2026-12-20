@@ -49,7 +49,7 @@ class DashboardScreenTest {
     ) {
         compose.setContent {
             TransporterTheme {
-                RiderDashboardScreen(
+                DashboardScreen(
                     onDrive = onDrive,
                     onSearch = onSearch,
                     onPickLocation = onPickLocation,
@@ -123,6 +123,7 @@ class DashboardScreenTest {
         render(vm(api), onSwitchToDriver = { switched = true })
         waitForText("Where to today?")
         compose.onNodeWithContentDescription("Switch to driving").performClick()
+        waitForText("Your driver workspace")
         compose.waitForIdle()
         assertTrue(switched)
     }
