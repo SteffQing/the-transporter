@@ -89,11 +89,25 @@ npm run deploy                  # build + wrangler deploy (Worker + custom domai
 
 ### Mobile map renderer
 
-The native map renderer is selected at Android build time, independently of backend Places and Routes:
-- Google Maps (default): `./gradlew assembleDebug -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey=YOUR_ANDROID_RESTRICTED_KEY`
-- OpenFreeMap/MapLibre fallback: `./gradlew assembleDebug -Ptransporter.mapProvider=openmap`
+The Android app's Google renderer is the **Maps JavaScript API inside a WebView** (not the native Maps SDK). It reads the key from the Gradle property `transporter.googleMapsApiKey` and embeds it in the APK.
 
-The Android key must be restricted to the app package and signing certificate. Configure the release workflow with the `GOOGLE_MAPS_ANDROID_API_KEY` Actions secret and the `TRANSPORTER_MAP_PROVIDER=google` repository variable. If the secret is absent and neither backend Google data provider is selected, release builds deliberately fall back to OpenFreeMap. Set `TRANSPORTER_PLACES_PROVIDER` and `TRANSPORTER_ROUTING_PROVIDER` to match the backend's provider settings. Google Places/Routes results must be displayed on Google Maps under Google's platform terms. Backend Places/Routes keys are separate server-side secrets and must never be embedded in the APK.
+For a no-billing prototype, use Google's [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key). It supports Maps JavaScript rendering, Places API (New), and Routes `computeRoutes`, with a limit of 100 requests per day per supported API. It is for testing/prototyping, not production; Place Photos and some other Places fields are unavailable.
+
+For a local Android debug build:
+
+```bash
+export GOOGLE_MAPS_DEMO_KEY='your-demo-key'
+cd android
+./gradlew :app:assembleDebug \
+  -Ptransporter.mapProvider=google \
+  -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_DEMO_KEY"
+```
+
+For the rolling GitHub Actions Android release, add the demo key under **Settings -> Secrets and variables -> Actions -> Secrets** as `GOOGLE_MAPS_ANDROID_API_KEY`. The existing `android-release.yml` workflow reads that secret and uses it for the Google WebView renderer. Also set `TRANSPORTER_MAP_PROVIDER=google` under Actions Variables. The workflow will otherwise fall back to OpenFreeMap when no Google key is configured and Google Places/Routes are not selected.
+
+The WebView loads its map from `https://appassets.androidplatform.net/`. If using a regular Google Maps API key instead of the Google-issued Demo Key, restrict it to the Maps JavaScript API and the WebView's allowed referrer/origin where supported. The key is necessarily visible in the APK; do not use a privileged backend-only key here.
+
+Backend Places and Routes keys are configured separately in `backend/.env` as `GOOGLE_PLACES_API_KEY` and `GOOGLE_ROUTES_API_KEY`. For a prototype, Google's Maps Demo Key can also be used for the supported Places API (New) and Routes `computeRoutes` calls, subject to the same daily limits. Never put production server keys in the APK.
 
 The Google Places adapter currently uses Text Search because the existing app result contract requires coordinates before a result is selected. Text Search is billed per request (not as an autocomplete session); keep the app's debounce, monitor quotas, and revisit a session-token Autocomplete + Place Details flow before scaling.
 
