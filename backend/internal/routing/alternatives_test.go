@@ -58,3 +58,33 @@ func TestORSRoutesReturnsAlternatives(t *testing.T) {
 		t.Fatalf("routes = %+v", routes)
 	}
 }
+
+type alternativesFixture struct{ routes []Route }
+
+func (f alternativesFixture) Route(_ context.Context, _, _, _, _ float64) (Route, error) {
+	return f.routes[0], nil
+}
+
+func (f alternativesFixture) Routes(_ context.Context, _, _, _, _ float64) ([]Route, error) {
+	return f.routes, nil
+}
+
+func TestServiceAlternativesAssignStableIDs(t *testing.T) {
+	routes := []Route{
+		{DistanceM: 180000, DurationS: 8500, Geometry: []Point{{7.8, 6.7}, {9.6, 6.5}}},
+		{DistanceM: 191000, DurationS: 9000, Geometry: []Point{{7.8, 6.7}, {8.2, 6.9}, {9.6, 6.5}}},
+	}
+	got, err := NewService(alternativesFixture{routes: routes}, nil).Alternatives(context.Background(), 7.8, 6.7, 9.6, 6.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID == "" || got[1].ID == "" || got[0].ID == got[1].ID {
+		t.Fatalf("alternative IDs are missing or not unique: %+v", got)
+	}
+	if got[0].ID != RouteID(routes[0]) || got[1].ID != RouteID(routes[1]) {
+		t.Fatalf("IDs don't match route geometry: %+v", got)
+	}
+	if RouteID(routes[0]) != RouteID(routes[0]) {
+		t.Fatal("same route geometry must have a stable ID")
+	}
+}
