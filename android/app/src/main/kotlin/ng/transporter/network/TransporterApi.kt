@@ -89,8 +89,8 @@ interface TransporterApi {
     @POST("v1/trips") suspend fun publishTrip(@Body body: PublishTripBody): DriverPublishedTrip
     @GET("v1/driver/trips") suspend fun driverTrips(): DriverTripsResponse
     @GET("v1/trips/{id}/bookings") suspend fun driverTripBookings(@Path("id") id: String): DriverBookingRequestsResponse
-    @POST("v1/bookings/{id}/approve") suspend fun approveBooking(@Path("id") id: String)
-    @POST("v1/bookings/{id}/decline") suspend fun declineBooking(@Path("id") id: String)
+    @POST("v1/bookings/{id}/approve") suspend fun approveBooking(@Path("id") id: String): JsonObject
+    @POST("v1/bookings/{id}/decline") suspend fun declineBooking(@Path("id") id: String): JsonObject
     @GET("v1/trips/search")
     suspend fun searchTrips(
         @Query("from_city") fromCity: String,
