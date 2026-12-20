@@ -87,13 +87,13 @@ jobs:
           java-version: "17"
           cache: gradle
       - name: JVM tests (unit, network, ViewModel, Compose UI via Robolectric)
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=openmap :app:testDebugUnitTest --stacktrace
       - name: Compile instrumented (emulator) tests
-        run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=openmap :app:assembleDebugAndroidTest --stacktrace
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=openmap :app:assembleDebug --stacktrace
       - name: Build release AAB (Play) and APK
-        run: ./gradlew :app:bundleRelease :app:assembleRelease --stacktrace
+        run: ./gradlew -Ptransporter.mapProvider=openmap :app:bundleRelease :app:assembleRelease --stacktrace
       - name: Report artifact sizes
         if: always()
         run: |
