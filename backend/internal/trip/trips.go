@@ -380,6 +380,113 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 	return out, nil
 }
 
+// NearbyQuery describes the passenger's current location and discovery window.
+// It has no destination: this feed discovers journeys whose planned road passes
+// nearby; route-segment compatibility is checked when a destination is chosen.
+type NearbyQuery struct {
+	Lat, Lng float64
+	RadiusKm int
+	Days     int
+	Limit    int
+}
+
+// NearbyResult is a discoverable journey, not a proposed pickup booking.
+// NearestRoutePoint is informational; actual boarding is calculated by search.
+type NearbyResult struct {
+	TripID            string     "json:\"trip_id\""
+	Approval          string     "json:\"approval\""
+	From              Place      "json:\"from\""
+	To                Place      "json:\"to\""
+	DepartureAt       time.Time  "json:\"departure_at\""
+	ArrivalAt         time.Time  "json:\"arrival_at\""
+	NearestRoutePoint LatLng     "json:\"nearest_route_point\""
+	DistanceFromUserM int        "json:\"distance_from_user_m\""
+	SeatsLeft         int        "json:\"seats_left\""
+	ContributionKobo  int64      "json:\"contribution_kobo\""
+	Driver            DriverCard "json:\"driver\""
+}
+
+// Nearby returns upcoming published journeys whose actual driving route passes
+// within the requested radius. It never treats the driver's origin as a proxy
+// for route proximity and never creates a pickup stop.
+func (s *Service) Nearby(ctx context.Context, passengerID string, q NearbyQuery) ([]NearbyResult, error) {
+	if outOfRange(q.Lat, q.Lng) {
+		return nil, httpx.BadRequest("coordinates are out of range")
+	}
+	if q.RadiusKm == 0 {
+		q.RadiusKm = 25
+	}
+	if q.RadiusKm < 1 || q.RadiusKm > 100 {
+		return nil, httpx.BadRequest("radius_km must be between 1 and 100")
+	}
+	if q.Days == 0 {
+		q.Days = 7
+	}
+	if q.Days < 1 || q.Days > 30 {
+		return nil, httpx.BadRequest("days must be between 1 and 30")
+	}
+	if q.Limit == 0 {
+		q.Limit = 20
+	}
+	if q.Limit < 1 || q.Limit > 50 {
+		return nil, httpx.BadRequest("limit must be between 1 and 50")
+	}
+
+	now := time.Now()
+	trips, err := s.store.nearbyCandidates(ctx, passengerID, now, now.Add(time.Duration(q.Days)*24*time.Hour),
+		q.Lat, q.Lng, float64(q.RadiusKm)*1000, q.Limit*10)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]NearbyResult, 0, q.Limit)
+	cards := make(map[string]DriverCard)
+	for i := range trips {
+		t := &trips[i]
+		if t.route == nil {
+			if err := s.ensureRoute(ctx, t); err != nil {
+				slog.Warn("nearby: could not plan legacy trip route", "trip", t.ID, "err", err)
+				continue
+			}
+		}
+		if t.route == nil || len(t.Stops) < 2 {
+			continue
+		}
+		along, off := t.route.project(q.Lat, q.Lng)
+		if off > float64(q.RadiusKm)*1000 {
+			continue
+		}
+		holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		seatsLeft := seatsFree(t.SeatsTotal, holds, 0, t.TotalDistanceM)
+		if seatsLeft == 0 {
+			continue
+		}
+		card, ok := cards[t.DriverID]
+		if !ok {
+			if card, err = s.store.driverCard(ctx, t.DriverID); err != nil {
+				return nil, err
+			}
+			cards[t.DriverID] = card
+		}
+		from, to := t.Stops[0], t.Stops[len(t.Stops)-1]
+		out = append(out, NearbyResult{
+			TripID: t.ID, Approval: t.Approval,
+			From: Place{Name: from.Name, Area: from.Area, City: from.City, Lat: from.Lat, Lng: from.Lng},
+			To: Place{Name: to.Name, Area: to.Area, City: to.City, Lat: to.Lat, Lng: to.Lng},
+			DepartureAt: t.DepartureAt, ArrivalAt: to.At,
+			NearestRoutePoint: t.route.pointAt(along), DistanceFromUserM: int(math.Round(off)),
+			SeatsLeft: seatsLeft, ContributionKobo: t.ContributionKobo, Driver: card,
+		})
+		if len(out) == q.Limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 // matchTrip matches a published trip against a search: the trip must pass
 // within the pickup radius of the passenger's origin and within
 // stopMatchRadiusM of their destination, with the drop-off further along the
