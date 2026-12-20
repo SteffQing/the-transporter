@@ -166,7 +166,7 @@ fun DashboardScreen(
                         onSearch = onSearch,
                         onPickLocation = onPickLocation,
                         driverMode = driverMode,
-                        onSwitchToDriver = { if (s.isDriver) driverMode = !driverMode },
+                        onSwitchToDriver = { driverMode = !driverMode },
                     )
                     DashboardTab.TRIPS -> TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
                     DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
@@ -222,7 +222,7 @@ private fun HomeTab(
                     Text(if (driverMode) "Ready to share a journey?" else "Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
                 }
                 SteeringWheelButton(
-                    isDriver = s.isDriver,
+                    isDriver = true,
                     driverMode = driverMode,
                     onSwitchToDriver = onSwitchToDriver,
                 )
@@ -250,8 +250,8 @@ private fun HomeTab(
 }
 
 /**
- * Steering wheel where the notification bell used to be. Drivers tap it to
- * switch to driving; anyone else sees a tooltip pointing at Profile.
+ * Steering wheel where the notification bell used to be. It is an always-
+ * available preview switch; driver verification is enforced by publishing APIs.
  */
 @Composable
 private fun DriverWorkspaceSection() {
