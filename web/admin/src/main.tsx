@@ -9,7 +9,6 @@ import { Shell } from "./components/Shell";
 import { useSession } from "./hooks";
 import { Overview } from "./pages/Overview";
 import { People } from "./pages/People";
-import { Places } from "./pages/Places";
 import { Checks } from "./pages/Checks";
 import { SignIn } from "./pages/SignIn";
 import { Trips } from "./pages/Trips";
@@ -27,7 +26,6 @@ function App() {
         <Route path="/checks" component={Checks} />
         <Route path="/people" component={People} />
         <Route path="/trips" component={Trips} />
-        <Route path="/places" component={Places} />
         <Route>
           <p className="muted">That page doesn't exist. Use the menu to get back.</p>
         </Route>

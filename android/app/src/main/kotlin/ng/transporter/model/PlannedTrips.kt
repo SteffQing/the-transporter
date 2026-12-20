@@ -15,7 +15,6 @@ import java.util.Locale
 @Serializable
 data class PlannedStop(
     val seq: Int = 0,
-    @SerialName("point_id") val pointId: Long = 0,
     val name: String = "",
     val area: String = "",
     val city: String = "",

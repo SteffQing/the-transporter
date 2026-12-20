@@ -16,7 +16,7 @@ src/
     DayStrip.tsx      14-day fares chart
     Shell.tsx         app frame and navigation
     ui.tsx            Status, Segmented, Sheet, PageHead, ErrorNote
-  pages/              Overview, People, Trips, Places, Checks, SignIn
+  pages/              Overview, People, Trips, Checks, SignIn
 ```
 
 ## Tables

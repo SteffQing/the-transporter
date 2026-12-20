@@ -21,7 +21,6 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/identity"
 	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
-	"github.com/steffqing/the-transporter/backend/internal/places"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/mail"
@@ -114,7 +113,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	placesSvc := places.NewService(places.NewStore(pool))
 	moneySvc := money.NewService(pool, provider, box, rates)
 	consents := consent.NewService(pool)
 	var hosted identity.Provider
@@ -136,7 +134,7 @@ func run() error {
 	}
 	hub := realtime.NewHub(origins)
 	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates},
-		pool, placesSvc, moneySvc, hub, verification.NewGate(pool, consents))
+		pool, moneySvc, hub, verification.NewGate(pool, consents))
 	moneySvc.SetBookings(tripSvc)
 	go tripSvc.RunWorker(ctx)
 	go moneySvc.RunWorker(ctx)
@@ -161,7 +159,6 @@ func run() error {
 	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool).Routes(mux, guards)
-	places.NewHandler(placesSvc).Routes(mux, guards)
 	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
 	consent.NewHandler(consents).Routes(mux, guards)
 	verification.NewHandler(checks).Routes(mux, guards)

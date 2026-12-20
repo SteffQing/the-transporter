@@ -86,9 +86,9 @@ func Trip(t *testing.T, pool *pgxpool.Pool, status string, departure time.Time) 
 	if err != nil {
 		t.Fatalf("seed trip: %v", err)
 	}
-	_, err = pool.Exec(ctx, `INSERT INTO trip_stops (trip_id, seq, point_id, minutes_after_start, distance_from_start_m)
-		VALUES ($1, 0, (SELECT id FROM pickup_points WHERE name = 'Lokoja Main Market'), 0, 0),
-		       ($1, 1, (SELECT id FROM pickup_points WHERE name = 'Ganaja Junction'), 60, 10000)`, id)
+	_, err = pool.Exec(ctx, `INSERT INTO trip_stops (trip_id, seq, name, area, city, location, minutes_after_start, distance_from_start_m)
+		VALUES ($1, 0, 'Lokoja Main Market', 'Old Market', 'Lokoja', ST_SetSRID(ST_MakePoint(6.7429, 7.8023), 4326)::geography, 0, 0),
+		       ($1, 1, 'Ganaja Junction', 'Ganaja', 'Lokoja', ST_SetSRID(ST_MakePoint(6.7230, 7.7820), 4326)::geography, 60, 10000)`, id)
 	if err != nil {
 		t.Fatalf("seed stops: %v", err)
 	}

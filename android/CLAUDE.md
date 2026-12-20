@@ -8,10 +8,11 @@ planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDI
 The **rider dashboard** (`rider/DashboardScreen.kt` + `DashboardViewModel.kt`) is
 built against the planned-trips API: Home (Search card + next-trip card), Trips,
 Profile tabs. Its location picker (`rider/LocationSearch.kt`) is a city search over a
-local suggestion list (`nigerianCities`) — pickup points were dropped from the rider
-flow and the highway stand-point search will replace it. Trip detail, booking/pay and
-the driver home/trip screens are still the old on-demand placeholders that call
-endpoints that no longer exist — the next rebuild.
+local suggestion list (`nigerianCities`) until the highway stand-point search replaces
+it. Pickup points are gone from the app and the database: a trip stop now carries its
+own name, city and coordinates, and `/v1/pickup-points` no longer exists. Trip detail,
+booking/pay and the driver home/trip screens are still the old on-demand placeholders
+that call endpoints that no longer exist — the next rebuild.
 The network layer, session storage, theme and tokens are current and tested.
 
 ## Build & test — CI is the only build machine

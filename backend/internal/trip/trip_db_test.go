@@ -12,7 +12,6 @@ import (
 
 	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
-	"github.com/steffqing/the-transporter/backend/internal/places"
 	"github.com/steffqing/the-transporter/backend/internal/platform/dbtest"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
@@ -64,7 +63,7 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool, *events) {
 	rates := pricing.Rates{CommissionPct: 15, MaxKoboPerKm: 15000, NoShowRefundPct: 50}
 	m := money.NewService(pool, &payment.Mock{}, box, rates)
 	ev := &events{}
-	s := NewService(Config{PayWindow: 30 * time.Minute, Rates: rates}, pool, places.NewService(places.NewStore(pool)), m, ev, openGate{})
+	s := NewService(Config{PayWindow: 30 * time.Minute, Rates: rates}, pool, m, ev, openGate{})
 	m.SetBookings(s)
 	return s, pool, ev
 }

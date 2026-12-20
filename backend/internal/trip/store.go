@@ -38,8 +38,9 @@ func (s *store) insertTrip(ctx context.Context, tx pgx.Tx, t Trip) (string, erro
 		return "", err
 	}
 	for _, st := range t.Stops {
-		_, err := tx.Exec(ctx, `INSERT INTO trip_stops (trip_id, seq, point_id, minutes_after_start, distance_from_start_m)
-			VALUES ($1, $2, $3, $4, $5)`, id, st.Seq, st.PointID, st.MinutesAfterStart, st.DistanceFromStart)
+		_, err := tx.Exec(ctx, `INSERT INTO trip_stops (trip_id, seq, name, area, city, location, minutes_after_start, distance_from_start_m)
+			VALUES ($1, $2, $3, $4, $5, ST_SetSRID(ST_MakePoint($7, $6), 4326)::geography, $8, $9)`,
+			id, st.Seq, st.Name, st.Area, st.City, st.Lat, st.Lng, st.MinutesAfterStart, st.DistanceFromStart)
 		if err != nil {
 			return "", err
 		}
@@ -66,16 +67,15 @@ func (s *store) getTrip(ctx context.Context, q db.DBTX, id string, forUpdate boo
 }
 
 func (s *store) stops(ctx context.Context, q db.DBTX, t Trip) ([]Stop, error) {
-	rows, err := q.Query(ctx, `SELECT s.seq, s.point_id, p.name, p.area, p.city, ST_Y(p.location::geometry), ST_X(p.location::geometry),
-			s.minutes_after_start, s.distance_from_start_m
-		FROM trip_stops s JOIN pickup_points p ON p.id = s.point_id
-		WHERE s.trip_id = $1 ORDER BY s.seq`, t.ID)
+	rows, err := q.Query(ctx, `SELECT seq, name, area, city, ST_Y(location::geometry), ST_X(location::geometry),
+			minutes_after_start, distance_from_start_m
+		FROM trip_stops WHERE trip_id = $1 ORDER BY seq`, t.ID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stop, error) {
 		var st Stop
-		err := row.Scan(&st.Seq, &st.PointID, &st.Name, &st.Area, &st.City, &st.Lat, &st.Lng, &st.MinutesAfterStart, &st.DistanceFromStart)
+		err := row.Scan(&st.Seq, &st.Name, &st.Area, &st.City, &st.Lat, &st.Lng, &st.MinutesAfterStart, &st.DistanceFromStart)
 		st.At = t.DepartureAt.Add(time.Duration(st.MinutesAfterStart) * time.Minute)
 		return st, err
 	})
@@ -87,23 +87,21 @@ type match struct {
 	boardSeq, alightSeq int
 }
 
-// search finds published trips leaving within [from, to) that stop at the
-// origin before the destination. Places are point IDs, or city names.
+// search finds published trips leaving within [from, to) with a stop in the
+// origin city before a stop in the destination city.
 func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) ([]match, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (t.id) t.id, b.seq, a.seq
 		FROM trips t
 		JOIN trip_stops b ON b.trip_id = t.id
-		JOIN pickup_points bp ON bp.id = b.point_id
 		JOIN trip_stops a ON a.trip_id = t.id AND a.seq > b.seq
-		JOIN pickup_points ap ON ap.id = a.point_id
 		WHERE t.status = 'published'
-		  AND t.departure_at >= $5 AND t.departure_at < $6
+		  AND t.departure_at >= $3 AND t.departure_at < $4
 		  AND t.departure_at + b.minutes_after_start * interval '1 minute' > now()
-		  AND (CASE WHEN $1::bigint > 0 THEN b.point_id = $1 ELSE bp.city ILIKE $2 END)
-		  AND (CASE WHEN $3::bigint > 0 THEN a.point_id = $3 ELSE ap.city ILIKE $4 END)
+		  AND b.city ILIKE $1
+		  AND a.city ILIKE $2
 		ORDER BY t.id, b.seq, a.seq`,
-		q.FromPointID, strings.TrimSpace(q.FromCity), q.ToPointID, strings.TrimSpace(q.ToCity), from, to)
+		q.FromCity, q.ToCity, from, to)
 	if err != nil {
 		return nil, err
 	}

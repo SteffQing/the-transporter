@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/steffqing/the-transporter/backend/internal/payment"
-	"github.com/steffqing/the-transporter/backend/internal/places"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
@@ -325,7 +324,7 @@ func (s *Service) NoShow(ctx context.Context, driverID, bookingID string) (Booki
 		if loc == nil || time.Since(loc.At) > locationFresh {
 			return httpx.Conflict("we can't see where you are; keep the app open with location on and try again")
 		}
-		if places.HaversineM(loc.Lat, loc.Lng, stop.Lat, stop.Lng) > noShowRadiusM {
+		if haversineM(loc.Lat, loc.Lng, stop.Lat, stop.Lng) > noShowRadiusM {
 			return httpx.Conflict("you need to be at " + stop.Name + " to report a no-show")
 		}
 		b, err = s.store.markNoShow(ctx, tx, bookingID)

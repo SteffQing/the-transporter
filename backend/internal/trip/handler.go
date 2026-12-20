@@ -47,7 +47,6 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	num := func(k string) int64 { n, _ := strconv.ParseInt(q.Get(k), 10, 64); return n }
 	results, err := h.svc.Search(r.Context(), SearchQuery{
-		FromPointID: num("from_point_id"), ToPointID: num("to_point_id"),
 		FromCity: q.Get("from_city"), ToCity: q.Get("to_city"),
 		Date: q.Get("date"), Seats: int(num("seats")),
 	})

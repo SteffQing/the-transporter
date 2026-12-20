@@ -2,14 +2,15 @@ package trip
 
 import (
 	"context"
+	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/steffqing/the-transporter/backend/internal/money"
-	"github.com/steffqing/the-transporter/backend/internal/places"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
@@ -36,15 +37,14 @@ type Service struct {
 	cfg    Config
 	pool   *pgxpool.Pool
 	store  *store
-	places *places.Service
 	money  *money.Service
 	notify Notifier
 	gate   Gatekeeper
 	track  *tracker
 }
 
-func NewService(cfg Config, pool *pgxpool.Pool, pl *places.Service, m *money.Service, n Notifier, g Gatekeeper) *Service {
-	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, places: pl, money: m, notify: n, gate: g}
+func NewService(cfg Config, pool *pgxpool.Pool, m *money.Service, n Notifier, g Gatekeeper) *Service {
+	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, money: m, notify: n, gate: g}
 	s.track = newTracker(s)
 	return s
 }
@@ -61,15 +61,23 @@ func mustLoad(name string) *time.Location {
 
 // ---------- publishing ----------
 
+// PublishStop is one stop the driver enters on the way: where it is, what to
+// call it, and how long after departure the car gets there.
+type PublishStop struct {
+	Name              string  `json:"name"`
+	Area              string  `json:"area"`
+	City              string  `json:"city"`
+	Lat               float64 `json:"lat"`
+	Lng               float64 `json:"lng"`
+	MinutesAfterStart int     `json:"minutes_after_start"`
+}
+
 type PublishInput struct {
-	DepartureAt      time.Time `json:"departure_at"`
-	Seats            int       `json:"seats"`
-	ContributionKobo int64     `json:"contribution_kobo"` // per seat, whole route
-	Notes            string    `json:"notes"`
-	Stops            []struct {
-		PointID           int64 `json:"point_id"`
-		MinutesAfterStart int   `json:"minutes_after_start"`
-	} `json:"stops"`
+	DepartureAt      time.Time     `json:"departure_at"`
+	Seats            int           `json:"seats"`
+	ContributionKobo int64         `json:"contribution_kobo"` // per seat, whole route
+	Notes            string        `json:"notes"`
+	Stops            []PublishStop `json:"stops"`
 }
 
 // Publish creates a trip the driver is already planning to make.
@@ -97,36 +105,36 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 	}
 
 	t := Trip{DriverID: driverID, DepartureAt: in.DepartureAt, SeatsTotal: in.Seats, ContributionKobo: in.ContributionKobo, Notes: in.Notes}
-	seen := map[int64]bool{}
-	var prev places.Point
+	type coord struct{ lat, lng float64 }
+	seen := map[coord]bool{}
 	for i, st := range in.Stops {
-		if seen[st.PointID] {
+		name, area, city := strings.TrimSpace(st.Name), strings.TrimSpace(st.Area), strings.TrimSpace(st.City)
+		if name == "" || city == "" {
+			return Trip{}, httpx.BadRequest("each stop needs a name and a city")
+		}
+		if st.Lat < -90 || st.Lat > 90 || st.Lng < -180 || st.Lng > 180 {
+			return Trip{}, httpx.BadRequest("each stop needs a valid lat and lng")
+		}
+		c := coord{st.Lat, st.Lng}
+		if seen[c] {
 			return Trip{}, httpx.BadRequest("each stop can appear only once")
 		}
-		seen[st.PointID] = true
+		seen[c] = true
 		if i == 0 && st.MinutesAfterStart != 0 {
 			return Trip{}, httpx.BadRequest("the first stop is the departure, so its time offset must be 0")
 		}
 		if i > 0 && st.MinutesAfterStart <= in.Stops[i-1].MinutesAfterStart {
 			return Trip{}, httpx.BadRequest("each stop must come later than the one before it")
 		}
-		p, err := s.places.Store.Get(ctx, st.PointID)
-		if err != nil {
-			return Trip{}, err
-		}
-		if !p.Active {
-			return Trip{}, httpx.BadRequest(p.Name + " isn't available as a stop right now")
-		}
 		dist := 0
 		if i > 0 {
-			d, err := s.places.Distance(ctx, prev, p)
-			if err != nil {
-				return Trip{}, err
-			}
-			dist = t.Stops[i-1].DistanceFromStart + d.DistanceM
+			prev := t.Stops[i-1]
+			dist = prev.DistanceFromStart + int(haversineM(prev.Lat, prev.Lng, st.Lat, st.Lng)*1.3)
 		}
-		t.Stops = append(t.Stops, Stop{Seq: i, PointID: p.ID, MinutesAfterStart: st.MinutesAfterStart, DistanceFromStart: dist})
-		prev = p
+		t.Stops = append(t.Stops, Stop{
+			Seq: i, Name: name, Area: area, City: city, Lat: st.Lat, Lng: st.Lng,
+			MinutesAfterStart: st.MinutesAfterStart, DistanceFromStart: dist,
+		})
 	}
 	t.TotalDistanceM = t.Stops[len(t.Stops)-1].DistanceFromStart
 	if t.TotalDistanceM <= 0 {
@@ -147,15 +155,24 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 	return s.store.getTrip(ctx, s.pool, t.ID, false)
 }
 
+// haversineM is the great-circle distance in metres.
+func haversineM(lat1, lng1, lat2, lng2 float64) float64 {
+	const earthR = 6_371_000.0
+	rad := math.Pi / 180
+	dLat := (lat2 - lat1) * rad
+	dLng := (lng2 - lng1) * rad
+	h := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLng/2)*math.Sin(dLng/2)
+	return 2 * earthR * math.Asin(math.Sqrt(h))
+}
+
 // ---------- searching ----------
 
 type SearchQuery struct {
-	FromPointID int64  `json:"from_point_id"`
-	ToPointID   int64  `json:"to_point_id"`
-	FromCity    string `json:"from_city"`
-	ToCity      string `json:"to_city"`
-	Date        string `json:"date"` // YYYY-MM-DD, Lagos time
-	Seats       int    `json:"seats"`
+	FromCity string `json:"from_city"`
+	ToCity   string `json:"to_city"`
+	Date     string `json:"date"` // YYYY-MM-DD, Lagos time
+	Seats    int    `json:"seats"`
 }
 
 // Result is one trip card in search results.
@@ -169,7 +186,8 @@ type Result struct {
 }
 
 func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
-	if (q.FromPointID == 0 && q.FromCity == "") || (q.ToPointID == 0 && q.ToCity == "") {
+	q.FromCity, q.ToCity = strings.TrimSpace(q.FromCity), strings.TrimSpace(q.ToCity)
+	if q.FromCity == "" || q.ToCity == "" {
 		return nil, httpx.BadRequest("choose where you're leaving from and where you're going")
 	}
 	day, err := time.ParseInLocation("2006-01-02", q.Date, lagos)

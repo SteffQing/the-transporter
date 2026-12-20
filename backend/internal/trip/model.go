@@ -1,6 +1,6 @@
 // Package trip is the heart of the product: drivers publish trips they're
-// already making (fixed stops at approved points, a departure time, seats
-// and a contribution per seat); passengers request seats on a segment; the
+// already making (named stops with coordinates, a departure time, seats and
+// a contribution per seat); passengers request seats on a segment; the
 // driver approves; the passenger pays within a window; the seat is confirmed.
 //
 // Files: model.go (types and rules), store.go (SQL), trips.go and
@@ -52,10 +52,10 @@ func canMove(from, to BookingStatus) bool {
 // holdsSeat: approved bookings hold their seat during the payment window.
 func (s BookingStatus) holdsSeat() bool { return s == Approved || s == Confirmed }
 
-// Stop is one place on a trip's route.
+// Stop is one place on a trip's route: a named point the driver passes
+// through at a planned time.
 type Stop struct {
 	Seq               int       `json:"seq"`
-	PointID           int64     `json:"point_id"`
 	Name              string    `json:"name"`
 	Area              string    `json:"area"`
 	City              string    `json:"city"`

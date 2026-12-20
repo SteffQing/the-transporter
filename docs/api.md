@@ -65,18 +65,11 @@ Passengers don't need any check to book; the NIN check is optional for them
 and shows as `passenger_verified` on the requests a driver reviews. Drivers
 need `nin`, `licence` and `vehicle` approved before they can publish.
 
-## Places
-
-| Method | Path | Who | Notes |
-|---|---|---|---|
-| GET | `/v1/pickup-points?city=Lokoja` | public | Active points |
-| GET | `/v1/pickup-points/nearby?lat=&lng=` | public | 5 closest |
-
 ## Trips (passengers)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD` | Or `from_point_id` / `to_point_id`. Results: board and alight stops, driver card, `seats_left`, `price_kobo` per seat |
+| GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=` | Trips with a stop in `from_city` before a stop in `to_city` (case-insensitive). Results: board and alight stops, driver card, `seats_left`, `price_kobo` per seat |
 | GET | `/v1/trips/{id}?board=0&alight=2` | Stops, driver card, and for the chosen segment: seats left and price. `location` while in progress, for people on the trip |
 | POST | `/v1/trips/{id}/bookings` | `{board_seq, alight_seq, seats}` -> pending booking |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
@@ -89,7 +82,7 @@ need `nin`, `licence` and `vehicle` approved before they can publish.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/trips` | `{departure_at, seats, contribution_kobo, notes?, stops: [{point_id, minutes_after_start}]}` |
+| POST | `/v1/trips` | `{departure_at, seats, contribution_kobo, notes?, stops: [{name, area?, city, lat, lng, minutes_after_start}]}` — 2 to 8 stops, first with offset 0, each later than the one before, no two at the same coordinates. Stop distances are estimated from straight-line distance until routing is wired in |
 | GET | `/v1/driver/trips` | My trips with pending requests and seats confirmed |
 | GET | `/v1/trips/{id}/bookings` | Requests and bookings on my trip |
 | POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window |
@@ -137,10 +130,6 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/admin/drivers?status=pending` | |
 | POST | `/v1/admin/drivers/{id}/approve` | |
 | POST | `/v1/admin/drivers/{id}/suspend` | Also takes them offline |
-| GET | `/v1/admin/pickup-points` | Includes inactive |
-| POST | `/v1/admin/pickup-points` | `{name, area, city, lat, lng, active}` |
-| PUT | `/v1/admin/pickup-points/{id}` | Same body |
-| PUT | `/v1/admin/point-distances` | `{distances: [{from_point_id, to_point_id, distance_m, duration_s}]}` |
 | GET | `/v1/admin/trips?status=` | Latest 100 |
 | GET | `/v1/admin/trips/{id}/bookings` | Everyone on the trip, with status, boarding and no-show details |
 | POST | `/v1/admin/bookings/{id}/refund-no-show-fee` | Dispute settled for the passenger: the kept fee goes back to them. The driver keeps their payout |

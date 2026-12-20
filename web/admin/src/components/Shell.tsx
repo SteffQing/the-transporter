@@ -9,7 +9,6 @@ const tabs = [
   { href: "/checks", label: "Checks" },
   { href: "/people", label: "People" },
   { href: "/trips", label: "Trips" },
-  { href: "/places", label: "Places" },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {

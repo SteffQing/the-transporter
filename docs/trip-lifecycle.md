@@ -5,9 +5,11 @@ already making, passengers book seats on part or all of the route.
 
 ## Publishing a trip
 
-A driver picks, in order, 2 to 8 approved pickup points (start, stops, end),
-a departure time, a time offset for each stop, seats (up to their vehicle's
-passenger seats) and a contribution per seat for the whole route.
+A driver picks, in order, 2 to 8 stops (start, intermediate stops, end), each
+with a name, city and coordinates, a departure time, a time offset for each
+stop, seats (up to their vehicle's passenger seats) and a contribution per
+seat for the whole route. There is no fixed list of pickup points; stops are
+free-form for now (curated highway stand points come with the routing work).
 
 - Passengers can only board and alight at those stops. That's how the
   **no-detour rule** is enforced: the driver never goes anywhere unplanned.
@@ -17,9 +19,10 @@ passenger seats) and a contribution per seat for the whole route.
 
 ## Segment price and seats
 
-Stops have a road distance from the start. A passenger riding from stop A
-to stop B pays `contribution x (distance A to B / total distance)` per seat,
-rounded up to N50. Riding the whole route costs exactly the contribution.
+Stops have a distance from the start (straight-line distance x 1.3 for now,
+until the routing service supplies road distances). A passenger riding from
+stop A to stop B pays `contribution x (distance A to B / total distance)` per
+seat, rounded up to N50. Riding the whole route costs exactly the contribution.
 
 Seats are counted per **segment** (the stretch between two consecutive
 stops). Someone getting off at stop 2 frees their seat for someone boarding

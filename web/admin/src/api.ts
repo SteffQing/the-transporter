@@ -80,7 +80,7 @@ export type Driver = {
 
 export type TripStatus = "published" | "in_progress" | "completed" | "cancelled";
 
-export type Stop = { seq: number; point_id: number; name: string; area: string; city: string; at: string; distance_from_start_m: number };
+export type Stop = { seq: number; name: string; area: string; city: string; at: string; distance_from_start_m: number };
 
 export type Trip = {
   id: string;
@@ -136,7 +136,6 @@ export type Check = {
   nin?: string; // nin checks only
 };
 
-export type Point = { id: number; name: string; area: string; city: string; lat: number; lng: number; active: boolean };
 
 // ---------- session ----------
 
