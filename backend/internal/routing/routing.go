@@ -61,6 +61,91 @@ type Snapper interface {
 // OpenRouteService. Returns nil when neither is configured.
 // NewRouterWithProvider selects a routing engine independently of map and places providers.
 func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL string, client *http.Client) Router {
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "google":
+		if strings.TrimSpace(googleAPIKey) == "" {
+			return nil
+		}
+		return NewGoogleRoutes(googleAPIKey, client)
+	case "osrm":
+		if strings.TrimSpace(routingBaseURL) == "" {
+			return nil
+		}
+		return &OSRM{BaseURL: strings.TrimRight(strings.TrimSpace(routingBaseURL), "/"), Client: client}
+	case "ors", "openrouteservice", "":
+		if strings.TrimSpace(orsAPIKey) == "" {
+			return nil
+		}
+		return &ORS{APIKey: strings.TrimSpace(orsAPIKey), BaseURL: ORSBaseURL, Client: client}
+	default:
+		return nil
+	}
+}/ Package routing answers "how do I drive from A to B?": it snaps both ends
+// to the nearest highway/expressway (Overpass over OpenStreetMap) and asks
+// the routing provider for the road route.
+//
+// OpenRouteService is used while ORS_API_KEY is set and ROUTING_BASE_URL is
+// empty. Setting ROUTING_BASE_URL switches to a self-hosted OSRM with the
+// same API.
+package routing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+const userAgent = "Transporter/0.1 (+https://transporter.robin-syndicate.xyz)"
+
+// ORSBaseURL is the HeiGIT OpenRouteService endpoint (the old
+// api.openrouteservice.org host was retired in November 2026 and returns 410).
+const ORSBaseURL = "https://api.heigit.org/openrouteservice"
+
+// ErrNotConfigured is returned when neither ORS_API_KEY nor ROUTING_BASE_URL is set.
+var ErrNotConfigured = errors.New("routing isn't set up yet")
+
+type Point struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+}
+
+// Stand is a point snapped onto the nearest highway: where the rider waits.
+type Stand struct {
+	Lat       float64 `json:"lat"`
+	Lng       float64 `json:"lng"`
+	Highway   string  `json:"highway,omitempty"` // road name when OSM has one
+	Ref       string  `json:"ref,omitempty"`     // road number, e.g. "A2"
+	DistanceM int     `json:"distance_m"`        // from the original point
+}
+
+type Route struct {
+	DistanceM int     `json:"distance_m"`
+	DurationS int     `json:"duration_s"`
+	Geometry  []Point `json:"geometry"`
+}
+
+// Router is the road routing provider.
+type Router interface {
+	Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error)
+}
+
+// Snapper finds the nearest highway point to a coordinate.
+type Snapper interface {
+	Nearest(ctx context.Context, lat, lng float64) (Stand, bool)
+}
+
+// NewRouter picks the provider: ROUTING_BASE_URL (self-hosted OSRM) wins over
+// OpenRouteService. Returns nil when neither is configured.
+// NewRouterWithProvider selects a routing engine independently of map and places providers.
+func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL string, client *http.Client) Router {
 	if client == nil { client = &http.Client{Timeout: 20 * time.Second} }
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "google":
