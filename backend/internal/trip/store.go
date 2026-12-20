@@ -109,9 +109,9 @@ func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) (
 		  AND t.departure_at >= $3 AND t.departure_at < $4
 		  AND t.departure_at + b.minutes_after_start * interval '1 minute' > now()
 		  AND (
-		    b.city ILIKE $1
-		    OR ($5::float8 IS NOT NULL AND ST_DWithin(b.location,
+		    ($5::float8 IS NOT NULL AND ST_DWithin(b.location,
 		          ST_SetSRID(ST_MakePoint(COALESCE($6::float8, 0), COALESCE($5::float8, 0)), 4326)::geography, $7::float8))
+		    OR ($5::float8 IS NULL AND b.city ILIKE $1)
 		  )
 		  AND (
 		    a.city ILIKE $2
