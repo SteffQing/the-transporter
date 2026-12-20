@@ -38,6 +38,8 @@ jobs:
         env:
           API_BASE_URL: ${{ vars.TRANSPORTER_API_BASE_URL }}
           MAP_PROVIDER: ${{ vars.TRANSPORTER_MAP_PROVIDER }}
+          PLACES_PROVIDER: ${{ vars.TRANSPORTER_PLACES_PROVIDER }}
+          ROUTING_PROVIDER: ${{ vars.TRANSPORTER_ROUTING_PROVIDER }}
           GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
         run: |
           if [ -z "$API_BASE_URL" ]; then
@@ -46,19 +48,31 @@ jobs:
           else
             echo "set=true" >> "$GITHUB_OUTPUT"
           fi
-          if [ "${MAP_PROVIDER:-google}" = "google" ] && [ -z "$GOOGLE_MAPS_ANDROID_API_KEY" ]; then
-            echo "::warning::GOOGLE_MAPS_ANDROID_API_KEY is not set; this release will use the OpenFreeMap fallback. Add an Android-restricted key as a GitHub Actions secret to enable Google Maps."
-            echo "map_provider=openmap" >> "$GITHUB_OUTPUT"
-          else
-            echo "map_provider=${MAP_PROVIDER:-google}" >> "$GITHUB_OUTPUT"
+          SELECTED_MAP_PROVIDER="${MAP_PROVIDER:-google}"
+          SELECTED_PLACES_PROVIDER="${PLACES_PROVIDER:-pelias}"
+          SELECTED_ROUTING_PROVIDER="${ROUTING_PROVIDER:-ors}"
+          if { [ "$SELECTED_PLACES_PROVIDER" = "google" ] || [ "$SELECTED_ROUTING_PROVIDER" = "google" ]; } && [ "$SELECTED_MAP_PROVIDER" != "google" ]; then
+            echo "::error::Google Places/Routes data must be displayed on Google Maps. Set TRANSPORTER_MAP_PROVIDER=google."
+            exit 1
           fi
+          if [ "$SELECTED_MAP_PROVIDER" = "google" ] && [ -z "$GOOGLE_MAPS_ANDROID_API_KEY" ]; then
+            if [ "$SELECTED_PLACES_PROVIDER" = "google" ] || [ "$SELECTED_ROUTING_PROVIDER" = "google" ]; then
+              echo "::error::Google Places/Routes is selected but GOOGLE_MAPS_ANDROID_API_KEY is missing."
+              exit 1
+            fi
+            echo "::warning::GOOGLE_MAPS_ANDROID_API_KEY is not set; this release will use the OpenFreeMap fallback."
+            SELECTED_MAP_PROVIDER=openmap
+          fi
+          echo "map_provider=$SELECTED_MAP_PROVIDER" >> "$GITHUB_OUTPUT"
+          echo "places_provider=$SELECTED_PLACES_PROVIDER" >> "$GITHUB_OUTPUT"
+          echo "routing_provider=$SELECTED_ROUTING_PROVIDER" >> "$GITHUB_OUTPUT"
 
       - name: Build signed release APKs
         if: steps.api.outputs.set == 'true'
         env:
           API_BASE_URL: ${{ vars.TRANSPORTER_API_BASE_URL }}
           GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
-        run: ./gradlew :app:assembleRelease -Ptransporter.apiBaseUrl="$API_BASE_URL" -Ptransporter.mapProvider="${{ steps.api.outputs.map_provider }}" -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" --stacktrace
+        run: ./gradlew :app:assembleRelease -Ptransporter.apiBaseUrl="$API_BASE_URL" -Ptransporter.mapProvider="${{ steps.api.outputs.map_provider }}" -Ptransporter.placesProvider="${{ steps.api.outputs.places_provider }}" -Ptransporter.routingProvider="${{ steps.api.outputs.routing_provider }}" -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" --stacktrace
 
       - name: Collect APKs
         if: steps.api.outputs.set == 'true'
