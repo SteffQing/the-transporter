@@ -40,6 +40,7 @@ import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -123,7 +124,7 @@ fun TransporterMap(
                         style.addSource(GeoJsonSource("points"))
                         style.addSource(GeoJsonSource("driver"))
                         style.addLayer(LineLayer("route-layer", "route").withProperties(
-                            lineColor(TColor.primary.toArgb()), lineWidth(5f),
+                            lineColor(TColor.primary.toArgb()), lineWidth(5f), lineOpacity(0.38f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                         ))
                         style.addLayer(CircleLayer("route-origin-layer", "route-origin").withProperties(
