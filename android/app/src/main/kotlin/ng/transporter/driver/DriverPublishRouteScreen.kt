@@ -60,8 +60,9 @@ fun DriverPublishRouteScreen(
         Column(Modifier.weight(0.54f).fillMaxWidth()) {
             TransporterMap(
                 points = emptyList(),
-                routeOrigin = origin,
-                routeDestination = destination,
+                center = if (selected == null) origin else null,
+                routeOrigin = origin.takeIf { selected != null },
+                routeDestination = destination.takeIf { selected != null },
                 route = selected?.geometry?.map { LatLng(it.lat, it.lng) }.orEmpty(),
                 alternativeRoutes = s.routes.map { route -> route.geometry.map { LatLng(it.lat, it.lng) } },
                 selectedRouteIndex = s.selectedRouteIndex,
