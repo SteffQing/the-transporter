@@ -93,6 +93,7 @@ type PublishInput struct {
 	ContributionKobo int64     `json:"contribution_kobo"` // per seat, whole route
 	Notes            string    `json:"notes"`
 	Approval         string    `json:"approval"` // "manual" (default) or "auto"
+	RouteIndex       int       `json:"route_index"` // selected route alternative
 }
 
 // routingUnavailable is the 503 drivers and searchers get when the router
@@ -122,17 +123,34 @@ func cleanPlace(p Place, which string) (Place, error) {
 // planRoute asks the router for the driving route through points, one leg
 // between each consecutive pair, and returns the stitched route and the total
 // drive time in minutes.
-func (s *Service) planRoute(ctx context.Context, points []LatLng) (*tripRoute, int, error) {
+func (s *Service) planRoute(ctx context.Context, points []LatLng, routeIndex int) (*tripRoute, int, error) {
 	if s.router == nil {
 		return nil, 0, routingUnavailable()
 	}
 	legs := make([]routeLeg, 0, len(points)-1)
 	seconds := 0
 	for i := 0; i+1 < len(points); i++ {
-		r, err := s.router.Route(ctx, points[i].Lat, points[i].Lng, points[i+1].Lat, points[i+1].Lng)
-		if err != nil {
-			slog.Warn("trip route planning failed", "err", err)
-			return nil, 0, routingUnavailable()
+		var r routing.Route
+		if alternatives, ok := s.router.(routing.AlternativeRouter); ok {
+			options, err := alternatives.Routes(ctx, points[i].Lat, points[i].Lng, points[i+1].Lat, points[i+1].Lng)
+			if err != nil {
+				slog.Warn("trip route planning failed", "err", err)
+				return nil, 0, routingUnavailable()
+			}
+			if routeIndex < 0 || routeIndex >= len(options) {
+				return nil, 0, httpx.BadRequest("the selected driving route is no longer available; choose a route again")
+			}
+			r = options[routeIndex]
+		} else {
+			if routeIndex != 0 {
+				return nil, 0, httpx.BadRequest("the selected alternative route is not available")
+			}
+			var err error
+			r, err = s.router.Route(ctx, points[i].Lat, points[i].Lng, points[i+1].Lat, points[i+1].Lng)
+			if err != nil {
+				slog.Warn("trip route planning failed", "err", err)
+				return nil, 0, routingUnavailable()
+			}
 		}
 		leg := routeLeg{distanceM: r.DistanceM}
 		for _, p := range r.Geometry {
@@ -195,7 +213,7 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 	if in.Seats < 1 || in.Seats > maxSeats {
 		return Trip{}, httpx.BadRequest("seats must be between 1 and your vehicle's passenger seats")
 	}
-	route, minutes, err := s.planRoute(ctx, []LatLng{{from.Lat, from.Lng}, {to.Lat, to.Lng}})
+	route, minutes, err := s.planRoute(ctx, []LatLng{{from.Lat, from.Lng}, {to.Lat, to.Lng}}, in.RouteIndex)
 	if err != nil {
 		return Trip{}, err
 	}
@@ -238,7 +256,7 @@ func (s *Service) ensureRoute(ctx context.Context, t *Trip) error {
 	for i, st := range t.Stops {
 		points[i] = LatLng{Lat: st.Lat, Lng: st.Lng}
 	}
-	route, _, err := s.planRoute(ctx, points)
+	route, _, err := s.planRoute(ctx, points, 0)
 	if err != nil {
 		return err
 	}
