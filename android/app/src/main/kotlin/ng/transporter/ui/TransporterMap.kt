@@ -226,14 +226,14 @@ private class MapHolder {
     var requestedOrigin: LatLng? = null
     var requestedDestination: LatLng? = null
     private var cameraCenter: LatLng? = null
-    private var cameraRoute: Triple<LatLng, LatLng, List<LatLng>>? = null
+    private var cameraRoute: Any? = null
 
     fun render() {
         val style = map?.style ?: return
         val origin = routeOrigin
         val destination = routeDestination
         if (origin != null && destination != null) {
-            val routeKey = Triple(origin, destination, route)
+            val routeKey = listOf(origin, destination, route, alternativeRoutes)
             if (cameraRoute != routeKey) {
                 cameraRoute = routeKey
                 // Fit the whole road route once it arrives, not just the two ends.
@@ -241,6 +241,7 @@ private class MapHolder {
                     .include(MlLatLng(origin.lat, origin.lng))
                     .include(MlLatLng(destination.lat, destination.lng))
                 route.forEach { bounds.include(MlLatLng(it.lat, it.lng)) }
+                alternativeRoutes.forEach { points -> points.forEach { bounds.include(MlLatLng(it.lat, it.lng)) } }
                 requestedOrigin?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
                 requestedDestination?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
                 map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 140))
