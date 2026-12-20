@@ -50,7 +50,7 @@ jobs:
           target: default
           profile: pixel_4
           disable-animations: true
-          script: cd android && ./gradlew -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:connectedDebugAndroidTest --stacktrace
+          script: cd android && ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:connectedDebugAndroidTest --stacktrace
 
       - name: Pull Google Maps emulator screenshot
         if: always()
@@ -58,13 +58,14 @@ jobs:
         run: |
           mkdir -p android/app/build/outputs/emulator-screenshots
           adb pull /sdcard/Android/data/ng.transporter.app/files/google-maps-emulator.png android/app/build/outputs/emulator-screenshots/google-maps-emulator.png || true
+          adb logcat -d -s TransporterMap:I chromium:I > android/app/build/outputs/emulator-screenshots/google-maps-logcat.txt || true
 
       - name: Upload Google Maps emulator screenshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: google-maps-emulator-screenshot
-          path: android/app/build/outputs/emulator-screenshots/google-maps-emulator.png
+          path: android/app/build/outputs/emulator-screenshots/
           if-no-files-found: warn
           retention-days: 14
 
