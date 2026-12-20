@@ -16,11 +16,12 @@ import (
 	"time"
 )
 
-// Place is a town, city or area the rider can search for.
+// Place is a town, city, area, road, junction or landmark the rider can search for.
 type Place struct {
-	Name  string  `json:"name"`            // "Lokoja"
-	Area  string  `json:"area,omitempty"`  // nearby town/city/LGA when it adds context: "Ganaja"
+	Name  string  `json:"name"`            // "Lokoja", "Ganaja Junction"
+	Area  string  `json:"area,omitempty"`  // nearby town/city/LGA when it adds context: "Lokoja"
 	State string  `json:"state,omitempty"` // "Kogi"
+	Kind  string  `json:"kind,omitempty"`  // "City", "Town", "Area", "Highway", "Road", "Junction", "Market", ...
 	Lat   float64 `json:"lat"`
 	Lng   float64 `json:"lng"`
 }
@@ -87,9 +88,84 @@ func (p *Photon) do(ctx context.Context, path string, params url.Values) (photon
 	return out, nil
 }
 
-var settlementTypes = map[string]bool{
-	"city": true, "town": true, "village": true, "hamlet": true, "suburb": true,
-	"neighbourhood": true, "quarter": true, "locality": true, "borough": true,
+// nigeriaBBox (minLon,minLat,maxLon,maxLat) keeps Photon's results inside
+// Nigeria. Without it worldwide matches fill the result limit and real
+// Nigerian places (Jabi, Ganaja Junction) get pushed out.
+const nigeriaBBox = "2.6,4.2,14.7,14.0"
+
+var settlementKinds = map[string]string{
+	"city": "City", "town": "Town", "village": "Village", "hamlet": "Village",
+	"suburb": "Area", "neighbourhood": "Area", "quarter": "Area", "locality": "Area", "borough": "Area",
+}
+
+var roadKinds = map[string]string{
+	"motorway": "Expressway", "motorway_link": "Expressway",
+	"trunk": "Highway", "trunk_link": "Highway", "primary": "Highway", "primary_link": "Highway",
+	"secondary": "Road", "secondary_link": "Road", "tertiary": "Road", "tertiary_link": "Road",
+	"residential": "Road", "unclassified": "Road", "service": "Road", "living_street": "Road",
+	"pedestrian": "Road", "track": "Road", "road": "Road",
+}
+
+// featureKinds names the non-settlement features worth offering in search:
+// junctions, roads, bus stations, markets, landmarks. Settlements (place/*)
+// are handled separately via settlementKinds.
+var featureKinds = map[string]string{
+	"junction/roundabout":       "Junction",
+	"junction/circular":         "Junction",
+	"highway/motorway_junction": "Junction",
+	"highway/bus_stop":          "Bus stop",
+	"amenity/bus_station":       "Bus station",
+	"amenity/marketplace":       "Market",
+	"amenity/fuel":              "Fuel station",
+	"amenity/place_of_worship":  "Place of worship",
+	"amenity/hospital":          "Hospital",
+	"amenity/clinic":            "Hospital",
+	"amenity/school":            "School",
+	"amenity/college":           "School",
+	"amenity/university":        "School",
+	"amenity/police":            "Police station",
+	"amenity/bank":              "Bank",
+	"amenity/restaurant":        "Restaurant",
+	"amenity/pharmacy":          "Pharmacy",
+	"amenity/townhall":          "Town hall",
+	"amenity/post_office":       "Post office",
+	"amenity/parking":           "Parking",
+	"leisure/stadium":           "Stadium",
+	"leisure/park":              "Park",
+	"leisure/sports_centre":     "Sports centre",
+	"tourism/museum":            "Museum",
+	"tourism/hotel":             "Hotel",
+	"tourism/attraction":        "Attraction",
+	"shop/mall":                 "Mall",
+	"shop/supermarket":          "Supermarket",
+	"railway/station":           "Train station",
+	"aeroway/aerodrome":         "Airport",
+	"aeroway/terminal":          "Airport terminal",
+	"historic/castle":           "Historic site",
+	"historic/monument":         "Historic site",
+	"historic/memorial":         "Historic site",
+	"historic/ruins":            "Historic site",
+}
+
+// kindFor labels a Photon feature. ok is false for features we don't offer
+// (unnamed roads, rivers, buildings, administrative boundaries, ...).
+func kindFor(osmKey, osmValue, name string) (string, bool) {
+	switch osmKey {
+	case "place":
+		kind, ok := settlementKinds[osmValue]
+		return kind, ok
+	case "highway":
+		if kind, ok := roadKinds[osmValue]; ok {
+			return kind, name != ""
+		}
+	}
+	if name == "" {
+		return "", false
+	}
+	if kind, ok := featureKinds[osmKey+"/"+osmValue]; ok {
+		return kind, true
+	}
+	return "", false
 }
 
 func isNigeria(country, code string) bool {
@@ -98,7 +174,7 @@ func isNigeria(country, code string) bool {
 }
 
 func (p *Photon) Search(ctx context.Context, q string, limit int, lat, lng *float64) ([]Place, error) {
-	params := url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}, "lang": {"en"}}
+	params := url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}, "lang": {"en"}, "bbox": {nigeriaBBox}}
 	if lat != nil && lng != nil {
 		params.Set("lat", strconv.FormatFloat(*lat, 'f', 5, 64))
 		params.Set("lon", strconv.FormatFloat(*lng, 'f', 5, 64))
@@ -110,14 +186,15 @@ func (p *Photon) Search(ctx context.Context, q string, limit int, lat, lng *floa
 	out := make([]Place, 0, len(res.Features))
 	for _, f := range res.Features {
 		pr := f.Properties
-		if !isNigeria(pr.Country, pr.CountryCode) || pr.OSMKey != "place" || !settlementTypes[pr.OSMValue] || len(f.Geometry.Coordinates) < 2 {
+		if !isNigeria(pr.Country, pr.CountryCode) || len(f.Geometry.Coordinates) < 2 {
 			continue
 		}
 		name := strings.TrimSpace(pr.Name)
-		if name == "" {
+		if name == "" && pr.OSMKey == "place" {
 			name = strings.TrimSpace(pr.City)
 		}
-		if name == "" {
+		kind, ok := kindFor(pr.OSMKey, pr.OSMValue, name)
+		if !ok || name == "" {
 			continue
 		}
 		area := ""
@@ -129,7 +206,7 @@ func (p *Photon) Search(ctx context.Context, q string, limit int, lat, lng *floa
 			break
 		}
 		out = append(out, Place{
-			Name: name, Area: area, State: strings.TrimSpace(pr.State),
+			Name: name, Area: area, State: strings.TrimSpace(pr.State), Kind: kind,
 			Lat: f.Geometry.Coordinates[1], Lng: f.Geometry.Coordinates[0],
 		})
 	}

@@ -16,7 +16,7 @@ func writeDotEnv(t *testing.T, body string) string {
 }
 
 func TestLoadDotEnvParsesFile(t *testing.T) {
-	keys := []string{"T_DOTENV_PLAIN", "T_DOTENV_EXPORT", "T_DOTENV_DOUBLE", "T_DOTENV_SINGLE", "T_DOTENV_EQUALS", "T_DOTENV_SPACED"}
+	keys := []string{"T_DOTENV_PLAIN", "T_DOTENV_EXPORT", "T_DOTENV_DOUBLE", "T_DOTENV_SINGLE", "T_DOTENV_EQUALS", "T_DOTENV_SPACED", "T_DOTENV_COMMENT", "T_DOTENV_HASH"}
 	for _, k := range keys {
 		os.Unsetenv(k)
 		t.Cleanup(func() { os.Unsetenv(k) })
@@ -29,18 +29,22 @@ func TestLoadDotEnvParsesFile(t *testing.T) {
 		"T_DOTENV_SINGLE='single value'\r\n"+
 		"T_DOTENV_EQUALS=base64==&x=1\r\n"+
 		"T_DOTENV_SPACED =  spaced  \r\n"+
+		"T_DOTENV_COMMENT=value   # pasted note\r\n"+
+		"T_DOTENV_HASH=abc#def\r\n"+
 		"not a pair\r\n"+
 		"=no-key\r\n")
 
 	loadDotEnv(path)
 
 	want := map[string]string{
-		"T_DOTENV_PLAIN":  "hello",
-		"T_DOTENV_EXPORT": "exported",
-		"T_DOTENV_DOUBLE": "a b & c",
-		"T_DOTENV_SINGLE": "single value",
-		"T_DOTENV_EQUALS": "base64==&x=1",
-		"T_DOTENV_SPACED": "spaced",
+		"T_DOTENV_PLAIN":   "hello",
+		"T_DOTENV_EXPORT":  "exported",
+		"T_DOTENV_DOUBLE":  "a b & c",
+		"T_DOTENV_SINGLE":  "single value",
+		"T_DOTENV_EQUALS":  "base64==&x=1",
+		"T_DOTENV_SPACED":  "spaced",
+		"T_DOTENV_COMMENT": "value",
+		"T_DOTENV_HASH":    "abc#def",
 	}
 	for k, w := range want {
 		if got := os.Getenv(k); got != w {

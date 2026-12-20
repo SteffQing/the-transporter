@@ -133,6 +133,10 @@ func TestPhotonParsesNigerianSettlements(t *testing.T) {
 			_, _ = w.Write([]byte(`{"features":[
 				{"geometry":{"coordinates":[6.7429,7.8023]},"properties":{"name":"Lokoja","city":"Lokoja","state":"Kogi","country":"Nigeria","countrycode":"NG","osm_key":"place","osm_value":"city"}},
 				{"geometry":{"coordinates":[6.99,7.81]},"properties":{"name":"Ganaja","city":"Lokoja","state":"Kogi","country":"Nigeria","countrycode":"NG","osm_key":"place","osm_value":"suburb"}},
+				{"geometry":{"coordinates":[6.726,7.7928]},"properties":{"name":"Ganaja Junction","city":"Lokoja","state":"Kogi","country":"Nigeria","countrycode":"NG","osm_key":"junction","osm_value":"roundabout"}},
+				{"geometry":{"coordinates":[6.765,7.724]},"properties":{"name":"Lokoja-Otukpo Road","city":"Icheu","state":"Kogi","country":"Nigeria","countrycode":"NG","osm_key":"highway","osm_value":"trunk"}},
+				{"geometry":{"coordinates":[6.74,7.81]},"properties":{"name":"Old Market","city":"Lokoja","state":"Kogi","country":"Nigeria","countrycode":"NG","osm_key":"amenity","osm_value":"marketplace"}},
+				{"geometry":{"coordinates":[6.75,7.80]},"properties":{"city":"Lokoja","state":"Kogi","country":"Nigeria","countrycode":"NG","osm_key":"highway","osm_value":"residential"}},
 				{"geometry":{"coordinates":[7.39,9.07]},"properties":{"name":"Abuja","state":"FCT","country":"Nigeria","countrycode":"NG","osm_key":"boundary","osm_value":"administrative"}},
 				{"geometry":{"coordinates":[2.35,48.85]},"properties":{"name":"Paris","state":"Ile-de-France","country":"France","countrycode":"FR","osm_key":"place","osm_value":"city"}}
 			]}`))
@@ -149,19 +153,28 @@ func TestPhotonParsesNigerianSettlements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("got %+v, want Lokoja and Ganaja only", got)
+	if len(got) != 5 {
+		t.Fatalf("got %+v, want Lokoja, Ganaja, Ganaja Junction, Lokoja-Otukpo Road and Old Market", got)
 	}
-	if got[0].Name != "Lokoja" || got[0].State != "Kogi" || got[0].Area != "" {
+	if got[0].Name != "Lokoja" || got[0].State != "Kogi" || got[0].Area != "" || got[0].Kind != "City" {
 		t.Fatalf("lokoja = %+v", got[0])
 	}
-	if got[1].Name != "Ganaja" || got[1].Area != "Lokoja" {
+	if got[1].Name != "Ganaja" || got[1].Area != "Lokoja" || got[1].Kind != "Area" {
 		t.Fatalf("ganaja = %+v", got[1])
+	}
+	if got[2].Name != "Ganaja Junction" || got[2].Area != "Lokoja" || got[2].Kind != "Junction" {
+		t.Fatalf("ganaja junction = %+v", got[2])
+	}
+	if got[3].Name != "Lokoja-Otukpo Road" || got[3].Area != "Icheu" || got[3].Kind != "Highway" {
+		t.Fatalf("road = %+v", got[3])
+	}
+	if got[4].Name != "Old Market" || got[4].Kind != "Market" {
+		t.Fatalf("market = %+v", got[4])
 	}
 	if got[0].Lat != 7.8023 || got[0].Lng != 6.7429 {
 		t.Fatalf("coords = %v,%v", got[0].Lat, got[0].Lng)
 	}
-	if !strings.Contains(sawQuery, "lat=7.80000") {
+	if !strings.Contains(sawQuery, "lat=7.80000") || !strings.Contains(sawQuery, "bbox=2.6%2C4.2%2C14.7%2C14") {
 		t.Fatalf("biased search query = %q", sawQuery)
 	}
 	rev, err := p.Reverse(context.Background(), 7.8, 6.74)

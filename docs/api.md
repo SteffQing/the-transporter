@@ -69,8 +69,14 @@ need `nin`, `licence` and `vehicle` approved before they can publish.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/v1/places/search?q=&lat=&lng=` | user | Towns, cities and areas in Nigeria: `{results: [{name, area?, state?, lat, lng}]}`. `lat`/`lng` (the rider's location, optional) add a nearby lookup and rank places in their state first; a second lookup covers the whole country. Fewer than 2 characters returns an empty list |
+| GET | `/v1/places/search?q=&lat=&lng=` | user | Towns, cities, areas, highways, junctions, bus stations, markets and landmarks in Nigeria: `{results: [{name, area?, state?, kind?, lat, lng}]}` (`kind`: City, Town, Village, Area, Highway, Expressway, Road, Junction, Bus station, Bus stop, Market, ...). Results are restricted to Nigeria's bounding box. `lat`/`lng` (the rider's location, optional) add a nearby lookup and rank places in their state first; a second lookup covers the whole country. Fewer than 2 characters returns an empty list |
 | GET | `/v1/places/reverse?lat=&lng=` | user | The town or city at the rider's coordinates: `{place: {name, area?, state?, lat, lng}}` (used by "Current location") |
+
+## Routing
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/v1/routes?from_lat=&from_lng=&to_lat=&to_lng=` | user | Driving route between two points. Both ends are snapped to the nearest highway (`motorway`, `trunk` or `primary` road) via Overpass; if no highway is near, the raw coordinate is kept. `{distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}` (`highway`: OSM road name or class like "Primary road"; `ref`: road number like "F119"; `distance_m`: how far the original point is from the highway). Uses OpenRouteService while `ORS_API_KEY` is set, or a self-hosted OSRM when `ROUTING_BASE_URL` is set (same response). 503 `routing_unavailable` when neither is configured |
 
 ## Trips (passengers)
 

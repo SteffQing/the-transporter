@@ -82,6 +82,7 @@ npm run deploy                  # build + wrangler deploy (Worker + custom domai
 | `MAIL_DRIVER` | `log` (codes print in the console), `resend` (Resend HTTP API, needs `RESEND_API_KEY`), or `smtp` (any SMTP relay) |
 | `PAYMENT_PROVIDER` | `mock` or `kuda` |
 | `IDENTITY_PROVIDER` | `manual` (NIN slip reviewed in admin) or `ninja` (hosted NIN + selfie + liveness) |
+| `ROUTING_BASE_URL` | Empty uses hosted OpenRouteService (needs `ORS_API_KEY`); set it (e.g. `http://osrm:5000`) to use a self-hosted OSRM with the same API. Place search uses Photon (`GEOCODER_BASE_URL`) and highway snapping uses Overpass (`OVERPASS_URL`, optional) |
 
 **First Kuda sandbox run: set `KUDA_DEBUG=1`.** It logs Kuda's raw replies
 so we can confirm their field names. Turn it off after.

@@ -76,6 +76,9 @@ type Config struct {
 	// Setting RoutingBaseURL points routing at the self-hosted OSRM service.
 	ORSAPIKey      string
 	RoutingBaseURL string
+	// Overpass (OpenStreetMap) snaps coordinates to the nearest highway.
+	// Empty uses the public OpenStreetMap France instance.
+	OverpassURL string
 
 	// Location search (towns, cities and areas). Photon serves the place data;
 	// point GeocoderBaseURL at a self-hosted Photon later.
@@ -129,6 +132,7 @@ func Load() (Config, error) {
 		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),
 		ORSAPIKey:        get("ORS_API_KEY", ""),
 		RoutingBaseURL:   get("ROUTING_BASE_URL", ""),
+		OverpassURL:      get("OVERPASS_URL", ""),
 		GeocoderBaseURL:  get("GEOCODER_BASE_URL", "https://photon.komoot.io"),
 		SentryDSN:        get("SENTRY_DSN", ""),
 		Release:          get("RELEASE", "dev"),
@@ -177,11 +181,27 @@ func loadDotEnv(path string) {
 		val = strings.TrimSpace(val)
 		if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {
 			val = val[1 : len(val)-1]
+		} else if i := inlineComment(val); i >= 0 {
+			// `KEY=value   # note` — strip the trailing comment (pasted .env.example lines).
+			val = strings.TrimSpace(val[:i])
 		}
 		if _, set := os.LookupEnv(key); !set {
 			_ = os.Setenv(key, val)
 		}
 	}
+}
+
+// inlineComment returns the index of a `#` comment in an unquoted value, or -1.
+func inlineComment(v string) int {
+	if strings.HasPrefix(v, "#") {
+		return 0
+	}
+	for i := 1; i < len(v); i++ {
+		if v[i] == '#' && (v[i-1] == ' ' || v[i-1] == '\t') {
+			return i
+		}
+	}
+	return -1
 }
 
 func get(k, def string) string {

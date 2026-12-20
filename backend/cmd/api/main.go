@@ -29,6 +29,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 	"github.com/steffqing/the-transporter/backend/internal/realtime"
+	"github.com/steffqing/the-transporter/backend/internal/routing"
 	"github.com/steffqing/the-transporter/backend/internal/trip"
 	"github.com/steffqing/the-transporter/backend/internal/users"
 	"github.com/steffqing/the-transporter/backend/internal/verification"
@@ -116,6 +117,7 @@ func run() error {
 	}
 	moneySvc := money.NewService(pool, provider, box, rates)
 	geoSvc := geo.NewService(geo.NewPhoton(cfg.GeocoderBaseURL))
+	routeSvc := routing.NewService(routing.NewRouter(cfg.ORSAPIKey, cfg.RoutingBaseURL, nil), routing.NewOverpass(cfg.OverpassURL))
 	consents := consent.NewService(pool)
 	var hosted identity.Provider
 	switch cfg.IdentityProvider {
@@ -162,6 +164,7 @@ func run() error {
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool).Routes(mux, guards)
 	geo.NewHandler(geoSvc).Routes(mux, guards)
+	routing.NewHandler(routeSvc).Routes(mux, guards)
 	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
 	consent.NewHandler(consents).Routes(mux, guards)
 	verification.NewHandler(checks).Routes(mux, guards)
