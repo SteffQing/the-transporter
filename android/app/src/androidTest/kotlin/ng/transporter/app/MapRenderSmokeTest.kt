@@ -2,6 +2,7 @@ package ng.transporter.app
 
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.waitUntil
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,7 +35,7 @@ class MapRenderSmokeTest {
         }
 
         compose.waitUntil(timeoutMillis = 45_000) {
-            compose.onNodeWithContentDescription("Map loaded").fetchSemanticsNodeOrNull() != null
+            compose.onAllNodesWithContentDescription("Map loaded").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Map loaded").assertExists()
     }
