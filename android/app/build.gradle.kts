@@ -15,6 +15,7 @@ plugins {
 val mapProvider = providers.gradleProperty("transporter.mapProvider").getOrElse("google").trim().lowercase()
 require(mapProvider == "google" || mapProvider == "openmap") { "transporter.mapProvider must be google or openmap" }
 val googleMapsApiKey = providers.gradleProperty("transporter.googleMapsApiKey").getOrElse("").trim()
+require(mapProvider != "google" || googleMapsApiKey.isNotEmpty()) { "Google Maps selected: set -Ptransporter.googleMapsApiKey or switch transporter.mapProvider=openmap" }
 
 val apiBaseUrl = providers.gradleProperty("transporter.apiBaseUrl").get().trim().let {
     if (it.endsWith("/")) it else "$it/"
