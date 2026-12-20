@@ -88,3 +88,19 @@ func TestServiceAlternativesAssignStableIDs(t *testing.T) {
 		t.Fatal("same route geometry must have a stable ID")
 	}
 }
+
+func TestRoutingServiceImplementsAlternativeRouter(t *testing.T) {
+	routes := []Route{
+		{DistanceM: 180000, DurationS: 8500, Geometry: []Point{{7.8, 6.7}, {9.6, 6.5}}},
+		{DistanceM: 191000, DurationS: 9000, Geometry: []Point{{7.8, 6.7}, {8.2, 6.9}, {9.6, 6.5}}},
+	}
+	svc := NewService(alternativesFixture{routes: routes}, nil)
+	var provider AlternativeRouter = svc
+	got, err := provider.Routes(context.Background(), 7.8, 6.7, 9.6, 6.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[1].ID != RouteID(routes[1]) {
+		t.Fatalf("routes = %+v", got)
+	}
+}
