@@ -393,16 +393,16 @@ type NearbyQuery struct {
 // NearbyResult is a discoverable journey, not a proposed pickup booking.
 // Pickup optimisation happens only after the passenger selects a driver.
 type NearbyResult struct {
-	TripID            string     "json:\"trip_id\""
-	Approval          string     "json:\"approval\""
-	From              Place      "json:\"from\""
-	To                Place      "json:\"to\""
-	DepartureAt       time.Time  "json:\"departure_at\""
-	ArrivalAt         time.Time  "json:\"arrival_at\""
-	DistanceFromUserM int        "json:\"distance_from_user_m\""
-	SeatsLeft         int        "json:\"seats_left\""
-	ContributionKobo  int64      "json:\"contribution_kobo\""
-	Driver            DriverCard "json:\"driver\""
+	TripID            string     `json:"trip_id"`
+	Approval          string     `json:"approval"`
+	From              Place      `json:"from"`
+	To                Place      `json:"to"`
+	DepartureAt       time.Time  `json:"departure_at"`
+	ArrivalAt         time.Time  `json:"arrival_at"`
+	DistanceFromUserM int        `json:"distance_from_user_m"`
+	SeatsLeft         int        `json:"seats_left"`
+	ContributionKobo  int64      `json:"contribution_kobo"`
+	Driver            DriverCard `json:"driver"`
 }
 
 // Nearby returns upcoming published journeys whose actual driving route passes
