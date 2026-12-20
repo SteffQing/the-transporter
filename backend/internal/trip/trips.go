@@ -391,7 +391,7 @@ type NearbyQuery struct {
 }
 
 // NearbyResult is a discoverable journey, not a proposed pickup booking.
-// NearestRoutePoint is informational; actual boarding is calculated by search.
+// Pickup optimisation happens only after the passenger selects a driver.
 type NearbyResult struct {
 	TripID            string     "json:\"trip_id\""
 	Approval          string     "json:\"approval\""
@@ -399,7 +399,6 @@ type NearbyResult struct {
 	To                Place      "json:\"to\""
 	DepartureAt       time.Time  "json:\"departure_at\""
 	ArrivalAt         time.Time  "json:\"arrival_at\""
-	NearestRoutePoint LatLng     "json:\"nearest_route_point\""
 	DistanceFromUserM int        "json:\"distance_from_user_m\""
 	SeatsLeft         int        "json:\"seats_left\""
 	ContributionKobo  int64      "json:\"contribution_kobo\""
@@ -452,7 +451,7 @@ func (s *Service) Nearby(ctx context.Context, passengerID string, q NearbyQuery)
 		if t.route == nil || len(t.Stops) < 2 {
 			continue
 		}
-		along, off := t.route.project(q.Lat, q.Lng)
+		_, off := t.route.project(q.Lat, q.Lng)
 		if off > float64(q.RadiusKm)*1000 {
 			continue
 		}
@@ -477,7 +476,7 @@ func (s *Service) Nearby(ctx context.Context, passengerID string, q NearbyQuery)
 			From:        Place{Name: from.Name, Area: from.Area, City: from.City, Lat: from.Lat, Lng: from.Lng},
 			To:          Place{Name: to.Name, Area: to.Area, City: to.City, Lat: to.Lat, Lng: to.Lng},
 			DepartureAt: t.DepartureAt, ArrivalAt: to.At,
-			NearestRoutePoint: t.route.pointAt(along), DistanceFromUserM: int(math.Round(off)),
+			DistanceFromUserM: int(math.Round(off)),
 			SeatsLeft: seatsLeft, ContributionKobo: t.ContributionKobo, Driver: card,
 		})
 		if len(out) == q.Limit {
