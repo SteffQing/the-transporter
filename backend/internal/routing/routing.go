@@ -131,36 +131,35 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 		return Result{}, ErrNotConfigured
 	}
 
-	// First establish the driver's likely corridor from the passenger's actual
-	// requested points. The snapper then chooses meeting points on accessible
-	// major roads close to this route, rather than an unrelated nearby highway.
-	route, err := s.router.Route(ctx, fromLat, fromLng, toLat, toLng)
-	if err != nil {
-		return Result{}, err
-	}
-	if corridor, ok := s.snapper.(CorridorSnapper); ok && len(route.Geometry) >= 2 {
-		var from, to Stand
-		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			from = s.snapOnRoute(ctx, corridor, fromLat, fromLng, route.Geometry)
-		}()
-		go func() {
-			defer wg.Done()
-			to = s.snapOnRoute(ctx, corridor, toLat, toLng, route.Geometry)
-		}()
-		wg.Wait()
-		return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
-	}
-
-	// Compatibility fallback for snap providers without corridor support.
-	from, to := s.snap(ctx, fromLat, fromLng), s.snap(ctx, toLat, toLng)
-	if from.Lat != fromLat || from.Lng != fromLng || to.Lat != toLat || to.Lng != toLng {
-		route, err = s.router.Route(ctx, from.Lat, from.Lng, to.Lat, to.Lng)
+	if corridor, ok := s.snapper.(CorridorSnapper); ok {
+		// Establish the likely corridor from the passenger's actual requested
+		// points, then choose accessible meeting points close to that route.
+		route, err := s.router.Route(ctx, fromLat, fromLng, toLat, toLng)
 		if err != nil {
 			return Result{}, err
 		}
+		from, to := Stand{Lat: fromLat, Lng: fromLng}, Stand{Lat: toLat, Lng: toLng}
+		if len(route.Geometry) >= 2 {
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				from = s.snapOnRoute(ctx, corridor, fromLat, fromLng, route.Geometry)
+			}()
+			go func() {
+				defer wg.Done()
+				to = s.snapOnRoute(ctx, corridor, toLat, toLng, route.Geometry)
+			}()
+			wg.Wait()
+		}
+		return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+	}
+
+	// Compatibility path for older snap providers: snap first, then route.
+	from, to := s.snap(ctx, fromLat, fromLng), s.snap(ctx, toLat, toLng)
+	route, err := s.router.Route(ctx, from.Lat, from.Lng, to.Lat, to.Lng)
+	if err != nil {
+		return Result{}, err
 	}
 	return Result{DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
 }
