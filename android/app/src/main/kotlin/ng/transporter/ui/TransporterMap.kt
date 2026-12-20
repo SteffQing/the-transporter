@@ -53,8 +53,10 @@ private val LOKOJA = MlLatLng(7.8023, 6.7429)
 /**
  * Shows map points (green dots, selected ones larger), the driver's live
  * position (blue dot), and an optional trip rendition: the origin (blue dot),
- * the destination (red dot) and the route line between them. Points are
- * layers, not views, so this stays smooth on cheap phones.
+ * the destination (red dot) and the route line between them (the real road
+ * route geometry when [route] is given, otherwise a straight line). The
+ * camera fits the whole route. Points are layers, not views, so this stays
+ * smooth on cheap phones.
  *
  * The default MapLibre attribution/logo controls are turned off; a small
  * manual "© OpenStreetMap contributors" notice sits in the bottom-right corner
@@ -170,20 +172,22 @@ private class MapHolder {
     var routeDestination: LatLng? = null
     var route: List<LatLng> = emptyList()
     private var cameraCenter: LatLng? = null
-    private var cameraRoute: Pair<LatLng, LatLng>? = null
+    private var cameraRoute: Triple<LatLng, LatLng, List<LatLng>>? = null
 
     fun render() {
         val style = map?.style ?: return
         val origin = routeOrigin
         val destination = routeDestination
         if (origin != null && destination != null) {
-            if (cameraRoute != (origin to destination)) {
-                cameraRoute = origin to destination
+            val routeKey = Triple(origin, destination, route)
+            if (cameraRoute != routeKey) {
+                cameraRoute = routeKey
+                // Fit the whole road route once it arrives, not just the two ends.
                 val bounds = LatLngBounds.Builder()
                     .include(MlLatLng(origin.lat, origin.lng))
                     .include(MlLatLng(destination.lat, destination.lng))
-                    .build()
-                map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 140))
+                route.forEach { bounds.include(MlLatLng(it.lat, it.lng)) }
+                map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 140))
             }
         } else {
             center?.let { c ->

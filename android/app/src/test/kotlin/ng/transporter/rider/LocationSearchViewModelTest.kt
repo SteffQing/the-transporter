@@ -1,6 +1,7 @@
 package ng.transporter.rider
 
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -17,6 +18,9 @@ import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.ReversePlaceResponse
+import ng.transporter.model.RoutePoint
+import ng.transporter.model.RouteResponse
+import ng.transporter.model.RouteStand
 import ng.transporter.testing.FakeTransporterApi
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,6 +59,14 @@ class LocationSearchViewModelTest {
 
     private fun place(name: String, state: String = "Kogi", lat: Double = 7.8, lng: Double = 6.7) =
         PlaceResult(name = name, state = state, lat = lat, lng = lng)
+
+    private fun sampleRoute() = RouteResponse(
+        distanceM = 322100,
+        durationS = 287 * 60,
+        geometry = listOf(RoutePoint(7.82, 6.74), RoutePoint(9.06, 7.49)),
+        from = RouteStand(7.82, 6.74, "Primary road", "F119", 40),
+        to = RouteStand(9.06, 7.49, "Primary road", "F126", 700),
+    )
 
     private fun booking(id: String, stopName: String, area: String = "", city: String = "Lokoja", lat: Double = 7.8, lng: Double = 6.7) =
         PassengerBooking(
@@ -303,31 +315,115 @@ class LocationSearchViewModelTest {
     }
 
     @Test
-    fun swapChosen_swapsOriginAndDestinationInPreview() = runTest(dispatcher) {
+    fun choosingTo_withCoordinates_fetchesTheRouteForThePreview() = runTest(dispatcher) {
+        var args: List<Double>? = null
+        val gate = CompletableDeferred<RouteResponse>()
+        api.onRoute = { a, b, c, d ->
+            args = listOf(a, b, c, d)
+            gate.await()
+        }
+        api.onSearchPlaces = { q, _, _ ->
+            PlaceSearchResponse(
+                if (q == "lok") listOf(place("Lokoja", lat = 7.8, lng = 6.74))
+                else listOf(place("Abuja", "FCT", 9.06, 7.49)),
+            )
+        }
+        val vm = vm(debounceMs = 0)
+        runCurrent()
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(vm.state.value.results.first())
+        assertFalse(vm.state.value.routeLoading)
+
+        vm.onQueryChange("abuj")
+        runCurrent()
+        vm.choose(vm.state.value.results.first())
+        // The preview shows at once, with the route loading.
+        assertTrue(vm.state.value.preview)
+        assertTrue(vm.state.value.routeLoading)
+        assertNull(vm.state.value.route)
+        runCurrent()
+        assertEquals(listOf(7.8, 6.74, 9.06, 7.49), args)
+
+        val route = sampleRoute()
+        gate.complete(route)
+        runCurrent()
+        val s = vm.state.value
+        assertFalse(s.routeLoading)
+        assertEquals(route, s.route)
+    }
+
+    @Test
+    fun route_withoutCoordinatesForTheOrigin_isSkipped() = runTest(dispatcher) {
+        var called = false
+        api.onRoute = { _, _, _, _ -> called = true; RouteResponse() }
         api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(place("Lokoja"))) }
         val vm = vm(LocationField.TO, origin = "Abuja", debounceMs = 0)
         runCurrent()
-        // Without a picked origin (text only) swapping is a no-op.
         vm.onQueryChange("lok")
         runCurrent()
         vm.choose(place("Lokoja"))
-        vm.swapChosen()
-        assertEquals("Abuja", vm.state.value.chosenFrom)
+        runCurrent()
+        assertTrue(vm.state.value.preview)
+        assertFalse(called)
+        assertFalse(vm.state.value.routeLoading)
+        assertNull(vm.state.value.route)
+    }
 
-        val vm2 = vm(LocationField.FROM, debounceMs = 0)
+    @Test
+    fun routeFailure_keepsThePreviewWithoutARoute() = runTest(dispatcher) {
+        api.onRoute = { _, _, _, _ -> throw IOException("routing down") }
         api.onSearchPlaces = { q, _, _ ->
-            PlaceSearchResponse(if (q == "lok") listOf(place("Lokoja")) else listOf(place("Abuja", "FCT", 9.0, 7.4)))
+            PlaceSearchResponse(
+                if (q == "lok") listOf(place("Lokoja"))
+                else listOf(place("Abuja", "FCT", 9.06, 7.49)),
+            )
         }
+        val vm = vm(debounceMs = 0)
         runCurrent()
-        vm2.onQueryChange("lok")
+        vm.onQueryChange("lok")
         runCurrent()
-        vm2.choose(vm2.state.value.results.first())
-        vm2.onQueryChange("abuj")
+        vm.choose(vm.state.value.results.first())
+        vm.onQueryChange("abuj")
         runCurrent()
-        vm2.choose(vm2.state.value.results.first())
-        vm2.swapChosen()
-        assertEquals("Abuja", vm2.state.value.chosenFrom)
-        assertEquals("Lokoja", vm2.state.value.chosenTo)
+        vm.choose(vm.state.value.results.first())
+        runCurrent()
+        val s = vm.state.value
+        assertTrue(s.preview)
+        assertFalse(s.routeLoading)
+        assertNull(s.route)
+        assertNull(s.error)
+        vm.finish()
+        assertEquals(PickedLocations(from = "Lokoja", to = "Abuja"), vm.done.value)
+    }
+
+    @Test
+    fun editField_cancelsThePendingRoute() = runTest(dispatcher) {
+        val gate = CompletableDeferred<RouteResponse>()
+        api.onRoute = { _, _, _, _ -> gate.await() }
+        api.onSearchPlaces = { q, _, _ ->
+            PlaceSearchResponse(
+                if (q == "lok") listOf(place("Lokoja"))
+                else listOf(place("Abuja", "FCT", 9.06, 7.49)),
+            )
+        }
+        val vm = vm(debounceMs = 0)
+        runCurrent()
+        vm.onQueryChange("lok")
+        runCurrent()
+        vm.choose(vm.state.value.results.first())
+        vm.onQueryChange("abuj")
+        runCurrent()
+        vm.choose(vm.state.value.results.first())
+        runCurrent()
+        assertTrue(vm.state.value.routeLoading)
+
+        vm.editField(LocationField.TO)
+        assertFalse(vm.state.value.routeLoading)
+        assertNull(vm.state.value.route)
+        gate.complete(sampleRoute())
+        runCurrent()
+        assertNull(vm.state.value.route)
     }
 
     @Test

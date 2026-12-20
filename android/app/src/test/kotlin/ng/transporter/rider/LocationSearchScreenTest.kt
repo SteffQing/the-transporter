@@ -18,6 +18,9 @@ import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.ReversePlaceResponse
+import ng.transporter.model.RoutePoint
+import ng.transporter.model.RouteResponse
+import ng.transporter.model.RouteStand
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.ui.TransporterTheme
 import org.junit.Assert.assertEquals
@@ -172,7 +175,7 @@ class LocationSearchScreenTest {
     }
 
     @Test
-    fun searchFromThenTo_showsSkeletons_thenRoutePreview_andSearchTripsFinishes() {
+    fun searchFromThenTo_showsSkeletons_thenRoutePreview_andConfirmTripFinishes() {
         val picked = arrayOfNulls<Pair<String?, String>>(1)
         val gate = CompletableDeferred<PlaceSearchResponse>()
         val calls = mutableListOf<Triple<String, Double?, Double?>>()
@@ -208,7 +211,7 @@ class LocationSearchScreenTest {
         compose.onNodeWithText("Abuja").performClick()
 
         // To picked: the pane drops to the route preview with both inputs.
-        waitForText("Search trips")
+        waitForText("Confirm Trip")
         compose.waitForIdle()
         compose.onNodeWithText("From").assertExists()
         compose.onNodeWithText("To").assertExists()
@@ -216,9 +219,67 @@ class LocationSearchScreenTest {
         compose.onNodeWithText("Abuja").assertExists()
         assertNull(picked[0])
 
-        compose.onNodeWithText("Search trips").performClick()
+        compose.onNodeWithText("Confirm Trip").performClick()
         compose.waitUntil(timeoutMillis = 4_000) { picked[0] != null }
         assertEquals("Lokoja" to "Abuja", picked[0])
+    }
+
+    private fun sampleRoute() = RouteResponse(
+        distanceM = 322100,
+        durationS = 287 * 60,
+        geometry = listOf(RoutePoint(7.82, 6.74), RoutePoint(9.06, 7.49)),
+        from = RouteStand(7.82, 6.74, "Primary road", "F119", 40),
+        to = RouteStand(9.06, 7.49, "Primary road", "F126", 700),
+    )
+
+    /** Picks Lokoja as From and Abuja as To, landing on the route preview. */
+    private fun openRoutePreview(api: FakeTransporterApi) {
+        api.onSearchPlaces = { q, _, _ ->
+            PlaceSearchResponse(
+                if (q == "lok") listOf(result("Lokoja"))
+                else listOf(result("Abuja", "FCT")),
+            )
+        }
+        render(vm(api))
+        openSearch()
+        compose.onNodeWithTag("location_search_input").performTextInput("lok")
+        waitForText("Lokoja")
+        compose.onNodeWithText("Lokoja").performClick()
+        waitForText("Where to?")
+        compose.onNodeWithTag("location_search_input").performTextInput("abuj")
+        waitForText("Abuja")
+        compose.onNodeWithText("Abuja").performClick()
+        waitForText("Confirm Trip")
+    }
+
+    @Test
+    fun routePreview_showsDriveTime_andHighwayStands_onceTheRouteLoads() {
+        val calls = mutableListOf<List<Double>>()
+        val api = FakeTransporterApi()
+        api.onRoute = { a, b, c, d ->
+            calls += listOf(a, b, c, d)
+            sampleRoute()
+        }
+        openRoutePreview(api)
+        waitForText("4h 47m · 322.1 km")
+        compose.onNodeWithText("Wait on Primary road · F119").assertExists()
+        compose.onNodeWithText("Get off on Primary road · F126").assertExists()
+        compose.onNodeWithContentDescription("Swap route").assertDoesNotExist()
+        assertEquals(listOf(7.8, 6.7, 7.8, 6.7), calls.first())
+    }
+
+    @Test
+    fun routePreview_showsASkeleton_whileTheRouteLoads() {
+        val gate = CompletableDeferred<RouteResponse>()
+        val api = FakeTransporterApi()
+        api.onRoute = { _, _, _, _ -> gate.await() }
+        openRoutePreview(api)
+        waitForTag("route_skeleton")
+        compose.onNodeWithText("4h 47m · 322.1 km").assertDoesNotExist()
+        gate.complete(sampleRoute())
+        waitForText("4h 47m · 322.1 km")
+        waitForTagGone("route_skeleton")
+        compose.onNodeWithText("Wait on Primary road · F119").assertExists()
     }
 
     @Test
@@ -232,9 +293,9 @@ class LocationSearchScreenTest {
         compose.onNodeWithTag("location_search_input").performTextInput("lok")
         waitForText("Lokoja")
         compose.onNodeWithText("Lokoja").performClick()
-        waitForText("Search trips")
+        waitForText("Confirm Trip")
         compose.waitForIdle()
-        compose.onNodeWithText("Search trips").performClick()
+        compose.onNodeWithText("Confirm Trip").performClick()
         compose.waitUntil(timeoutMillis = 4_000) { picked[0] != null }
         assertEquals("Abuja" to "Lokoja", picked[0])
     }
@@ -262,7 +323,7 @@ class LocationSearchScreenTest {
         compose.onNodeWithTag("location_search_input").performTextInput("lok")
         waitForText("Lokoja")
         compose.onNodeWithText("Lokoja").performClick()
-        waitForText("Search trips")
+        waitForText("Confirm Trip")
         compose.waitForIdle()
         compose.onNodeWithTag("preview_to").performClick()
         waitForText("Your route")
@@ -280,7 +341,7 @@ class LocationSearchScreenTest {
         compose.onNodeWithTag("location_search_input").performTextInput("lok")
         waitForText("Lokoja")
         compose.onNodeWithText("Lokoja").performClick()
-        waitForText("Search trips")
+        waitForText("Confirm Trip")
         compose.waitForIdle()
         compose.onNodeWithTag("preview_from").performClick()
         waitForText("Your route")
@@ -298,36 +359,12 @@ class LocationSearchScreenTest {
         compose.onNodeWithTag("location_search_input").performTextInput("lok")
         waitForText("Lokoja")
         compose.onNodeWithText("Lokoja").performClick()
-        waitForText("Search trips")
+        waitForText("Confirm Trip")
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Back").performClick()
         waitForText("Your route")
         waitForText("Where to?")
         compose.onNodeWithTag("location_search_input").assertExists()
-    }
-
-    @Test
-    fun routePreview_swap_swapsOriginAndDestination() {
-        val api = FakeTransporterApi()
-        api.onSearchPlaces = { q, _, _ ->
-            PlaceSearchResponse(if (q == "lok") listOf(result("Lokoja")) else listOf(result("Abuja", "FCT")))
-        }
-        val vm = vm(api)
-        render(vm)
-        openSearch()
-        compose.onNodeWithTag("location_search_input").performTextInput("lok")
-        waitForText("Lokoja")
-        compose.onNodeWithText("Lokoja").performClick()
-        waitForText("Where to?")
-        compose.onNodeWithTag("location_search_input").performTextInput("abuj")
-        waitForText("Abuja")
-        compose.onNodeWithText("Abuja").performClick()
-        waitForText("Search trips")
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Swap route").performClick()
-        compose.waitForIdle()
-        assertEquals("Abuja", vm.state.value.chosenFrom)
-        assertEquals("Lokoja", vm.state.value.chosenTo)
     }
 
     @Test

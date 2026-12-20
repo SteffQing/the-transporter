@@ -63,6 +63,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import ng.transporter.model.LatLng
 import ng.transporter.model.PlaceResult
+import ng.transporter.model.RouteResponse
+import ng.transporter.model.formatDistance
+import ng.transporter.model.formatDuration
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.BackButton
 import ng.transporter.ui.CircleIconButton
@@ -92,6 +95,8 @@ private val QUICK_BASE =
 private val PREVIEW_CARD_H = TSpace.sm * 2 + ROW_H * 2 + 1.dp
 private val PREVIEW_BASE =
     TSpace.sm + TSpace.xs / 2 + TSpace.sm + PREVIEW_CARD_H + TSpace.sm + TTouch.primaryButton + TSpace.md
+// Route summary under the preview card: duration/distance line plus the two highway stands.
+private val ROUTE_INFO_H = TSpace.lg * 3
 
 /**
  * Map screen for picking From/To (docs/design/HomeP.png, Your route.png and
@@ -105,10 +110,11 @@ private val PREVIEW_BASE =
  *    the chosen origin row, the focused field (clear + show map), and results
  *    that stream in after 2+ characters with skeleton rows.
  * 3. Picking From switches to "Where to?". Picking To drops the pane back down
- *    to a route preview: From and To inputs over the map rendition of the trip
- *    (origin dot, destination dot and the connecting line), with a Search
- *    trips button that reports both places back home. From/To in the preview
- *    are tappable to search again.
+ *    to a route preview: From and To inputs over the road route drawn on the
+ *    map (GET /v1/routes, both ends snapped to the nearest highway), the
+ *    duration/distance and the highway stand points ("Wait on Primary road ·
+ *    F119"), and a Confirm Trip button that reports both places back home.
+ *    From/To in the preview are tappable to search again.
  */
 @Composable
 fun LocationSearchScreen(
@@ -165,7 +171,8 @@ fun LocationSearchScreen(
         val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
         val errorBlock = if (s.error != null && !s.locating && !s.preview && !expanded) TSpace.xl else 0.dp
         val quickH = QUICK_BASE + errorBlock + navBottom
-        val previewH = PREVIEW_BASE + navBottom
+        val routeInfoBlock = if (s.routeLoading || s.route != null) ROUTE_INFO_H + TSpace.sm else 0.dp
+        val previewH = PREVIEW_BASE + routeInfoBlock + navBottom
         val targetY: Dp = when {
             closing || !entered -> maxHeight
             s.preview -> maxHeight - previewH
@@ -187,12 +194,19 @@ fun LocationSearchScreen(
         if (map != null) {
             map(Modifier.fillMaxSize())
         } else {
+            // On the preview the markers sit on the snapped highway stands and
+            // the line follows the road route once it arrives.
+            val routeFrom = s.route?.from?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
+                ?: s.fromPlace?.let { LatLng(it.lat, it.lng) }
+            val routeTo = s.route?.to?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
+                ?: s.toPlace?.let { LatLng(it.lat, it.lng) }
             TransporterMap(
                 points = emptyList(),
                 driver = if (preview || expanded) null else fix,
                 center = if (preview || expanded) null else fix,
-                routeOrigin = if (preview) s.fromPlace?.let { LatLng(it.lat, it.lng) } else null,
-                routeDestination = if (preview) s.toPlace?.let { LatLng(it.lat, it.lng) } else null,
+                routeOrigin = if (preview) routeFrom else null,
+                routeDestination = if (preview) routeTo else null,
+                route = if (preview) s.route?.geometry?.map { LatLng(it.lat, it.lng) }.orEmpty() else emptyList(),
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -221,7 +235,8 @@ fun LocationSearchScreen(
                 preview -> RoutePreviewPane(
                     from = s.chosenFrom.orEmpty(),
                     to = s.chosenTo.orEmpty(),
-                    canSwap = s.fromPlace != null && s.toPlace != null,
+                    route = s.route,
+                    routeLoading = s.routeLoading,
                     onFrom = {
                         vm.editField(LocationField.FROM)
                         expanded = true
@@ -230,7 +245,6 @@ fun LocationSearchScreen(
                         vm.editField(LocationField.TO)
                         expanded = true
                     },
-                    onSwap = vm::swapChosen,
                     onSearch = vm::finish,
                 )
                 expanded -> ExpandedSearch(s, vm, onClose = close, onShowMap = { expanded = false })
@@ -327,15 +341,18 @@ private fun QuickRow(leading: @Composable () -> Unit, title: String, subtitle: S
     }
 }
 
-/** After To is picked: From/To inputs over the map rendition, plus Search trips. */
+/**
+ * After To is picked: From/To inputs over the map route, the drive time and
+ * the highway stand points where the rider waits / gets off, plus Confirm Trip.
+ */
 @Composable
 private fun RoutePreviewPane(
     from: String,
     to: String,
-    canSwap: Boolean,
+    route: RouteResponse?,
+    routeLoading: Boolean,
     onFrom: () -> Unit,
     onTo: () -> Unit,
-    onSwap: () -> Unit,
     onSearch: () -> Unit,
 ) {
     Column(
@@ -392,18 +409,54 @@ private fun RoutePreviewPane(
                     Text(to, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Spacer(Modifier.width(TSpace.sm))
-            CircleIconButton(
-                icon = AppIcon.Swap,
-                contentDescription = "Swap route",
-                onClick = onSwap,
-                enabled = canSwap,
-                background = TColor.background,
-                tint = TColor.primary,
-            )
         }
         Spacer(Modifier.height(TSpace.sm))
-        PrimaryButton("Search trips", onSearch, icon = AppIcon.Search)
+        if (routeLoading) {
+            Column(
+                Modifier.fillMaxWidth().height(ROUTE_INFO_H).testTag("route_skeleton"),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                SkeletonBlock(Modifier.width(TSpace.xl * 4f).height(TSpace.md))
+                Spacer(Modifier.height(TSpace.xs))
+                SkeletonBlock(Modifier.width(TSpace.xl * 6f).height(TSpace.sm))
+            }
+        } else if (route != null) {
+            val fromStand = route.from.label
+            val toStand = route.to.label
+            Column(
+                Modifier.fillMaxWidth().height(ROUTE_INFO_H).testTag("route_info"),
+                verticalArrangement = Arrangement.spacedBy(TSpace.xs / 2, Alignment.CenterVertically),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(AppIcon.Clock, tint = TColor.primary, modifier = Modifier.size(TSpace.md))
+                    Spacer(Modifier.width(TSpace.xs))
+                    Text(
+                        "${formatDuration(route.durationS)} · ${formatDistance(route.distanceM)}",
+                        style = TText.bodyStrong,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (fromStand.isNotEmpty()) {
+                    Text(
+                        "Wait on $fromStand",
+                        style = TText.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (toStand.isNotEmpty()) {
+                    Text(
+                        "Get off on $toStand",
+                        style = TText.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(TSpace.sm))
+        PrimaryButton("Confirm Trip", onSearch, icon = AppIcon.Check)
     }
 }
 
@@ -528,7 +581,7 @@ private fun ExpandedSearch(
                 ResultMode.Results -> LazyColumn(Modifier.fillMaxSize().testTag("location_search_list")) {
                     itemsIndexed(
                         s.results,
-                        key = { _, p -> "${p.name}|${p.area}|${p.state}|${p.lat}|${p.lng}" },
+                        key = { _, p -> "${p.name}|${p.area}|${p.state}|${p.kind}|${p.lat}|${p.lng}" },
                     ) { i, p ->
                         PlaceRow(p, showDivider = i < s.results.lastIndex, onClick = { vm.choose(p) })
                     }

@@ -2,21 +2,31 @@ package ng.transporter.model
 
 import kotlinx.serialization.Serializable
 
-/** A town, city or area from GET /v1/places/search. */
+/**
+ * A town, area, highway, junction or landmark from GET /v1/places/search.
+ * [kind] labels what it is ("City", "Town", "Area", "Highway", "Road",
+ * "Junction", "Bus station", "Market", ...); empty for recent pickups and
+ * reverse-geocoded current locations.
+ */
 @Serializable
 data class PlaceResult(
     val name: String = "",
     val area: String = "",
     val state: String = "",
+    val kind: String = "",
     val lat: Double = 0.0,
     val lng: Double = 0.0,
 ) {
-    /** "Lokoja, Kogi" style subtitle. */
+    /** "Lokoja, Kogi" style subtitle, prefixed with the kind: "Junction · Lokoja, Kogi". */
     val subtitle: String
-        get() = listOf(area, state)
-            .filter { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
-            .distinctBy { it.lowercase() }
-            .joinToString(", ")
+        get() {
+            val place = listOf(area, state)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(name, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .joinToString(", ")
+            return listOf(kind.trim(), place).filter { it.isNotEmpty() }.joinToString(" · ")
+        }
 }
 
 @Serializable

@@ -366,7 +366,13 @@ private fun SearchPopup(visible: Boolean, onDismiss: () -> Unit, content: @Compo
 
 /** From/To value that slides + fades when it changes (swapping places, picking). */
 @Composable
-private fun AnimatedPlaceValue(text: String, placeholder: String, enterFromBelow: Boolean, modifier: Modifier = Modifier) {
+private fun AnimatedPlaceValue(
+    text: String,
+    placeholder: String,
+    enterFromBelow: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     val reduced = LocalReducedMotion.current
     val enterMs = if (reduced) TMotion.Duration.fast else TMotion.Duration.base
     val exitMs = if (reduced) TMotion.Duration.fast else (TMotion.Duration.base * 0.7f).roundToInt()
@@ -386,7 +392,7 @@ private fun AnimatedPlaceValue(text: String, placeholder: String, enterFromBelow
     ) { value ->
         Text(
             value,
-            style = TText.bodyStrong.copy(color = if (value == placeholder) TColor.textMuted else TColor.text),
+            style = TText.bodyStrong.copy(color = if (!enabled || value == placeholder) TColor.textMuted else TColor.text),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -456,9 +462,11 @@ private fun SearchCard(
                     )
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(TColor.border))
+                // To stays disabled until From has a location.
+                val toEnabled = s.from.isNotBlank()
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.button))
-                        .clickable { onPickLocation(LocationField.TO, s.from) }
+                        .clickable(enabled = toEnabled) { onPickLocation(LocationField.TO, s.from) }
                         .padding(vertical = TSpace.xs).testTag("search_to"),
                 ) {
                     Text("To", style = TText.caption)
@@ -466,6 +474,7 @@ private fun SearchCard(
                         text = s.to.ifEmpty { "Where are you going?" },
                         placeholder = "Where are you going?",
                         enterFromBelow = false,
+                        enabled = toEnabled,
                     )
                 }
             }

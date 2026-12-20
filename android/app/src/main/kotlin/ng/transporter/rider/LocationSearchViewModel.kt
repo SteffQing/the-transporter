@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ng.transporter.model.LatLng
 import ng.transporter.model.PlaceResult
+import ng.transporter.model.RouteResponse
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
 import javax.inject.Inject
@@ -37,6 +38,10 @@ data class LocationSearchState(
     val recent: List<PlaceResult> = emptyList(),
     /** Resolving "Current location" through reverse geocoding. */
     val locating: Boolean = false,
+    /** Driving route for the preview (GET /v1/routes); null until loaded, unavailable or failed. */
+    val route: RouteResponse? = null,
+    /** True while the route is being fetched for the preview. */
+    val routeLoading: Boolean = false,
 ) {
     // `this.field`: a bare `field` inside a getter is the backing-field keyword.
     val prompt: String get() = if (this.field == LocationField.TO) "Where to?" else "Where from?"
@@ -89,6 +94,7 @@ class LocationSearchViewModel @Inject constructor(
 
     private var fix: LatLng? = null
     private var searchJob: Job? = null
+    private var routeJob: Job? = null
 
     /** Type-ahead delay; tests set it to 0. */
     internal var debounceMs: Long = 300L
@@ -168,12 +174,15 @@ class LocationSearchViewModel @Inject constructor(
         val s = _state.value
         searchJob?.cancel()
         if (s.field == LocationField.FROM) {
+            routeJob?.cancel()
             _state.update {
                 it.copy(
                     field = LocationField.TO,
                     chosenFrom = place.name,
                     fromPlace = place,
                     toPlace = null,
+                    route = null,
+                    routeLoading = false,
                     query = "",
                     results = emptyList(),
                     loading = false,
@@ -199,6 +208,31 @@ class LocationSearchViewModel @Inject constructor(
                     error = null,
                 )
             }
+            loadRoute(s.fromPlace, place)
+        }
+    }
+
+    /**
+     * Fetches the driving route (with both ends snapped to the nearest
+     * highway) for the preview. Without coordinates for both places, or when
+     * routing is unavailable, the preview keeps the straight line.
+     */
+    private fun loadRoute(from: PlaceResult?, to: PlaceResult?) {
+        routeJob?.cancel()
+        if (from == null || to == null) {
+            _state.update { it.copy(route = null, routeLoading = false) }
+            return
+        }
+        _state.update { it.copy(route = null, routeLoading = true) }
+        routeJob = viewModelScope.launch {
+            try {
+                val route = api.route(from.lat, from.lng, to.lat, to.lng)
+                _state.update { it.copy(route = route, routeLoading = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(route = null, routeLoading = false) }
+            }
         }
     }
 
@@ -212,6 +246,7 @@ class LocationSearchViewModel @Inject constructor(
     /** From the route preview, go back to searching for [field]. */
     fun editField(field: LocationField) {
         searchJob?.cancel()
+        routeJob?.cancel()
         _state.update { s ->
             when (field) {
                 LocationField.FROM -> s.copy(
@@ -219,6 +254,8 @@ class LocationSearchViewModel @Inject constructor(
                     chosenFrom = null,
                     fromPlace = null,
                     toPlace = null,
+                    route = null,
+                    routeLoading = false,
                     query = "",
                     results = emptyList(),
                     loading = false,
@@ -228,6 +265,8 @@ class LocationSearchViewModel @Inject constructor(
                 LocationField.TO -> s.copy(
                     field = LocationField.TO,
                     toPlace = null,
+                    route = null,
+                    routeLoading = false,
                     query = "",
                     results = emptyList(),
                     loading = false,
@@ -235,15 +274,6 @@ class LocationSearchViewModel @Inject constructor(
                     error = null,
                 )
             }
-        }
-    }
-
-    /** Route preview swap: origin and destination trade places. */
-    fun swapChosen() {
-        _state.update { s ->
-            val from = s.fromPlace ?: return@update s
-            val to = s.toPlace ?: return@update s
-            s.copy(chosenFrom = to.name, fromPlace = to, toPlace = from)
         }
     }
 

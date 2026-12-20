@@ -13,6 +13,16 @@ class PlacesTest {
     }
 
     @Test
+    fun subtitle_startsWithTheKind_whenThePlaceHasOne() {
+        assertEquals(
+            "Junction · Lokoja, Kogi",
+            PlaceResult(name = "Ganaja Junction", area = "Lokoja", state = "Kogi", kind = "Junction").subtitle,
+        )
+        assertEquals("Town · Kogi", PlaceResult(name = "Lokoja", state = "Kogi", kind = "Town").subtitle)
+        assertEquals("Town", PlaceResult(name = "Lokoja", kind = "Town").subtitle)
+    }
+
+    @Test
     fun searchResult_instantApproval_onlyForAuto() {
         assertEquals(true, SearchResult(approval = "auto").instantApproval)
         assertEquals(false, SearchResult(approval = "manual").instantApproval)

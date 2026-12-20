@@ -130,11 +130,22 @@ class DashboardScreenTest {
     @Test
     fun clickingFromAndTo_callsOnPickLocationWithTheField() {
         val picked = mutableListOf<Pair<LocationField, String>>()
-        render(vm(), onPickLocation = { field, origin -> picked += field to origin })
+        val vm = vm()
+        render(vm, onPickLocation = { field, origin -> picked += field to origin })
         waitForText("Where to today?")
-        compose.onNodeWithTag("search_from").performClick()
+        // To is disabled until From has a location.
+        compose.onNodeWithTag("search_to").assertIsNotEnabled()
         compose.onNodeWithTag("search_to").performClick()
-        assertEquals(listOf(LocationField.FROM to "", LocationField.TO to ""), picked)
+        compose.waitForIdle()
+        assertTrue(picked.isEmpty())
+
+        compose.onNodeWithTag("search_from").performClick()
+        compose.runOnIdle { vm.chooseLocation(LocationField.FROM, "Abuja") }
+        compose.waitForIdle()
+        compose.onNodeWithTag("search_to").assertIsEnabled()
+        compose.onNodeWithTag("search_to").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(LocationField.FROM to "", LocationField.TO to "Abuja"), picked)
     }
 
     @Test
