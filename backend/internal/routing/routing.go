@@ -52,6 +52,11 @@ type Router interface {
 	Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error)
 }
 
+// AlternativeRouter returns multiple valid driving routes in preference order.
+type AlternativeRouter interface {
+	Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error)
+}
+
 // Snapper finds the nearest highway point to a coordinate.
 type Snapper interface {
 	Nearest(ctx context.Context, lat, lng float64) (Stand, bool)
@@ -122,6 +127,41 @@ type Service struct {
 
 func NewService(router Router, snapper Snapper) *Service {
 	return &Service{router: router, snapper: snapper, cache: map[string]Stand{}}
+}
+
+// Alternatives returns the provider's alternative driving routes, keeping
+// the same highway-corridor snapping used by the single-route endpoint.
+func (s *Service) Alternatives(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Result, error) {
+	if s.router == nil {
+		return nil, ErrNotConfigured
+	}
+	provider, ok := s.router.(AlternativeRouter)
+	if !ok {
+		one, err := s.Route(ctx, fromLat, fromLng, toLat, toLng)
+		if err != nil {
+			return nil, err
+		}
+		return []Result{one}, nil
+	}
+	routes, err := provider.Routes(ctx, fromLat, fromLng, toLat, toLng)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Result, 0, len(routes))
+	for _, route := range routes {
+		from, to := Stand{Lat: fromLat, Lng: fromLng}, Stand{Lat: toLat, Lng: toLng}
+		if corridor, ok := s.snapper.(CorridorSnapper); ok && len(route.Geometry) >= 2 {
+			from = s.snapOnRoute(ctx, corridor, fromLat, fromLng, route.Geometry)
+			to = s.snapOnRoute(ctx, corridor, toLat, toLng, route.Geometry)
+		} else if s.snapper != nil {
+			from, to = s.snap(ctx, fromLat, fromLng), s.snap(ctx, toLat, toLng)
+		}
+		out = append(out, Result{
+			DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
+			From: from, To: to,
+		})
+	}
+	return out, nil
 }
 
 // Route snaps both ends to the nearest highway (falling back to the raw
