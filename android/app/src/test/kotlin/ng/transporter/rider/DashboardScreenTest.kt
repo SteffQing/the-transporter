@@ -10,16 +10,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import kotlinx.coroutines.CompletableDeferred
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.PassengerBooking
-import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.SearchResult
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.User
-import ng.transporter.network.PointsResponse
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testSession
@@ -32,7 +29,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
-import java.io.IOException
 import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
@@ -56,6 +52,26 @@ class DashboardScreenTest {
         }
     }
 
+    /** Opens the picker for a field, types a partial query and taps the matching city suggestion. */
+    private fun pickSuggestion(fieldTag: String, prompt: String, query: String, city: String) {
+        compose.onNodeWithTag(fieldTag).performClick()
+        waitForText(prompt)
+        compose.onNodeWithTag("location_search_input").performTextInput(query)
+        waitForText(city)
+        compose.onNodeWithText(city).performClick()
+        waitForPickerClosed()
+    }
+
+    /** Opens the picker for a field, types a city that isn't a suggestion and taps "Use ...". */
+    private fun pickFreeCity(fieldTag: String, prompt: String, city: String) {
+        compose.onNodeWithTag(fieldTag).performClick()
+        waitForText(prompt)
+        compose.onNodeWithTag("location_search_input").performTextInput(city)
+        waitForText("Use \"$city\"")
+        compose.onNodeWithText("Use \"$city\"").performClick()
+        waitForPickerClosed()
+    }
+
     private fun booking() = PassengerBooking(
         id = "b1",
         tripId = "t1",
@@ -74,9 +90,6 @@ class DashboardScreenTest {
         ),
     )
 
-    private fun point(id: Long, name: String, area: String, city: String) =
-        PickupPoint(id = id, name = name, area = area, city = city, lat = 0.0, lng = 0.0)
-
     private fun result() = SearchResult(
         tripId = "t1",
         board = PlannedStop(seq = 1, name = "Jabi Park", city = "Abuja", at = "2026-12-21T07:30:00+01:00"),
@@ -85,21 +98,6 @@ class DashboardScreenTest {
         seatsLeft = 2,
         priceKobo = 750000,
     )
-
-    private fun pickTo(name: String) {
-        compose.onNodeWithTag("search_to").performClick()
-        waitForText(name)
-        compose.onNodeWithText(name).performClick()
-        waitForPickerClosed()
-    }
-
-    private fun pickFreeText(fieldTag: String, prompt: String, city: String) {
-        compose.onNodeWithTag(fieldTag).performClick()
-        waitForText(prompt)
-        compose.onNodeWithTag("location_search_input").performTextInput(city)
-        compose.onNodeWithText("Use \"$city\"").performClick()
-        waitForPickerClosed()
-    }
 
     @Test
     fun noUpcomingTrip_showsTheSearchCardByDefault_andThreeTabNav() {
@@ -197,40 +195,37 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun locationSearch_usesTheBoltStyleList_filters_andFillsTheField() {
-        val api = FakeTransporterApi()
-        api.onPickupPoints = {
-            PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"), point(2, "Lokoja Main Market", "Ganaja", "Lokoja")))
-        }
-        val vm = vm(api)
+    fun locationSearch_listsCitySuggestions_filters_andFillsTheField() {
+        val vm = vm()
         compose.setContent { TransporterTheme { RiderDashboardScreen(onDrive = {}, vm = vm) } }
         waitForText("Where to today?")
 
         compose.onNodeWithTag("search_to").performClick()
         waitForText("Where to?")
-        waitForText("Jabi Park")
-        compose.onNodeWithText("Jabi, Abuja").assertExists()
-        compose.onNodeWithText("Ganaja, Lokoja").assertExists()
+        waitForText("Abuja")
+        compose.onNodeWithText("FCT").assertExists()
+        compose.onNodeWithText("Aba").assertExists()
 
         compose.onNodeWithTag("location_search_input").performTextInput("lok")
-        waitForText("Use \"lok\"")
-        compose.onNodeWithText("Lokoja Main Market").assertExists()
-        compose.onNodeWithText("Jabi Park").assertDoesNotExist()
+        waitForText("Lokoja")
+        compose.onNodeWithText("Kogi State").assertExists()
+        compose.onNodeWithText("Abuja").assertDoesNotExist()
+        compose.onNodeWithText("Aba").assertDoesNotExist()
+        compose.onNodeWithText("Use \"lok\"").assertDoesNotExist()
 
-        compose.onNodeWithText("Lokoja Main Market").performClick()
+        compose.onNodeWithText("Lokoja").performClick()
         waitForPickerClosed()
-        compose.onNodeWithText("Lokoja Main Market").assertExists()
+        compose.onNodeWithText("Lokoja").assertExists()
         compose.onNodeWithText("Where are you going?").assertDoesNotExist()
         compose.onNodeWithText("Search trips").assertIsEnabled()
     }
 
     @Test
-    fun locationSearch_freeTextRow_fillsTheTypedCity_andSearchesByName() {
-        var args: List<Any?>? = null
+    fun locationSearch_freeTextRow_fillsTypedCity_andSearchesByName() {
+        var args: List<Any>? = null
         val api = FakeTransporterApi()
-        api.onPickupPoints = { PointsResponse(emptyList()) }
-        api.onSearchTrips = { fromCity, toCity, date, seats, fromPointId, toPointId ->
-            args = listOf(fromCity, toCity, date, seats, fromPointId, toPointId)
+        api.onSearchTrips = { fromCity, toCity, date, seats ->
+            args = listOf(fromCity, toCity, date, seats)
             SearchResultsResponse(listOf(result()))
         }
         val vm = vm(api)
@@ -239,117 +234,75 @@ class DashboardScreenTest {
 
         compose.onNodeWithTag("search_from").performClick()
         waitForText("Where from?")
-        waitForText("No pickup points yet. Type a city to search.")
-        compose.onNodeWithTag("location_search_input").performTextInput("Abuja")
-        compose.onNodeWithText("Use \"Abuja\"").performClick()
+        compose.onNodeWithTag("location_search_input").performTextInput("Kabba")
+        waitForText("Use \"Kabba\"")
+        compose.onNodeWithText("Search trips from this city").assertExists()
+        compose.onNodeWithText("Use \"Kabba\"").performClick()
         waitForPickerClosed()
-        compose.onNodeWithText("Abuja").assertExists()
+        compose.onNodeWithText("Kabba").assertExists()
 
-        compose.onNodeWithTag("search_to").performClick()
-        waitForText("Where to?")
-        // The From picker closed and re-opened for To with an empty query.
-        waitForText("No pickup points yet. Type a city to search.")
-        compose.onNodeWithTag("location_search_input").performTextInput("Lokoja")
-        compose.onNodeWithText("Use \"Lokoja\"").performClick()
-        waitForPickerClosed()
+        pickSuggestion("search_to", "Where to?", "lok", "Lokoja")
         compose.onNodeWithText("Lokoja").assertExists()
 
-        compose.onNodeWithText("Search trips").performClick()
+        compose.onNodeWithText("Search trips").assertIsEnabled().performClick()
         waitForText("Abuja → Lokoja")
-        assertEquals(listOf<Any?>("Abuja", "Lokoja", LocalDate.now().plusDays(1).toString(), 1, null, null), args)
+        assertEquals(listOf<Any>("Kabba", "Lokoja", LocalDate.now().plusDays(1).toString(), 1), args)
         compose.onNodeWithText("₦7,500").assertExists()
+        compose.onNodeWithText("2 seats left").assertExists()
     }
 
     @Test
     fun search_withCurrentLocationOrigin_opensTheFromPicker() {
         var called = false
         val api = FakeTransporterApi()
-        api.onPickupPoints = { PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))) }
-        api.onSearchTrips = { _, _, _, _, _, _ -> called = true; SearchResultsResponse() }
+        api.onSearchTrips = { _, _, _, _ -> called = true; SearchResultsResponse() }
         val vm = vm(api)
         compose.setContent { TransporterTheme { RiderDashboardScreen(onDrive = {}, vm = vm) } }
         waitForText("Where to today?")
-        pickTo("Jabi Park")
-        waitForText("Search trips")
+        pickSuggestion("search_to", "Where to?", "lok", "Lokoja")
         compose.onNodeWithText("Search trips").assertIsEnabled().performClick()
         waitForText("Where from?")
-        waitForText("Jabi Park")
+        waitForText("Abuja")
         assertTrue(!called)
     }
 
     @Test
     fun locationSearch_cancel_closesWithoutChangingTheField() {
-        val api = FakeTransporterApi()
-        api.onPickupPoints = { PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))) }
-        val vm = vm(api)
+        val vm = vm()
         compose.setContent { TransporterTheme { RiderDashboardScreen(onDrive = {}, vm = vm) } }
         waitForText("Where to today?")
         compose.onNodeWithTag("search_to").performClick()
-        waitForText("Jabi Park")
+        waitForText("Where to?")
+        waitForText("Abuja")
         compose.onNodeWithText("Cancel").performClick()
         waitForPickerClosed()
         waitForText("Where are you going?")
-        compose.onNodeWithText("Jabi Park").assertDoesNotExist()
+        compose.onNodeWithText("Abuja").assertDoesNotExist()
         compose.onNodeWithText("Search trips").assertIsNotEnabled()
     }
 
     @Test
-    fun locationSearch_loading_thenShowsPlaces() {
-        val gate = CompletableDeferred<PointsResponse>()
-        val api = FakeTransporterApi()
-        api.onPickupPoints = { gate.await() }
-        val vm = vm(api)
-        compose.setContent { TransporterTheme { RiderDashboardScreen(onDrive = {}, vm = vm) } }
-        waitForText("Where to today?")
-        compose.onNodeWithTag("search_to").performClick()
-        waitForText("Finding pickup points…")
-        gate.complete(PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))))
-        waitForText("Jabi Park")
-    }
-
-    @Test
-    fun locationSearch_failure_showsError_andTryAgainReloads() {
-        var fail = true
-        val api = FakeTransporterApi()
-        api.onPickupPoints = {
-            if (fail) throw IOException("offline")
-            else PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja")))
-        }
-        val vm = vm(api)
-        compose.setContent { TransporterTheme { RiderDashboardScreen(onDrive = {}, vm = vm) } }
-        waitForText("Where to today?")
-        compose.onNodeWithTag("search_to").performClick()
-        waitForText("No connection. Check your internet and try again.")
-        fail = false
-        compose.onNodeWithText("Try again").performClick()
-        waitForText("Jabi Park")
-    }
-
-    @Test
     fun swap_afterPickingDestination_swapsTheFields() {
-        val api = FakeTransporterApi()
-        api.onPickupPoints = { PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))) }
-        val vm = vm(api)
+        val vm = vm()
         compose.setContent { TransporterTheme { RiderDashboardScreen(onDrive = {}, vm = vm) } }
         waitForText("Where to today?")
-        pickTo("Jabi Park")
-        waitForText("Search trips")
+        pickSuggestion("search_to", "Where to?", "lok", "Lokoja")
         compose.onNodeWithContentDescription("Swap from and to").performClick()
-        waitForText("Current location")
-        compose.onNodeWithText("Jabi Park").assertExists()
+        compose.waitForIdle()
+        assertEquals("Lokoja", vm.state.value.from)
+        assertEquals("Current location", vm.state.value.to)
         compose.onNodeWithText("Current location").assertExists()
     }
 
     @Test
     fun searchCard_emptyResult_showsNoTripsMessage() {
         val api = FakeTransporterApi()
-        api.onPickupPoints = { PointsResponse(emptyList()) }
-        api.onSearchTrips = { _, _, _, _, _, _ -> SearchResultsResponse(emptyList()) }
+        api.onSearchTrips = { _, _, _, _ -> SearchResultsResponse(emptyList()) }
         val vm = vm(api)
         compose.setContent { TransporterTheme { RiderDashboardScreen(onDrive = {}, vm = vm) } }
         waitForText("Where to today?")
-        pickFreeText("search_from", "Where from?", "Abuja")
-        pickFreeText("search_to", "Where to?", "Lokoja")
+        pickFreeCity("search_from", "Where from?", "Kabba")
+        pickSuggestion("search_to", "Where to?", "lok", "Lokoja")
         compose.onNodeWithText("Search trips").assertIsEnabled().performClick()
         waitForText("No trips found for that route yet.")
     }

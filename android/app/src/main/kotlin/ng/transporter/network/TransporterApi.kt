@@ -59,8 +59,6 @@ interface TransporterApi {
         @Query("to_city") toCity: String,
         @Query("date") date: String,
         @Query("seats") seats: Int,
-        @Query("from_point_id") fromPointId: Long? = null,
-        @Query("to_point_id") toPointId: Long? = null,
     ): SearchResultsResponse
 
     // ---- trips (old on-demand placeholders; replaced as screens are rebuilt) ----

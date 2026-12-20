@@ -137,13 +137,9 @@ fun RiderDashboardScreen(onDrive: () -> Unit, vm: DashboardViewModel = hiltViewM
         if (picker != null) {
             LocationSearch(
                 picker = picker,
-                places = s.places,
-                loading = s.placesLoading,
-                error = s.placesError,
                 onQuery = vm::onQueryChange,
                 onPick = vm::chooseLocation,
                 onDismiss = vm::dismissPicker,
-                onRetry = vm::loadPlaces,
             )
         }
     }

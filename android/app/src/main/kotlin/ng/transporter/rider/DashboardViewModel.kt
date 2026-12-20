@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ng.transporter.model.PassengerBooking
-import ng.transporter.model.PickupPoint
 import ng.transporter.model.SearchResult
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
@@ -39,8 +38,7 @@ enum class LocationField { FROM, TO }
 
 /**
  * The bolt-style location search (docs/design/HomeP.png): a query over the
- * pickup points, plus a free-text row so a city without a seeded pickup point
- * can still be searched by name.
+ * city suggestions, or a typed city when nothing matches.
  */
 data class PickerState(val field: LocationField, val query: String = "") {
     // `this.field`: a bare `field` inside a getter is the backing-field keyword.
@@ -48,13 +46,62 @@ data class PickerState(val field: LocationField, val query: String = "") {
     val freeText: String get() = query.trim()
 }
 
-fun pickerMatches(places: List<PickupPoint>, query: String): List<PickupPoint> {
+data class CityOption(val name: String, val state: String)
+
+/** Local type-ahead suggestions until the highway stand-point search replaces it. */
+val nigerianCities: List<CityOption> = listOf(
+    CityOption("Aba", "Abia State"),
+    CityOption("Abeokuta", "Ogun State"),
+    CityOption("Abuja", "FCT"),
+    CityOption("Ado-Ekiti", "Ekiti State"),
+    CityOption("Akure", "Ondo State"),
+    CityOption("Asaba", "Delta State"),
+    CityOption("Awka", "Anambra State"),
+    CityOption("Bauchi", "Bauchi State"),
+    CityOption("Benin City", "Edo State"),
+    CityOption("Birnin Kebbi", "Kebbi State"),
+    CityOption("Calabar", "Cross River State"),
+    CityOption("Damaturu", "Yobe State"),
+    CityOption("Dutse", "Jigawa State"),
+    CityOption("Enugu", "Enugu State"),
+    CityOption("Gombe", "Gombe State"),
+    CityOption("Ibadan", "Oyo State"),
+    CityOption("Ijebu-Ode", "Ogun State"),
+    CityOption("Ikeja", "Lagos State"),
+    CityOption("Ikorodu", "Lagos State"),
+    CityOption("Ilorin", "Kwara State"),
+    CityOption("Jalingo", "Taraba State"),
+    CityOption("Jos", "Plateau State"),
+    CityOption("Kaduna", "Kaduna State"),
+    CityOption("Kano", "Kano State"),
+    CityOption("Katsina", "Katsina State"),
+    CityOption("Lafia", "Nasarawa State"),
+    CityOption("Lagos", "Lagos State"),
+    CityOption("Lokoja", "Kogi State"),
+    CityOption("Maiduguri", "Borno State"),
+    CityOption("Makurdi", "Benue State"),
+    CityOption("Minna", "Niger State"),
+    CityOption("Nsukka", "Enugu State"),
+    CityOption("Okene", "Kogi State"),
+    CityOption("Onitsha", "Anambra State"),
+    CityOption("Osogbo", "Osun State"),
+    CityOption("Owerri", "Imo State"),
+    CityOption("Port Harcourt", "Rivers State"),
+    CityOption("Sokoto", "Sokoto State"),
+    CityOption("Suleja", "Niger State"),
+    CityOption("Umuahia", "Abia State"),
+    CityOption("Uyo", "Akwa Ibom State"),
+    CityOption("Warri", "Delta State"),
+    CityOption("Yenagoa", "Bayelsa State"),
+    CityOption("Yola", "Adamawa State"),
+    CityOption("Zaria", "Kaduna State"),
+)
+
+fun cityMatches(query: String): List<CityOption> {
     val q = query.trim()
-    if (q.isEmpty()) return places
-    return places.filter {
-        it.name.contains(q, ignoreCase = true) ||
-            it.area.contains(q, ignoreCase = true) ||
-            it.city.contains(q, ignoreCase = true)
+    if (q.isEmpty()) return nigerianCities
+    return nigerianCities.filter {
+        it.name.contains(q, ignoreCase = true) || it.state.contains(q, ignoreCase = true)
     }
 }
 
@@ -65,22 +112,14 @@ data class DashboardState(
     val userPhone: String = "",
     val bookings: List<PassengerBooking> = emptyList(),
     val error: String? = null,
-    // Search card: where the rider leaves from and goes to. A raw city name has
-    // no point id; a pickup point picked from the list carries its id.
+    // Search card: where the rider leaves from and goes to (city names).
     val from: String = CURRENT_LOCATION,
-    val fromPointId: Long? = null,
     val to: String = "",
-    val toPointId: Long? = null,
     val dateIndex: Int = 1,
     val seats: Int = 1,
     val searching: Boolean = false,
     val results: List<SearchResult>? = null,
     val searchError: String? = null,
-    // Pickup points for the location picker (loaded once, kept for later opens).
-    val places: List<PickupPoint> = emptyList(),
-    val placesLoaded: Boolean = false,
-    val placesLoading: Boolean = false,
-    val placesError: String? = null,
     val picker: PickerState? = null,
 ) {
     /** The soonest seat that is still ahead (pending, approved or confirmed). */
@@ -134,33 +173,20 @@ class DashboardViewModel @Inject constructor(
             LocationField.FROM -> s.from.takeUnless { it == DashboardState.CURRENT_LOCATION }.orEmpty()
             LocationField.TO -> s.to
         }
-        _state.update { it.copy(picker = PickerState(field, prefill), placesError = null) }
-        if (!s.placesLoaded) loadPlaces()
-    }
-
-    fun loadPlaces() = viewModelScope.launch {
-        if (_state.value.placesLoading) return@launch
-        _state.update { it.copy(placesLoading = true, placesError = null) }
-        runCatching { api.pickupPoints(null).points.filter { it.active }.sortedBy { it.name.lowercase() } }
-            .onSuccess { list ->
-                _state.update { it.copy(places = list, placesLoaded = true, placesLoading = false) }
-            }
-            .onFailure { e ->
-                _state.update { it.copy(placesLoading = false, placesLoaded = false, placesError = e.userMessage()) }
-            }
+        _state.update { it.copy(picker = PickerState(field, prefill)) }
     }
 
     fun onQueryChange(value: String) = _state.update { s -> s.copy(picker = s.picker?.copy(query = value)) }
 
-    /** Fills the field the picker was opened for; a null [pointId] is a typed city. */
-    fun chooseLocation(label: String, pointId: Long?) {
+    /** Fills the field the picker was opened for with a city name. */
+    fun chooseLocation(label: String) {
         val clean = label.trim()
         if (clean.isEmpty()) return
         _state.update { s ->
             val p = s.picker ?: return@update s
             when (p.field) {
-                LocationField.FROM -> s.copy(from = clean, fromPointId = pointId, results = null, searchError = null)
-                LocationField.TO -> s.copy(to = clean, toPointId = pointId, results = null, searchError = null)
+                LocationField.FROM -> s.copy(from = clean, results = null, searchError = null)
+                LocationField.TO -> s.copy(to = clean, results = null, searchError = null)
             }.copy(picker = null)
         }
     }
@@ -169,14 +195,7 @@ class DashboardViewModel @Inject constructor(
 
     fun swap() = _state.update { s ->
         if (s.to.isBlank()) s
-        else s.copy(
-            from = s.to,
-            fromPointId = s.toPointId,
-            to = s.from,
-            toPointId = s.fromPointId,
-            results = null,
-            searchError = null,
-        )
+        else s.copy(from = s.to, to = s.from, results = null, searchError = null)
     }
 
     fun selectDate(index: Int) = _state.update {
@@ -191,19 +210,17 @@ class DashboardViewModel @Inject constructor(
         val s = _state.value
         if (!s.canSearch) return@launch
         // "Current location" is a placeholder, not a city: ask for the real origin first.
-        if (s.from == DashboardState.CURRENT_LOCATION && s.fromPointId == null) {
+        if (s.from == DashboardState.CURRENT_LOCATION) {
             openPicker(LocationField.FROM)
             return@launch
         }
         _state.update { it.copy(searching = true, searchError = null, results = null) }
         runCatching {
             api.searchTrips(
-                fromCity = if (s.fromPointId == null) s.from.trim() else "",
-                toCity = if (s.toPointId == null) s.to.trim() else "",
+                fromCity = s.from.trim(),
+                toCity = s.to.trim(),
                 date = s.date.iso,
                 seats = s.seats,
-                fromPointId = s.fromPointId,
-                toPointId = s.toPointId,
             )
         }
             .onSuccess { r -> _state.update { it.copy(searching = false, results = r.results) } }

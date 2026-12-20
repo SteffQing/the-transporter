@@ -6,9 +6,12 @@ Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target
 **State of the code:** the **splash and onboarding flow** are built against the
 planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDING_FLOW.md`).
 The **rider dashboard** (`rider/DashboardScreen.kt` + `DashboardViewModel.kt`) is
-built against the planned-trips API: Home (boarding pass or Search card), Trips,
-Profile tabs. Trip detail, booking/pay and the driver home/trip screens are still the
-old on-demand placeholders that call endpoints that no longer exist — the next rebuild.
+built against the planned-trips API: Home (Search card + next-trip card), Trips,
+Profile tabs. Its location picker (`rider/LocationSearch.kt`) is a city search over a
+local suggestion list (`nigerianCities`) — pickup points were dropped from the rider
+flow and the highway stand-point search will replace it. Trip detail, booking/pay and
+the driver home/trip screens are still the old on-demand placeholders that call
+endpoints that no longer exist — the next rebuild.
 The network layer, session storage, theme and tokens are current and tested.
 
 ## Build & test — CI is the only build machine
@@ -64,7 +67,8 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
     network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
     ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput, StepProgress,
                   BackButton, OrDivider), OnboardingArt.kt (hand-built vector art), Tokens.kt
-                  (generated — never edit by hand), TransporterMap.kt
+                  (generated — never edit by hand), TransporterMap.kt (MapLibre, OpenFreeMap
+                  Positron style, default attribution/logo off, manual OSM attribution label)
 
 Tests mirror this under `app/src/test/kotlin/ng/transporter/...`; shared fakes and sample
 builders live in `app/src/test/kotlin/ng/transporter/testing/Fakes.kt`.

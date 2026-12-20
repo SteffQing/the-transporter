@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,10 +35,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ng.transporter.model.PickupPoint
 import ng.transporter.ui.AppIcon
-import ng.transporter.ui.ErrorText
-import ng.transporter.ui.SecondaryButton
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TRadius
 import ng.transporter.ui.TSpace
@@ -49,24 +45,23 @@ import ng.transporter.ui.TType
 
 /**
  * Bolt-style location search (docs/design/HomeP.png): a grey search pill with a
- * magnifier disc, then a plain list of places — pin icon, name, "area, city",
- * hairline dividers. Typing also offers a free-text city row so a route whose
- * city has no seeded pickup point can still be searched.
+ * magnifier disc, then a plain list of cities — pin icon, name, state, hairline
+ * dividers. Typing filters the city suggestions; when nothing matches, a
+ * "Use \"…\"" row lets the rider search any typed city name.
+ *
+ * Pickup points were dropped: the list is local city suggestions only, and it
+ * goes away when the highway stand-point search lands.
  */
 @Composable
 fun LocationSearch(
     picker: PickerState,
-    places: List<PickupPoint>,
-    loading: Boolean,
-    error: String?,
     onQuery: (String) -> Unit,
-    onPick: (label: String, pointId: Long?) -> Unit,
+    onPick: (city: String) -> Unit,
     onDismiss: () -> Unit,
-    onRetry: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
     val freeText = picker.freeText
-    val matches = remember(places, picker.query) { pickerMatches(places, picker.query) }
+    val matches = remember(picker.query) { cityMatches(picker.query) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
@@ -119,51 +114,26 @@ fun LocationSearch(
         }
         Spacer(Modifier.height(TSpace.md))
 
-        when {
-            loading -> Column(
-                Modifier.fillMaxWidth().padding(top = TSpace.xl),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-            ) {
-                CircularProgressIndicator(color = TColor.primary)
-                Text("Finding pickup points…", style = TText.caption)
-            }
-            error != null -> Column(
-                Modifier.fillMaxWidth().padding(top = TSpace.md),
-                verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-            ) {
-                ErrorText(error)
-                SecondaryButton("Try again", onRetry)
-            }
-            else -> LazyColumn(Modifier.fillMaxSize().testTag("location_search_list")) {
-                if (freeText.isNotEmpty()) {
-                    item(key = "free") {
-                        PlaceRow(
-                            icon = AppIcon.Search,
-                            title = "Use \"$freeText\"",
-                            subtitle = if (picker.field == LocationField.TO) "Search trips to this city" else "Search trips from this city",
-                            showDivider = matches.isNotEmpty(),
-                            onClick = { onPick(freeText, null) },
-                        )
-                    }
-                }
-                itemsIndexed(matches, key = { _, p -> p.id }) { i, p ->
+        LazyColumn(Modifier.fillMaxSize().testTag("location_search_list")) {
+            if (matches.isNotEmpty()) {
+                itemsIndexed(matches, key = { _, c -> c.name }) { i, c ->
                     PlaceRow(
                         icon = AppIcon.Pin,
-                        title = p.name,
-                        subtitle = listOf(p.area, p.city).filter { it.isNotBlank() }.joinToString(", "),
+                        title = c.name,
+                        subtitle = c.state,
                         showDivider = i < matches.lastIndex,
-                        onClick = { onPick(p.name, p.id) },
+                        onClick = { onPick(c.name) },
                     )
                 }
-                if (matches.isEmpty() && freeText.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            "No pickup points yet. Type a city to search.",
-                            style = TText.body.copy(color = TColor.textMuted),
-                            modifier = Modifier.padding(top = TSpace.md),
-                        )
-                    }
+            } else if (freeText.isNotEmpty()) {
+                item(key = "free") {
+                    PlaceRow(
+                        icon = AppIcon.Search,
+                        title = "Use \"$freeText\"",
+                        subtitle = if (picker.field == LocationField.TO) "Search trips to this city" else "Search trips from this city",
+                        showDivider = false,
+                        onClick = { onPick(freeText) },
+                    )
                 }
             }
         }

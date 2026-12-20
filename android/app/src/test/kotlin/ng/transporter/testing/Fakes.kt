@@ -237,7 +237,7 @@ class FakeTransporterApi : TransporterApi {
     var onMe: suspend () -> User = { testUser() }
     var onUpdateMe: suspend (UpdateMeBody) -> User = { testUser() }
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
-    var onSearchTrips: suspend (String, String, String, Int, Long?, Long?) -> SearchResultsResponse = { _, _, _, _, _, _ ->
+    var onSearchTrips: suspend (String, String, String, Int) -> SearchResultsResponse = { _, _, _, _ ->
         SearchResultsResponse()
     }
     var onPickupPoints: suspend (String?) -> PointsResponse = { PointsResponse(emptyList()) }
@@ -281,8 +281,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun updateMe(body: UpdateMeBody): User = onUpdateMe(body)
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
-        fromCity: String, toCity: String, date: String, seats: Int, fromPointId: Long?, toPointId: Long?,
-    ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats, fromPointId, toPointId)
+        fromCity: String, toCity: String, date: String, seats: Int,
+    ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats)
     override suspend fun pickupPoints(city: String?): PointsResponse = onPickupPoints(city)
     override suspend fun quote(from: Long, to: Long, seats: Int): Quote = onQuote(from, to, seats)
     override suspend fun requestTrip(body: RequestTripBody): Trip = onRequestTrip(body)

@@ -1,6 +1,5 @@
 package ng.transporter.rider
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -10,13 +9,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.PassengerBooking
-import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.SearchResult
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.User
-import ng.transporter.network.PointsResponse
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testSession
@@ -52,9 +49,6 @@ class DashboardViewModelTest {
     private fun vm() = DashboardViewModel(api, sessions)
 
     private fun stop(city: String, at: String) = PlannedStop(name = "$city park", city = city, at = at)
-
-    private fun point(id: Long, name: String, area: String = "", city: String = "Lokoja", active: Boolean = true) =
-        PickupPoint(id = id, name = name, area = area, city = city, lat = 0.0, lng = 0.0, active = active)
 
     private fun booking(id: String, status: String, at: String, tripStatus: String = "published") = PassengerBooking(
         id = id,
@@ -101,9 +95,7 @@ class DashboardViewModelTest {
         val s = vm.state.value
         assertNull(s.nextTrip)
         assertEquals("Current location", s.from)
-        assertNull(s.fromPointId)
         assertEquals("", s.to)
-        assertNull(s.toPointId)
         assertEquals("Tomorrow", s.date.label)
         assertEquals("1 seat", seatLabel(s.seats))
         assertFalse(s.canSearch)
@@ -123,145 +115,66 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun openPicker_loadsPickupPoints_filtersByQuery_andFillsTheField() = runTest(dispatcher) {
-        var cityArg: String? = "unset"
-        api.onPickupPoints = { city ->
-            cityArg = city
-            PointsResponse(
-                listOf(
-                    point(1, "Jabi Park", "Jabi", "Abuja"),
-                    point(2, "Lokoja Main Market", "Ganaja", "Lokoja"),
-                    point(3, "Closed Park", "Old Town", "Lokoja", active = false),
-                ),
-            )
-        }
+    fun openPicker_setsThePrompt_andPrefillsTheCurrentValue() = runTest(dispatcher) {
         val vm = vm()
         runCurrent()
         vm.openPicker(LocationField.TO)
         assertEquals(LocationField.TO, vm.state.value.picker?.field)
-        runCurrent()
-        val loaded = vm.state.value
-        assertNull(cityArg)
-        assertFalse(loaded.placesLoading)
-        assertTrue(loaded.placesLoaded)
-        assertEquals(listOf("Jabi Park", "Lokoja Main Market"), loaded.places.map { it.name })
-        assertEquals("Where to?", loaded.picker?.prompt)
+        assertEquals("Where to?", vm.state.value.picker?.prompt)
+        assertEquals("", vm.state.value.picker?.query)
 
-        vm.onQueryChange("lok")
-        assertEquals(listOf("Lokoja Main Market"), pickerMatches(loaded.places, "lok").map { it.name })
-        vm.onQueryChange("abuja")
-        assertEquals(listOf("Jabi Park"), pickerMatches(loaded.places, "abuja").map { it.name })
-        vm.onQueryChange("")
-
-        vm.chooseLocation("Lokoja Main Market", 2L)
+        vm.chooseLocation("Lokoja")
         val chosen = vm.state.value
-        assertEquals("Lokoja Main Market", chosen.to)
-        assertEquals(2L, chosen.toPointId)
+        assertEquals("Lokoja", chosen.to)
         assertNull(chosen.picker)
         assertTrue(chosen.canSearch)
-    }
 
-    @Test
-    fun openPicker_showsLoadingUntilPlacesArrive() = runTest(dispatcher) {
-        val gate = CompletableDeferred<PointsResponse>()
-        api.onPickupPoints = { gate.await() }
-        val vm = vm()
-        runCurrent()
         vm.openPicker(LocationField.TO)
-        runCurrent()
-        assertTrue(vm.state.value.placesLoading)
-        assertFalse(vm.state.value.placesLoaded)
-        assertTrue(vm.state.value.places.isEmpty())
-        gate.complete(PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))))
-        runCurrent()
-        val s = vm.state.value
-        assertFalse(s.placesLoading)
-        assertTrue(s.placesLoaded)
-        assertEquals(listOf("Jabi Park"), s.places.map { it.name })
-    }
-
-    @Test
-    fun chooseLocation_withFreeText_setsTheCityWithoutAPointId() = runTest(dispatcher) {
-        val vm = vm()
-        runCurrent()
-        vm.openPicker(LocationField.FROM)
-        vm.onQueryChange("  Abuja  ")
-        assertEquals("Abuja", vm.state.value.picker?.freeText)
-        vm.chooseLocation(vm.state.value.picker!!.freeText, null)
-        val s = vm.state.value
-        assertEquals("Abuja", s.from)
-        assertNull(s.fromPointId)
-        assertNull(s.picker)
-    }
-
-    @Test
-    fun openPicker_prefillsWithTheCurrentFieldValue() = runTest(dispatcher) {
-        api.onPickupPoints = { PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))) }
-        val vm = vm()
-        runCurrent()
-        vm.openPicker(LocationField.TO)
-        runCurrent()
-        vm.chooseLocation("Jabi Park", 1L)
-        vm.openPicker(LocationField.TO)
-        assertEquals("Jabi Park", vm.state.value.picker?.query)
+        assertEquals("Lokoja", vm.state.value.picker?.query)
         vm.dismissPicker()
+        assertNull(vm.state.value.picker)
+        assertEquals("Lokoja", vm.state.value.to)
+
+        // "Current location" is a placeholder, not something to prefill and edit.
         vm.openPicker(LocationField.FROM)
+        assertEquals("Where from?", vm.state.value.picker?.prompt)
         assertEquals("", vm.state.value.picker?.query)
     }
 
     @Test
-    fun loadPlaces_failure_showsError_andRetryLoadsTheList() = runTest(dispatcher) {
-        var fail = true
-        api.onPickupPoints = {
-            if (fail) throw IOException("offline") else PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja")))
-        }
+    fun chooseLocation_trimsTheLabel_andIgnoresABlankChoice() = runTest(dispatcher) {
         val vm = vm()
         runCurrent()
         vm.openPicker(LocationField.TO)
-        runCurrent()
-        val failed = vm.state.value
-        assertFalse(failed.placesLoading)
-        assertFalse(failed.placesLoaded)
-        assertEquals("No connection. Check your internet and try again.", failed.placesError)
-        assertTrue(failed.places.isEmpty())
-
-        fail = false
-        vm.loadPlaces()
-        runCurrent()
-        val loaded = vm.state.value
-        assertNull(loaded.placesError)
-        assertTrue(loaded.placesLoaded)
-        assertEquals(listOf("Jabi Park"), loaded.places.map { it.name })
+        vm.onQueryChange("  Lokoja  ")
+        assertEquals("Lokoja", vm.state.value.picker?.freeText)
+        vm.chooseLocation("   ")
+        assertEquals("", vm.state.value.to)
+        assertEquals(LocationField.TO, vm.state.value.picker?.field)
+        vm.chooseLocation(vm.state.value.picker!!.freeText)
+        assertEquals("Lokoja", vm.state.value.to)
     }
 
     @Test
-    fun picker_isNotRefetchedOnceLoaded() = runTest(dispatcher) {
-        var calls = 0
-        api.onPickupPoints = { calls++; PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))) }
-        val vm = vm()
-        runCurrent()
-        vm.openPicker(LocationField.TO)
-        runCurrent()
-        vm.dismissPicker()
-        vm.openPicker(LocationField.FROM)
-        runCurrent()
-        assertEquals(1, calls)
+    fun cityMatches_suggestsCitiesByNameOrState() {
+        assertEquals(nigerianCities.size, cityMatches("").size)
+        assertEquals(listOf("Lokoja"), cityMatches("lok").map { it.name })
+        assertEquals(listOf("Abuja"), cityMatches("abuj").map { it.name })
+        assertEquals(listOf("Lokoja", "Okene"), cityMatches("kogi").map { it.name })
+        assertEquals(listOf("Ikeja", "Ikorodu", "Lagos"), cityMatches("lagos").map { it.name })
+        assertTrue(cityMatches("kabba").isEmpty())
     }
 
     @Test
-    fun swap_swapsLabelsPointIdsAndClearsResults() = runTest(dispatcher) {
-        api.onPickupPoints = { PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))) }
+    fun swap_swapsLabelsAndClearsResults() = runTest(dispatcher) {
         val vm = vm()
         runCurrent()
         vm.openPicker(LocationField.TO)
-        runCurrent()
-        vm.chooseLocation("Jabi Park", 1L)
+        vm.chooseLocation("Lokoja")
         vm.swap()
         val s = vm.state.value
-        assertEquals("Jabi Park", s.from)
-        assertEquals(1L, s.fromPointId)
+        assertEquals("Lokoja", s.from)
         assertEquals("Current location", s.to)
-        assertNull(s.toPointId)
         assertNull(s.results)
     }
 
@@ -288,13 +201,10 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun search_withPickedPoints_sendsPointIdsAndShowsResults() = runTest(dispatcher) {
-        api.onPickupPoints = {
-            PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"), point(2, "Lokoja Main Market", "Ganaja", "Lokoja")))
-        }
-        var args: List<Any?>? = null
-        api.onSearchTrips = { fromCity, toCity, date, seats, fromPointId, toPointId ->
-            args = listOf(fromCity, toCity, date, seats, fromPointId, toPointId)
+    fun search_sendsCityNamesAndShowsResults() = runTest(dispatcher) {
+        var args: List<Any>? = null
+        api.onSearchTrips = { fromCity, toCity, date, seats ->
+            args = listOf(fromCity, toCity, date, seats)
             SearchResultsResponse(
                 listOf(
                     SearchResult(
@@ -310,18 +220,14 @@ class DashboardViewModelTest {
         val vm = vm()
         runCurrent()
         vm.openPicker(LocationField.FROM)
-        runCurrent()
-        vm.chooseLocation("Jabi Park", 1L)
+        vm.chooseLocation("Abuja")
         vm.openPicker(LocationField.TO)
-        vm.chooseLocation("Lokoja Main Market", 2L)
+        vm.chooseLocation("Lokoja")
         vm.selectSeats(2)
         vm.search()
         runCurrent()
         val s = vm.state.value
-        assertEquals(
-            listOf<Any?>("", "", LocalDate.now().plusDays(1).toString(), 2, 1L, 2L),
-            args,
-        )
+        assertEquals(listOf<Any>("Abuja", "Lokoja", LocalDate.now().plusDays(1).toString(), 2), args)
         assertFalse(s.searching)
         assertNotNull(s.results)
         assertEquals("t1", s.results?.first()?.tripId)
@@ -329,36 +235,13 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun search_withTypedCities_sendsCityNamesWithoutPointIds() = runTest(dispatcher) {
-        var args: List<Any?>? = null
-        api.onSearchTrips = { fromCity, toCity, date, seats, fromPointId, toPointId ->
-            args = listOf(fromCity, toCity, date, seats, fromPointId, toPointId)
-            SearchResultsResponse()
-        }
-        val vm = vm()
-        runCurrent()
-        vm.openPicker(LocationField.FROM)
-        vm.chooseLocation("Abuja", null)
-        vm.openPicker(LocationField.TO)
-        vm.chooseLocation("Lokoja", null)
-        vm.search()
-        runCurrent()
-        assertEquals(
-            listOf<Any?>("Abuja", "Lokoja", LocalDate.now().plusDays(1).toString(), 1, null, null),
-            args,
-        )
-    }
-
-    @Test
     fun search_withCurrentLocationOrigin_opensTheFromPickerInsteadOfCallingTheApi() = runTest(dispatcher) {
-        api.onPickupPoints = { PointsResponse(listOf(point(1, "Jabi Park", "Jabi", "Abuja"))) }
         var called = false
-        api.onSearchTrips = { _, _, _, _, _, _ -> called = true; SearchResultsResponse() }
+        api.onSearchTrips = { _, _, _, _ -> called = true; SearchResultsResponse() }
         val vm = vm()
         runCurrent()
         vm.openPicker(LocationField.TO)
-        runCurrent()
-        vm.chooseLocation("Jabi Park", 1L)
+        vm.chooseLocation("Lokoja")
         // From is still "Current location": searching asks for the origin first.
         vm.search()
         runCurrent()
@@ -369,7 +252,7 @@ class DashboardViewModelTest {
     @Test
     fun search_withBlankDestination_doesNotCallTheApi() = runTest(dispatcher) {
         var called = false
-        api.onSearchTrips = { _, _, _, _, _, _ -> called = true; SearchResultsResponse() }
+        api.onSearchTrips = { _, _, _, _ -> called = true; SearchResultsResponse() }
         val vm = vm()
         runCurrent()
         vm.search()
@@ -380,13 +263,13 @@ class DashboardViewModelTest {
 
     @Test
     fun search_failure_showsSearchError_andKeepsResultsEmpty() = runTest(dispatcher) {
-        api.onSearchTrips = { _, _, _, _, _, _ -> throw IOException("offline") }
+        api.onSearchTrips = { _, _, _, _ -> throw IOException("offline") }
         val vm = vm()
         runCurrent()
         vm.openPicker(LocationField.FROM)
-        vm.chooseLocation("Abuja", null)
+        vm.chooseLocation("Abuja")
         vm.openPicker(LocationField.TO)
-        vm.chooseLocation("Lokoja", null)
+        vm.chooseLocation("Lokoja")
         vm.search()
         runCurrent()
         val s = vm.state.value
@@ -397,18 +280,18 @@ class DashboardViewModelTest {
 
     @Test
     fun choosingANewLocation_clearsStaleResultsAndErrors() = runTest(dispatcher) {
-        api.onSearchTrips = { _, _, _, _, _, _ -> throw IOException("offline") }
+        api.onSearchTrips = { _, _, _, _ -> throw IOException("offline") }
         val vm = vm()
         runCurrent()
         vm.openPicker(LocationField.FROM)
-        vm.chooseLocation("Abuja", null)
+        vm.chooseLocation("Abuja")
         vm.openPicker(LocationField.TO)
-        vm.chooseLocation("Lokoja", null)
+        vm.chooseLocation("Lokoja")
         vm.search()
         runCurrent()
         assertNotNull(vm.state.value.searchError)
         vm.openPicker(LocationField.TO)
-        vm.chooseLocation("Lokoja town", null)
+        vm.chooseLocation("Okene")
         assertNull(vm.state.value.searchError)
         assertNull(vm.state.value.results)
     }

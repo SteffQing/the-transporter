@@ -27,7 +27,7 @@ Decided so far:
 
 ### What is already written
 
-234 JVM tests + 1 emulator smoke test:
+228 JVM tests + 1 emulator smoke test:
 
 **Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
@@ -85,23 +85,20 @@ Decided so far:
 **Rider dashboard (planned-trips home)**
 - `model/PlannedTripsTest` (5) — date badge weekday/day, `formatTripDay`, driver vehicle
   string, booking `isUpcoming` rules, status labels.
-- `rider/DashboardViewModelTest` (19) — load name + soonest upcoming booking (skips
+- `rider/DashboardViewModelTest` (15) — load name + soonest upcoming booking (skips
   completed/cancelled), no bookings leaves the Search card defaults, load failure;
-  location picker: loads points once (filters inactive, sorted), gated loading state,
-  filters by query,
-  picks a point (label + id) or free-text city (no id), prefill, dismiss, load failure +
-  retry, no refetch; swap labels/ids; date + seats; search dates; search with picked
-  points sends point ids (and empty cities), with typed cities sends city names, with
+  location picker: prompt + prefill (not "Current location"), dismiss, city choice
+  trims and ignores blanks, city suggestions by name/state, swap labels; date + seats;
+  search dates; search sends city names (from/to/date/seats) and shows results;
   "Current location" origin opens the From picker instead of calling the API, blank
   destination no-op, failure keeps error, new choice clears stale results, sign out.
-- `rider/DashboardScreenTest` (15) — Search card default with 3-tab nav, next-trip card
+- `rider/DashboardScreenTest` (13) — Search card default with 3-tab nav, next-trip card
   below the Search card when a trip is upcoming (route, driver, pickup, ✓ Confirmed,
   All trips), All trips → Trips tab, tab switching Home/Trips/Profile, empty trips +
-  Find a trip, Driving banner → onDrive, bolt-style location search (prompt, pickup
-  point rows with "area, city", free-text row, filtering, fill field), free-text
-  search end to end, Current location origin opens the From picker, Cancel closes
-  without changes, loading state, error + Try again, swap after picking, empty search
-  results, sign out clears the session.
+  Find a trip, Driving banner → onDrive, bolt-style location search (prompt, city
+  suggestion rows with state, filtering, fill field), free-text "Use …" row + search
+  end to end, Current location origin opens the From picker, Cancel closes without
+  changes, swap after picking, empty search results, sign out clears the session.
 
 **Older dashboard screens (placeholders until the dashboard rebuild)**
 - `rider/HomeViewModelTest` (14), `rider/TripViewModelTest` (7),

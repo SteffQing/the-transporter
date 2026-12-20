@@ -1,9 +1,16 @@
 package ng.transporter.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -29,13 +36,19 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
-private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+// OpenFreeMap Positron: a clean, light basemap that lets our overlays stand out.
+private const val STYLE_URL = "https://tiles.openfreemap.org/styles/positron"
+private const val ATTRIBUTION = "© OpenStreetMap contributors"
 private val LOKOJA = MlLatLng(7.8023, 6.7429)
 
 /**
- * Shows pickup points (green dots, selected ones larger) and, optionally, the
+ * Shows map points (green dots, selected ones larger) and, optionally, the
  * driver's live position (blue dot). Points are layers, not views, so this
  * stays smooth on cheap phones.
+ *
+ * The default MapLibre attribution/logo controls are turned off; a small
+ * manual "© OpenStreetMap contributors" notice sits in the bottom-right corner
+ * of the map, as OSM's licence requires.
  */
 @Composable
 fun TransporterMap(
@@ -68,27 +81,40 @@ fun TransporterMap(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    AndroidView(factory = {
-        mapView.apply {
-            getMapAsync { map ->
-                map.cameraPosition = CameraPosition.Builder().target(LOKOJA).zoom(12.5).build()
-                map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
-                    style.addSource(GeoJsonSource("points"))
-                    style.addSource(GeoJsonSource("driver"))
-                    style.addLayer(CircleLayer("points-layer", "points").withProperties(
-                        circleRadius(7f), circleColor(TColor.mapPoint.toArgb()),
-                        circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(2f),
-                    ))
-                    style.addLayer(CircleLayer("driver-layer", "driver").withProperties(
-                        circleRadius(9f), circleColor(TColor.mapDriver.toArgb()),
-                        circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
-                    ))
-                    holder.map = map
-                    holder.render()
+    Box(modifier) {
+        AndroidView(factory = {
+            mapView.apply {
+                getMapAsync { map ->
+                    map.uiSettings.setAttributionEnabled(false)
+                    map.uiSettings.setLogoEnabled(false)
+                    map.cameraPosition = CameraPosition.Builder().target(LOKOJA).zoom(12.5).build()
+                    map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
+                        style.addSource(GeoJsonSource("points"))
+                        style.addSource(GeoJsonSource("driver"))
+                        style.addLayer(CircleLayer("points-layer", "points").withProperties(
+                            circleRadius(7f), circleColor(TColor.mapPoint.toArgb()),
+                            circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(2f),
+                        ))
+                        style.addLayer(CircleLayer("driver-layer", "driver").withProperties(
+                            circleRadius(9f), circleColor(TColor.mapDriver.toArgb()),
+                            circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
+                        ))
+                        holder.map = map
+                        holder.render()
+                    }
                 }
             }
-        }
-    }, modifier = modifier)
+        }, modifier = Modifier.fillMaxSize())
+
+        Text(
+            ATTRIBUTION,
+            style = TText.caption.copy(color = TColor.text.copy(alpha = 0.7f)),
+            modifier = Modifier.align(Alignment.BottomEnd)
+                .padding(TSpace.xs)
+                .background(TColor.background.copy(alpha = 0.72f), RoundedCornerShape(TRadius.button))
+                .padding(horizontal = TSpace.xs, vertical = TSpace.xs / 2),
+        )
+    }
 
     LaunchedEffect(points, selectedIds, driver) {
         holder.points = points
