@@ -8,7 +8,7 @@ touch size and motion. Change a value once and every screen follows.
 | What | Where | Notes |
 |---|---|---|
 | **The source of truth** | `packages/tokens/tokens.json` | Edit ONLY here |
-| Generated Android constants | `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` | `TColor`, `TGradient`, `TType`, `TRadius`, `TSpace`, `TTouch`, `FONT_FAMILY`. Never edit by hand |
+| Generated Android constants | `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` | `TColor`, `TGradient`, `TType`, `TRadius`, `TSpace`, `TSize`, `TTouch`, `FONT_FAMILY`. Never edit by hand |
 | Generated web tokens | `packages/tokens/dist/tokens.css`, `dist/tokens.ts` | CSS variables + TS object for web/admin |
 | Android theme & components | `android/app/src/main/kotlin/ng/transporter/ui/Theme.kt` | `TransporterTheme`, `TText.*`, `gradientBrush()`, `PrimaryButton`, `SecondaryButton`, `DestructiveButton`, `Badge`, `Card`, `SpreadRow`, `ScreenColumn`, `ErrorText` |
 
@@ -94,11 +94,12 @@ The splash (`01-splash.png`) is flat `primary`, not a gradient.
 | `body` | 16 / 400 / 1.5 | Paragraphs, descriptions |
 | `caption` | 14 / 400 / 1.4 | Helper text, hints, progress ("1/3") |
 
-### Shape, space, touch, motion
+### Shape, space, size, touch, motion
 
 - Radius: `card 16`, `button 12` (compact), `pill 999` (large buttons, inputs,
   badges, chips).
 - Space: `xs 8`, `sm 12`, `md 16`, `screen 20` (side margin), `lg 24`, `xl 32`.
+- Reusable dimensions: `size.introIllustrationHeight 300dp` (consumed as `TSize.introIllustrationHeight`). Add one-off reusable dimensions here instead of hard-coding values in screens.
 - Touch: `min 44`, `primaryButton 52` (also the height of input fields).
 - Motion: the original `fastMs 200`, `slowMs 300` stay unchanged; the full
   motion set is below.
