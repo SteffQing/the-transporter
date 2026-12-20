@@ -40,6 +40,9 @@ internal fun GoogleTransporterMap(
     val mapView = remember(context) { MapView(context).apply { onCreate(null) } }
     var googleMap by remember { mutableStateOf<GoogleMap?>(null) }
     DisposableEffect(lifecycle, mapView) {
+        // Compose can enter after the Activity has already reached STARTED/RESUMED.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
@@ -51,7 +54,12 @@ internal fun GoogleTransporterMap(
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); mapView.onDestroy() }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
     }
     AndroidView(factory = {
         mapView.apply {
