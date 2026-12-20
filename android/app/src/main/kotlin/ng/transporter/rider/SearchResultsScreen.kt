@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -112,6 +113,29 @@ fun SearchResultsScreen(onBack: () -> Unit, vm: SearchResultsViewModel = hiltVie
                 AppIcon(AppIcon.Search, tint = TColor.textMuted, modifier = Modifier.size(TSpace.lg))
                 Spacer(Modifier.width(TSpace.sm))
                 Text(s.routeTitle, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(TSpace.md))
+            Text("Pickup search radius", style = TText.bodyStrong)
+            Text("How far from your requested starting point a driver may pass.", style = TText.caption.copy(color = TColor.textMuted))
+            Spacer(Modifier.height(TSpace.xs))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+                listOf(25, 50, 75, 100).forEach { km ->
+                    val selected = s.searchRadiusKm == km
+                    Box(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(TRadius.pill))
+                            .background(if (selected) TColor.primary else TColor.surface)
+                            .border(1.dp, if (selected) TColor.primary else TColor.border, RoundedCornerShape(TRadius.pill))
+                            .clickable { vm.setSearchRadius(km) }
+                            .padding(vertical = TSpace.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "${km} km",
+                            style = TText.caption.copy(color = if (selected) TColor.onPrimary else TColor.text),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(TSpace.md))
             AnimatedContent(
