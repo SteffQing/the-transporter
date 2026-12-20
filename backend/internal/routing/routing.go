@@ -179,6 +179,23 @@ func (s *Service) Alternatives(ctx context.Context, fromLat, fromLng, toLat, toL
 	return out, nil
 }
 
+// Routes adapts the service's snapped alternative results to the router
+// interface consumed by trip publishing.
+func (s *Service) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
+	results, err := s.Alternatives(ctx, fromLat, fromLng, toLat, toLng)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Route, 0, len(results))
+	for _, result := range results {
+		out = append(out, Route{
+			ID: result.ID, DistanceM: result.DistanceM, DurationS: result.DurationS,
+			Geometry: result.Geometry,
+		})
+	}
+	return out, nil
+}
+
 // Route snaps both ends to the nearest highway (falling back to the raw
 // coordinates when no highway is found) and gets the road route between them.
 func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Result, error) {
