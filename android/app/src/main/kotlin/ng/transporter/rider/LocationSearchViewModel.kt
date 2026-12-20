@@ -30,7 +30,8 @@ data class LocationSearchState(
     /** Set after the origin was picked when the flow started from "From". */
     val chosenFrom: String? = null,
 ) {
-    val prompt: String get() = if (field == LocationField.TO) "Where to?" else "Where from?"
+    // `this.field`: a bare `field` inside a getter is the backing-field keyword.
+    val prompt: String get() = if (this.field == LocationField.TO) "Where to?" else "Where from?"
     val trimmed: String get() = query.trim()
     val tooShort: Boolean get() = trimmed.length < MIN_QUERY_LENGTH
 
