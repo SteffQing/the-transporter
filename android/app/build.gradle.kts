@@ -8,6 +8,17 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// The backend URL baked into the app. Change android/gradle.properties, pass
+// -Ptransporter.apiBaseUrl=https://..., or (for CI-release builds) edit the GitHub
+// repository variable TRANSPORTER_API_BASE_URL. Retrofit needs a trailing slash,
+// so add one if it's missing.
+val apiBaseUrl = providers.gradleProperty("transporter.apiBaseUrl").get().trim().let {
+    if (it.endsWith("/")) it else "$it/"
+}
+require(apiBaseUrl.startsWith("http://") || apiBaseUrl.startsWith("https://")) {
+    "transporter.apiBaseUrl must be an http:// or https:// URL, got '$apiBaseUrl'"
+}
+
 android {
     namespace = "ng.transporter.app"
     compileSdk = 35
@@ -19,8 +30,34 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("transporter.apiBaseUrl").get()}\"")
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
         buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("transporter.sentryDsn").getOrElse("")}\"")
+    }
+
+    // Release signing.
+    // - A real Play upload key can be supplied with -Ptransporter.releaseKeystore=<path>
+    //   plus -Ptransporter.releaseKeystorePassword, -Ptransporter.releaseKeyAlias and
+    //   -Ptransporter.releaseKeyPassword.
+    // - Without one, release builds are signed with the committed
+    //   android/sideload-release.p12 key. Its password is public on purpose: it only signs
+    //   the test APKs published on GitHub Releases, so they install on a phone and can
+    //   update each other. Play will never accept this key as an upload key.
+    val releaseKeystore = providers.gradleProperty("transporter.releaseKeystore").orNull
+    signingConfigs {
+        create("release") {
+            if (releaseKeystore != null) {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.gradleProperty("transporter.releaseKeystorePassword").orNull
+                keyAlias = providers.gradleProperty("transporter.releaseKeyAlias").orNull
+                keyPassword = providers.gradleProperty("transporter.releaseKeyPassword").orNull
+            } else {
+                storeFile = rootProject.file("sideload-release.p12")
+                storeType = "PKCS12"
+                storePassword = "transporter-sideload"
+                keyAlias = "transporter"
+                keyPassword = "transporter-sideload"
+            }
+        }
     }
 
     buildTypes {
@@ -28,6 +65,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     // One APK per CPU architecture instead of one fat APK: MapLibre's native library

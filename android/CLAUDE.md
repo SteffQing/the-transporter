@@ -33,6 +33,19 @@ Workflows:
 - `.github/workflows/android-emulator.yml`: emulator smoke tests (API 30, GitHub
   `ubuntu-latest`). Runs **only** when a PR has the `emulator` label (also on later pushes
   while the label stays), or by manual `workflow_dispatch`. Never on ordinary pushes.
+- `.github/workflows/android-release.yml`: builds signed release APKs and publishes them
+  to the rolling `android-latest` GitHub Release (on push to `main`, and by manual
+  `workflow_dispatch`). The backend URL comes from the repository variable
+  `vars.TRANSPORTER_API_BASE_URL`, passed as `-Ptransporter.apiBaseUrl=...`; if the
+  variable is unset the job skips with a warning. This is how the user tests on a real
+  phone, usually against their PC backend tunnelled with outray (`outray 8080`).
+  Release signing: a real Play upload key can be passed with
+  `-Ptransporter.releaseKeystore=<path>` plus `transporter.releaseKeystorePassword`,
+  `transporter.releaseKeyAlias`, `transporter.releaseKeyPassword`. Without one, release
+  builds are signed with the committed `android/sideload-release.p12` key, whose password
+  is public on purpose (test builds only — Play never accepts it as an upload key).
+  Never commit a real upload key. `build.gradle.kts` adds a missing trailing `/` to the
+  base URL and rejects non-http(s) values.
 
 ## Layout
 

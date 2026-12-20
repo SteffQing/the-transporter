@@ -42,7 +42,12 @@ Signed-in users land on the rider or driver home by account role. Full spec:
 3. Pick `app` in the run dropdown.
 
 `gradle.properties` sets `transporter.apiBaseUrl`. The default `http://10.0.2.2:8080/`
-reaches your PC from the emulator. On a real phone, use your PC's LAN IP.
+reaches your PC from the emulator (debug builds allow plain HTTP). A release build on a
+real phone needs an HTTPS URL: run the backend on your PC, tunnel it with outray
+(`outray 8080`), set the GitHub repository variable `TRANSPORTER_API_BASE_URL` to the
+tunnel URL, and run the `Android test release` workflow. The signed APKs land on the
+rolling `android-latest` GitHub Release. Edit the variable and re-run the workflow
+whenever the tunnel URL changes.
 
 To test a full trip with one machine: run the app on two devices/emulators and
 sign in with two different emails. Use "Drive with us" on the second account,
@@ -55,7 +60,9 @@ You don't need Android Studio for this: tests and builds run on GitHub Actions.
 `.github/workflows/ci.yml` tests and builds the app on every push/PR (artifacts and an
 "Android build sizes" table are in the run). `.github/workflows/android-emulator.yml`
 runs the emulator smoke suite only when a PR has the `emulator` label or when started by
-hand. See `TESTING.md` for the plan and `CLAUDE.md` for working notes.
+hand. `.github/workflows/android-release.yml` builds the signed test APKs published to
+GitHub Releases (on push to `main`, or by hand after changing
+`TRANSPORTER_API_BASE_URL`). See `TESTING.md` for the plan and `CLAUDE.md` for working notes.
 
 ## Sentry
 
