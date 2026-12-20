@@ -1,5 +1,7 @@
 package ng.transporter.onboarding
 
+import java.net.URLEncoder
+
 /** Every route in the app's single navigation graph. */
 object Routes {
     const val SPLASH = "splash"
@@ -24,6 +26,11 @@ object Routes {
     const val DRIVER_SETUP_CAR = "driver/setup/car"
     const val DONE_DRIVER_SETUP = "done/driver/setup"
     const val RIDER_HOME = "rider/home"
+    const val RIDER_LOCATION_PATTERN = "rider/location/{field}?origin={origin}"
+    fun riderLocation(field: String, origin: String = "") = "rider/location/$field?origin=${enc(origin)}"
+    const val RIDER_SEARCH_PATTERN = "rider/search?from={from}&to={to}&date={date}&seats={seats}"
+    fun riderSearch(from: String, to: String, date: String, seats: Int) =
+        "rider/search?from=${enc(from)}&to=${enc(to)}&date=$date&seats=$seats"
     const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
     const val DRIVER_HOME = "driver/home"
     const val DRIVER_TRIP_PATTERN = "driver/trip/{id}"
@@ -42,3 +49,5 @@ object Routes {
         else -> RIDER_HOME
     }
 }
+
+private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

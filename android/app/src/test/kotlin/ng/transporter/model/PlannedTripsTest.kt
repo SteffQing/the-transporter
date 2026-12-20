@@ -33,6 +33,15 @@ class PlannedTripsTest {
     }
 
     @Test
+    fun rideRowFormats_showDayMonthTimeAndMonthHeading() {
+        val iso = "2026-12-21T07:30:00+01:00" // 06:30 UTC
+        assertEquals("21 Dec, 06:30", formatRideWhen(iso))
+        assertEquals("December 2026", formatRideMonth(iso))
+        assertEquals("", formatRideWhen(""))
+        assertEquals("", formatRideMonth("not-a-date"))
+    }
+
+    @Test
     fun formatTripDay_saysTodayTomorrowOrTheDaysAhead() {
         val today = LocalDate.of(2026, 12, 20)
         assertEquals("Today", formatTripDay("2026-12-20T10:00:00Z", today))

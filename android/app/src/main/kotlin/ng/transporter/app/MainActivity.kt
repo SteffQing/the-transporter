@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.view.WindowCompat
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -57,7 +58,11 @@ import ng.transporter.onboarding.PrivacyScreen
 import ng.transporter.onboarding.Routes
 import ng.transporter.onboarding.SplashScreen
 import ng.transporter.onboarding.YourCarScreen
+import ng.transporter.rider.DashboardViewModel
+import ng.transporter.rider.LocationField
+import ng.transporter.rider.LocationSearchScreen
 import ng.transporter.rider.RiderDashboardScreen
+import ng.transporter.rider.SearchResultsScreen
 import ng.transporter.rider.TripScreen
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
@@ -263,8 +268,53 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         }
 
         // ---- dashboard area ----
-        composable(Routes.RIDER_HOME) {
-            RiderDashboardScreen(onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) })
+        composable(Routes.RIDER_HOME) { entry ->
+            val vm: DashboardViewModel = hiltViewModel()
+            val pickFrom by entry.savedStateHandle.getStateFlow<String?>("pick_from", null).collectAsState()
+            val pickTo by entry.savedStateHandle.getStateFlow<String?>("pick_to", null).collectAsState()
+            LaunchedEffect(pickFrom, pickTo) {
+                pickFrom?.let {
+                    vm.chooseLocation(LocationField.FROM, it)
+                    entry.savedStateHandle["pick_from"] = null
+                }
+                pickTo?.let {
+                    vm.chooseLocation(LocationField.TO, it)
+                    entry.savedStateHandle["pick_to"] = null
+                }
+            }
+            RiderDashboardScreen(
+                onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
+                onSearch = { from, to, date, seats -> nav.navigate(Routes.riderSearch(from, to, date, seats)) },
+                onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
+                onSwitchToDriver = { nav.navigate(Routes.DRIVER_HOME) },
+                vm = vm,
+            )
+        }
+        composable(
+            Routes.RIDER_LOCATION_PATTERN,
+            arguments = listOf(navArgument("origin") { type = NavType.StringType; defaultValue = "" }),
+        ) {
+            LocationSearchScreen(
+                onBack = { nav.popBackStack() },
+                onPicked = { from, to ->
+                    nav.previousBackStackEntry?.savedStateHandle?.apply {
+                        if (from != null) set("pick_from", from)
+                        set("pick_to", to)
+                    }
+                    nav.popBackStack()
+                },
+            )
+        }
+        composable(
+            Routes.RIDER_SEARCH_PATTERN,
+            arguments = listOf(
+                navArgument("from") { type = NavType.StringType; defaultValue = "" },
+                navArgument("to") { type = NavType.StringType; defaultValue = "" },
+                navArgument("date") { type = NavType.StringType; defaultValue = "" },
+                navArgument("seats") { type = NavType.IntType; defaultValue = 1 },
+            ),
+        ) {
+            SearchResultsScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.RIDER_TRIP_PATTERN) { entry ->
             TripScreen(

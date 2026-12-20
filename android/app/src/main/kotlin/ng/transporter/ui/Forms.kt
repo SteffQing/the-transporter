@@ -230,3 +230,30 @@ fun OrDivider(modifier: Modifier = Modifier) {
         HorizontalDivider(Modifier.weight(1f), color = TColor.border)
     }
 }
+
+/**
+ * Circular icon button (calendar arrows, seat stepper, close): 44dp touch
+ * target, press feedback per DESIGN.md §3.5.
+ */
+@Composable
+fun CircleIconButton(
+    icon: AppIcon,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    background: Color = TColor.surface,
+    tint: Color = TColor.text,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier.size(TTouch.min).clip(CircleShape).background(background)
+            .border(1.dp, if (enabled) TColor.border else Color.Transparent, CircleShape)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, onClick = onClick)
+            .pressFeedback(interaction, enabled = enabled)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIcon(icon, tint = if (enabled) tint else tint.copy(alpha = 0.35f), modifier = Modifier.size(TSpace.lg))
+    }
+}

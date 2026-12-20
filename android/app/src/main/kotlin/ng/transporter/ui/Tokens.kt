@@ -83,6 +83,8 @@ object TMotion {
         const val layout = 400
         /** Onboarding step reveals, celebratory confirmations */
         const val deliberate = 520
+        /** Skeleton shimmer loop (the one allowed linear animation) */
+        const val shimmer = 1600
         /** Used when prefers-reduced-motion is active */
         const val reduced = 1
     }

@@ -1,0 +1,235 @@
+package ng.transporter.rider
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CompletableDeferred
+import ng.transporter.model.LatLng
+import ng.transporter.model.PlaceResult
+import ng.transporter.model.PlaceSearchResponse
+import ng.transporter.testing.FakeTransporterApi
+import ng.transporter.ui.TransporterTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import java.io.IOException
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LocationSearchScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val fix = LatLng(7.8, 6.74)
+
+    private fun vm(
+        api: FakeTransporterApi = FakeTransporterApi(),
+        field: LocationField = LocationField.FROM,
+        origin: String = "",
+    ): LocationSearchViewModel {
+        val args = mutableMapOf<String, Any?>("field" to field.name)
+        if (origin.isNotEmpty()) args["origin"] = origin
+        return LocationSearchViewModel(SavedStateHandle(args), api).apply { debounceMs = 0 }
+    }
+
+    private fun render(
+        vm: LocationSearchViewModel,
+        onBack: () -> Unit = {},
+        onPicked: (String?, String) -> Unit = { _, _ -> },
+    ) {
+        compose.setContent {
+            TransporterTheme {
+                LocationSearchScreen(
+                    onBack = onBack,
+                    onPicked = onPicked,
+                    vm = vm,
+                    map = { _ -> },
+                    userLocation = { fix },
+                )
+            }
+        }
+    }
+
+    private fun waitForText(text: String, substring: Boolean = false) {
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForTagGone(tag: String) {
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun result(name: String, state: String = "Kogi") =
+        PlaceResult(name = name, state = state, lat = 7.8, lng = 6.7)
+
+    @Test
+    fun mapPaneSlidesIn_withOnlyTheSearchBar_untilTapped() {
+        render(vm())
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_open").assertExists()
+        compose.onNodeWithContentDescription("Back").assertExists()
+        compose.onNodeWithTag("location_search_input").assertDoesNotExist()
+        compose.onNodeWithText("Your route").assertDoesNotExist()
+        compose.onNodeWithTag("place_skeleton").assertDoesNotExist()
+    }
+
+    @Test
+    fun tappingTheSearchBar_opensYourRoute_thenFromSwitchesToTo_andToFinishes() {
+        val picked = arrayOfNulls<Pair<String?, String>>(1)
+        val gate = CompletableDeferred<PlaceSearchResponse>()
+        val calls = mutableListOf<Triple<String, Double?, Double?>>()
+        val api = FakeTransporterApi()
+        api.onSearchPlaces = { q, lat, lng ->
+            calls += Triple(q, lat, lng)
+            if (q == "lok") gate.await() else PlaceSearchResponse(listOf(result("Abuja", "FCT")))
+        }
+        render(vm(api), onPicked = { from, to -> picked[0] = from to to })
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_open").performClick()
+        waitForText("Your route")
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_input").assertExists()
+        // Nothing is listed before typing.
+        assertTrue(compose.onAllNodesWithTag("place_skeleton").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Abuja").fetchSemanticsNodes().isEmpty())
+
+        // Typing shows skeleton rows while the search runs, then the results.
+        compose.onNodeWithTag("location_search_input").performTextInput("lok")
+        waitForTag("place_skeleton")
+        compose.waitUntil(timeoutMillis = 4_000) { calls.isNotEmpty() }
+        assertEquals(Triple("lok", fix.lat, fix.lng), calls.first())
+        gate.complete(PlaceSearchResponse(listOf(result("Lokoja"))))
+        waitForText("Lokoja")
+        compose.onNodeWithText("Kogi").assertExists()
+        compose.onNodeWithText("Lokoja").performClick()
+
+        // From picked: the pane switches to "Where to?" and shows the origin.
+        waitForText("Where to?")
+        compose.onNodeWithText("Lokoja").assertExists()
+        assertNull(picked[0])
+
+        compose.onNodeWithTag("location_search_input").performTextInput("abuj")
+        waitForText("Abuja")
+        compose.onNodeWithText("Abuja").performClick()
+        compose.waitUntil(timeoutMillis = 4_000) { picked[0] != null }
+        assertEquals("Lokoja" to "Abuja", picked[0])
+    }
+
+    @Test
+    fun startedForTo_showsTheOriginAboveTheField_andReturnsItWithThePick() {
+        val picked = arrayOfNulls<Pair<String?, String>>(1)
+        val api = FakeTransporterApi()
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(result("Lokoja"))) }
+        render(vm(api, LocationField.TO, origin = "Abuja"), onPicked = { from, to -> picked[0] = from to to })
+        waitForText("Where to?")
+        compose.onNodeWithTag("location_search_open").performClick()
+        waitForText("Your route")
+        compose.onNodeWithText("Abuja").assertExists()
+        compose.onNodeWithTag("location_search_input").performTextInput("lok")
+        waitForText("Lokoja")
+        compose.onNodeWithText("Lokoja").performClick()
+        compose.waitUntil(timeoutMillis = 4_000) { picked[0] != null }
+        assertEquals("Abuja" to "Lokoja", picked[0])
+    }
+
+    @Test
+    fun backButton_onTheMap_callsOnBack() {
+        var backed = false
+        render(vm(), onBack = { backed = true })
+        waitForText("Where from?")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(timeoutMillis = 4_000) { backed }
+        assertTrue(backed)
+    }
+
+    @Test
+    fun closeOnYourRoute_callsOnBack() {
+        var backed = false
+        render(vm(), onBack = { backed = true })
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_open").performClick()
+        waitForText("Your route")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitUntil(timeoutMillis = 4_000) { backed }
+        assertTrue(backed)
+    }
+
+    @Test
+    fun showMap_collapsesBackToTheMapPane() {
+        render(vm())
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_open").performClick()
+        waitForText("Your route")
+        compose.onNodeWithContentDescription("Show map").performClick()
+        waitForTagGone("location_search_input")
+        waitForText("Where from?")
+        compose.onNodeWithContentDescription("Back").assertExists()
+    }
+
+    @Test
+    fun clearSearch_emptiesTheField() {
+        val api = FakeTransporterApi()
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(listOf(result("Lokoja"))) }
+        render(vm(api))
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_open").performClick()
+        waitForText("Your route")
+        compose.onNodeWithTag("location_search_input").performTextInput("lok")
+        waitForText("Lokoja")
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        waitForText("Where from?")
+        compose.onNodeWithText("Lokoja").assertDoesNotExist()
+    }
+
+    @Test
+    fun error_showsTheMessage_andTryAgainReloads() {
+        var fail = true
+        val api = FakeTransporterApi()
+        api.onSearchPlaces = { _, _, _ ->
+            if (fail) throw IOException("offline") else PlaceSearchResponse(listOf(result("Lokoja")))
+        }
+        render(vm(api))
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_open").performClick()
+        waitForText("Your route")
+        compose.onNodeWithTag("location_search_input").performTextInput("lok")
+        waitForText("No connection. Check your internet and try again.")
+        fail = false
+        compose.onNodeWithText("Try again").performClick()
+        waitForText("Lokoja")
+    }
+
+    @Test
+    fun emptyResults_showsNoPlacesFound() {
+        val api = FakeTransporterApi()
+        api.onSearchPlaces = { _, _, _ -> PlaceSearchResponse(emptyList()) }
+        render(vm(api))
+        waitForText("Where from?")
+        compose.onNodeWithTag("location_search_open").performClick()
+        waitForText("Your route")
+        compose.onNodeWithTag("location_search_input").performTextInput("zzz")
+        waitForText("No places found for \"zzz\".")
+        assertFalse(compose.onAllNodesWithText("Lokoja").fetchSemanticsNodes().isNotEmpty())
+    }
+}

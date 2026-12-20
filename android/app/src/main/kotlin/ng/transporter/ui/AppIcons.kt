@@ -12,7 +12,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 
 /** Small stroke icons drawn in a 24x24 grid (no icon-pack dependency). */
-enum class AppIcon { Home, Trips, Profile, Search, Calendar, Seats, Swap, ChevronDown, Bell, Car, Clock, Pin }
+enum class AppIcon {
+    Home, Trips, Profile, Search, Calendar, Seats, Swap, ChevronDown, ChevronLeft, ChevronRight,
+    Bell, Car, Clock, Pin, SteeringWheel, Plus, Minus, Close, Check,
+}
 
 @Composable
 fun AppIcon(icon: AppIcon, tint: Color, modifier: Modifier = Modifier) {
@@ -72,6 +75,25 @@ fun AppIcon(icon: AppIcon, tint: Color, modifier: Modifier = Modifier) {
                     line(16f, 20f, 16f, 4f); path { moveTo(12.5f, 7.5f); lineTo(16f, 4f); lineTo(19.5f, 7.5f) }
                 }
                 AppIcon.ChevronDown -> path { moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f) }
+                AppIcon.ChevronLeft -> path { moveTo(15f, 6f); lineTo(9f, 12f); lineTo(15f, 18f) }
+                AppIcon.ChevronRight -> path { moveTo(9f, 6f); lineTo(15f, 12f); lineTo(9f, 18f) }
+                AppIcon.SteeringWheel -> {
+                    circle(12f, 12f, 9f)
+                    circle(12f, 12f, 2.5f)
+                    line(9.59f, 12.65f, 3.31f, 14.33f)
+                    line(14.41f, 12.65f, 20.69f, 14.33f)
+                    line(12f, 14.5f, 12f, 21f)
+                }
+                AppIcon.Plus -> {
+                    line(12f, 5f, 12f, 19f)
+                    line(5f, 12f, 19f, 12f)
+                }
+                AppIcon.Minus -> line(5f, 12f, 19f, 12f)
+                AppIcon.Close -> {
+                    line(6f, 6f, 18f, 18f)
+                    line(18f, 6f, 6f, 18f)
+                }
+                AppIcon.Check -> path { moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7.5f) }
                 AppIcon.Bell -> {
                     path {
                         moveTo(6f, 10f); quadraticTo(6f, 4f, 12f, 4f); quadraticTo(18f, 4f, 18f, 10f)

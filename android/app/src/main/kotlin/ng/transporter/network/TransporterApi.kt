@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverMe
 import ng.transporter.model.PickupPoint
+import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.Session
@@ -51,7 +52,14 @@ interface TransporterApi {
     @GET("v1/pickup-points") suspend fun pickupPoints(@Query("city") city: String? = null): PointsResponse
     @GET("v1/quote") suspend fun quote(@Query("from") from: Long, @Query("to") to: Long, @Query("seats") seats: Int): Quote
 
-    // ---- planned trips: bookings + search ----
+    // ---- places + planned trips: bookings + search ----
+    @GET("v1/places/search")
+    suspend fun searchPlaces(
+        @Query("q") q: String,
+        @Query("lat") lat: Double? = null,
+        @Query("lng") lng: Double? = null,
+    ): PlaceSearchResponse
+
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
     @GET("v1/trips/search")
     suspend fun searchTrips(

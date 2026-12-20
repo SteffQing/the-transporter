@@ -1,14 +1,17 @@
 package ng.transporter.rider
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,15 +29,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,24 +48,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import ng.transporter.model.PassengerBooking
-import ng.transporter.model.SearchResult
 import ng.transporter.model.formatDayOfMonth
 import ng.transporter.model.formatNaira
+import ng.transporter.model.formatRideMonth
+import ng.transporter.model.formatRideWhen
 import ng.transporter.model.formatStopTime
-import ng.transporter.model.formatTripDay
 import ng.transporter.model.formatWeekday
+import ng.transporter.model.parseStopTime
 import ng.transporter.onboarding.OnboardingValidation
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Badge
-import ng.transporter.ui.Card
+import ng.transporter.ui.CircleIconButton
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
@@ -78,6 +86,8 @@ import ng.transporter.ui.TTouch
 import ng.transporter.ui.TType
 import ng.transporter.ui.Tone
 import ng.transporter.ui.gradientBrush
+import ng.transporter.ui.pressFeedback
+import java.time.LocalDate
 import java.time.LocalTime
 
 /** The three tabs of the bottom nav: Home, Trips, Profile. */
@@ -87,17 +97,27 @@ enum class DashboardTab(val label: String, val icon: AppIcon) {
     PROFILE("Profile", AppIcon.Profile),
 }
 
+private enum class SearchPanel { NONE, DATE, SEATS }
+
+private const val TOOLTIP_MS = 4000L
+
 /**
  * Rider dashboard (docs/design/13-screen-with-upcoming-trip.png + Search card.png).
  *
- * Blue header behind the status bar, the full Search card sitting on a white
- * sheet that overlaps the header, then "Your next trip" (only when a booking is
- * still upcoming) and the Drive banner. The Search card is the default: with no
- * upcoming trip the header + Search card is the whole top of the screen.
- * Tapping From/To opens the bolt-style location search (docs/design/HomeP.png).
+ * Blue header behind the status bar, the Search card on a white sheet that
+ * overlaps the header, then "Your next trip" (only when a booking is still
+ * upcoming) and the Drive banner. Search trips is enabled only when From and
+ * To are picked (plus date and seats, which have defaults) and then pushes the
+ * trip picker screen. From/To push the map + location search screen.
  */
 @Composable
-fun RiderDashboardScreen(onDrive: () -> Unit, vm: DashboardViewModel = hiltViewModel()) {
+fun RiderDashboardScreen(
+    onDrive: () -> Unit,
+    onSearch: (from: String, to: String, date: String, seats: Int) -> Unit = { _, _, _, _ -> },
+    onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
+    onSwitchToDriver: () -> Unit = {},
+    vm: DashboardViewModel = hiltViewModel(),
+) {
     val s by vm.state.collectAsStateWithLifecycle()
     var tabName by rememberSaveable { mutableStateOf(DashboardTab.HOME.name) }
     val tab = DashboardTab.valueOf(tabName)
@@ -125,22 +145,15 @@ fun RiderDashboardScreen(onDrive: () -> Unit, vm: DashboardViewModel = hiltViewM
                         greeting = greeting,
                         onDrive = onDrive,
                         onOpenTrips = { tabName = DashboardTab.TRIPS.name },
+                        onSearch = onSearch,
+                        onPickLocation = onPickLocation,
+                        onSwitchToDriver = onSwitchToDriver,
                     )
                     DashboardTab.TRIPS -> TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
-                    DashboardTab.PROFILE -> ProfileTab(s, vm::signOut)
+                    DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
                 }
             }
             DashboardBottomBar(selected = tab, onSelect = { tabName = it.name })
-        }
-
-        val picker = s.picker
-        if (picker != null) {
-            LocationSearch(
-                picker = picker,
-                onQuery = vm::onQueryChange,
-                onPick = vm::chooseLocation,
-                onDismiss = vm::dismissPicker,
-            )
         }
     }
 }
@@ -164,6 +177,9 @@ private fun HomeTab(
     greeting: String,
     onDrive: () -> Unit,
     onOpenTrips: () -> Unit,
+    onSearch: (from: String, to: String, date: String, seats: Int) -> Unit,
+    onPickLocation: (LocationField, String) -> Unit,
+    onSwitchToDriver: () -> Unit,
 ) {
     val first = if (s.userName.isBlank()) "" else OnboardingValidation.firstName(s.userName)
     // The blue header runs long and the white sheet rises over it, so the blue
@@ -185,16 +201,10 @@ private fun HomeTab(
                     )
                     Text("Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
                 }
-                Box(
-                    Modifier.size(TTouch.min).background(TColor.onPrimary.copy(alpha = 0.16f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppIcon(AppIcon.Bell, tint = TColor.onPrimary, modifier = Modifier.size(TSpace.lg))
-                    Box(
-                        Modifier.align(Alignment.TopEnd).padding(top = TSpace.xs, end = TSpace.xs)
-                            .size(TSpace.xs).background(TColor.onPrimary, CircleShape),
-                    )
-                }
+                SteeringWheelButton(
+                    isDriver = s.isDriver,
+                    onSwitchToDriver = onSwitchToDriver,
+                )
             }
         }
         Column(
@@ -207,16 +217,81 @@ private fun HomeTab(
             verticalArrangement = Arrangement.spacedBy(TSpace.md),
         ) {
             ErrorText(s.error)
-            SearchCard(s, vm)
-            s.results?.let { SearchResults(it) }
+            SearchCard(s, vm, onPickLocation, onSearch)
             s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
             DrivingBanner(onDrive)
         }
     }
 }
 
+/**
+ * Steering wheel where the notification bell used to be. Drivers tap it to
+ * switch to driving; anyone else sees a tooltip pointing at Profile.
+ */
 @Composable
-private fun SearchCard(s: DashboardState, vm: DashboardViewModel) {
+private fun SteeringWheelButton(isDriver: Boolean, onSwitchToDriver: () -> Unit) {
+    var tipVisible by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    Box {
+        Box(
+            Modifier.size(TTouch.min).clip(CircleShape)
+                .background(TColor.onPrimary.copy(alpha = if (isDriver) 0.16f else 0.10f))
+                .clickable(interactionSource = interaction, indication = LocalIndication.current) {
+                    if (isDriver) onSwitchToDriver() else tipVisible = true
+                }
+                .pressFeedback(interaction)
+                .semantics {
+                    contentDescription = if (isDriver) "Switch to driving" else "Become a driver"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIcon(
+                AppIcon.SteeringWheel,
+                tint = TColor.onPrimary.copy(alpha = if (isDriver) 1f else 0.45f),
+                modifier = Modifier.size(TSpace.lg),
+            )
+        }
+        if (tipVisible) {
+            val density = LocalDensity.current
+            LaunchedEffect(Unit) {
+                delay(TOOLTIP_MS)
+                tipVisible = false
+            }
+            Popup(
+                alignment = Alignment.TopEnd,
+                offset = IntOffset(0, with(density) { (TTouch.min + TSpace.xs).roundToPx() }),
+                onDismissRequest = { tipVisible = false },
+            ) {
+                Text(
+                    "Create a driver account in Profile to start driving.",
+                    style = TText.caption.copy(color = TColor.onPrimary),
+                    modifier = Modifier.widthIn(max = TSpace.xl * 7f)
+                        .background(TColor.text, RoundedCornerShape(TRadius.button))
+                        .padding(TSpace.sm),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchCard(
+    s: DashboardState,
+    vm: DashboardViewModel,
+    onPickLocation: (LocationField, String) -> Unit,
+    onSearch: (from: String, to: String, date: String, seats: Int) -> Unit,
+) {
+    val reduced = LocalReducedMotion.current
+    val today = remember { LocalDate.now() }
+    var panel by remember { mutableStateOf(SearchPanel.NONE) }
+    val panelIn = tween<Float>(
+        durationMillis = if (reduced) TMotion.Duration.fast else TMotion.Duration.base,
+        easing = Motion.standard,
+    )
+    val panelOut = tween<Float>(
+        durationMillis = if (reduced) TMotion.Duration.reduced else TMotion.Duration.fast,
+        easing = Motion.exit,
+    )
     Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
         Row(
             Modifier.fillMaxWidth()
@@ -249,16 +324,21 @@ private fun SearchCard(s: DashboardState, vm: DashboardViewModel) {
             Column(Modifier.weight(1f)) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.button))
-                        .clickable { vm.openPicker(LocationField.FROM) }
+                        .clickable { onPickLocation(LocationField.FROM, s.from) }
                         .padding(vertical = TSpace.xs).testTag("search_from"),
                 ) {
                     Text("From", style = TText.caption)
-                    Text(s.from, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        s.from.ifEmpty { "Where from?" },
+                        style = TText.bodyStrong.copy(color = if (s.from.isEmpty()) TColor.textMuted else TColor.text),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(TColor.border))
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.button))
-                        .clickable { vm.openPicker(LocationField.TO) }
+                        .clickable { onPickLocation(LocationField.TO, s.from) }
                         .padding(vertical = TSpace.xs).testTag("search_to"),
                 ) {
                     Text("To", style = TText.caption)
@@ -288,37 +368,52 @@ private fun SearchCard(s: DashboardState, vm: DashboardViewModel) {
             }
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            var dateMenu by remember { mutableStateOf(false) }
-            PickerField(
-                icon = AppIcon.Calendar,
-                label = "Date",
-                value = s.date.label,
-                expanded = dateMenu,
-                onExpandedChange = { dateMenu = it },
-                modifier = Modifier.weight(1f),
-            ) {
-                s.dates.forEachIndexed { i, d ->
-                    DropdownMenuItem(text = { Text(d.label) }, onClick = { vm.selectDate(i); dateMenu = false })
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
+                PickerField(
+                    icon = AppIcon.Calendar,
+                    label = "Date",
+                    value = dateLabel(s.date, today),
+                    active = panel == SearchPanel.DATE,
+                    onClick = { panel = if (panel == SearchPanel.DATE) SearchPanel.NONE else SearchPanel.DATE },
+                    modifier = Modifier.weight(1f),
+                    tag = "date_field",
+                )
+                PickerField(
+                    icon = AppIcon.Seats,
+                    label = "Seats",
+                    value = seatLabel(s.seats),
+                    active = panel == SearchPanel.SEATS,
+                    onClick = { panel = if (panel == SearchPanel.SEATS) SearchPanel.NONE else SearchPanel.SEATS },
+                    modifier = Modifier.weight(1f),
+                    tag = "seats_field",
+                )
+            }
+            AnimatedVisibility(visible = panel == SearchPanel.DATE, enter = fadeIn(panelIn), exit = fadeOut(panelOut)) {
+                Box(Modifier.padding(top = TSpace.sm)) {
+                    CalendarPanel(
+                        selected = s.date,
+                        today = today,
+                        onSelect = {
+                            vm.selectDate(it, today)
+                            panel = SearchPanel.NONE
+                        },
+                    )
                 }
             }
-            var seatsMenu by remember { mutableStateOf(false) }
-            PickerField(
-                icon = AppIcon.Seats,
-                label = "Seats",
-                value = seatLabel(s.seats),
-                expanded = seatsMenu,
-                onExpandedChange = { seatsMenu = it },
-                modifier = Modifier.weight(1f),
-            ) {
-                (1..4).forEach { n ->
-                    DropdownMenuItem(text = { Text(seatLabel(n)) }, onClick = { vm.selectSeats(n); seatsMenu = false })
+            AnimatedVisibility(visible = panel == SearchPanel.SEATS, enter = fadeIn(panelIn), exit = fadeOut(panelOut)) {
+                Box(Modifier.padding(top = TSpace.sm)) {
+                    SeatsStepper(seats = s.seats, onSeats = vm::selectSeats)
                 }
             }
         }
 
-        PrimaryButton("Search trips", vm::search, loading = s.searching, enabled = s.canSearch, icon = AppIcon.Search)
-        ErrorText(s.searchError)
+        PrimaryButton(
+            "Search trips",
+            onClick = { onSearch(s.from.trim(), s.to.trim(), s.date.toString(), s.seats) },
+            enabled = s.canSearch,
+            icon = AppIcon.Search,
+        )
     }
 }
 
@@ -327,29 +422,45 @@ private fun PickerField(
     icon: AppIcon,
     label: String,
     value: String,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+    active: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    menu: @Composable () -> Unit,
+    tag: String,
 ) {
-    Box(modifier) {
-        Row(
-            Modifier.fillMaxWidth()
-                .background(TColor.surface, RoundedCornerShape(TRadius.button))
-                .border(1.dp, TColor.border, RoundedCornerShape(TRadius.button))
-                .clickable { onExpandedChange(true) }
-                .padding(TSpace.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppIcon(icon, tint = TColor.text, modifier = Modifier.size(TSpace.lg))
-            Spacer(Modifier.width(TSpace.xs))
-            Column(Modifier.weight(1f)) {
-                Text(label, style = TText.caption)
-                Text(value, style = TText.bodyStrong, maxLines = 1)
-            }
-            AppIcon(AppIcon.ChevronDown, tint = TColor.textMuted, modifier = Modifier.size(TSpace.md))
+    Row(
+        modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(TRadius.button))
+            .background(TColor.surface, RoundedCornerShape(TRadius.button))
+            .border(1.dp, if (active) TColor.primary else TColor.border, RoundedCornerShape(TRadius.button))
+            .clickable(onClick = onClick)
+            .padding(TSpace.sm)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(icon, tint = TColor.text, modifier = Modifier.size(TSpace.lg))
+        Spacer(Modifier.width(TSpace.xs))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = TText.caption)
+            Text(value, style = TText.bodyStrong, maxLines = 1)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) { menu() }
+    }
+}
+
+/** Attached component under the Seats field: − [n seats] +. */
+@Composable
+private fun SeatsStepper(seats: Int, onSeats: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(TColor.surface, RoundedCornerShape(TRadius.card))
+            .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
+            .padding(TSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleIconButton(AppIcon.Minus, "Remove seat", onClick = { onSeats(seats - 1) }, enabled = seats > 1)
+        Spacer(Modifier.weight(1f))
+        Text(seatLabel(seats), style = TText.bodyStrong)
+        Spacer(Modifier.weight(1f))
+        CircleIconButton(AppIcon.Plus, "Add seat", onClick = { onSeats(seats + 1) }, enabled = seats < 4)
     }
 }
 
@@ -418,41 +529,6 @@ private fun NextTripCard(b: PassengerBooking) {
 }
 
 @Composable
-private fun SearchResults(results: List<SearchResult>) {
-    Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-        Text("Trips", style = TText.bodyStrong)
-        if (results.isEmpty()) {
-            Text("No trips found for that route yet.", style = TText.body.copy(color = TColor.textMuted))
-        } else {
-            results.forEach { SearchResultCard(it) }
-        }
-    }
-}
-
-@Composable
-private fun SearchResultCard(r: SearchResult) {
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            Box(
-                Modifier.size(TSpace.xl + TSpace.xs).background(TColor.primaryTint, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppIcon(AppIcon.Car, tint = TColor.primary, modifier = Modifier.size(TSpace.md))
-            }
-            Column(Modifier.weight(1f)) {
-                Text("${r.board.city} → ${r.alight.city}", style = TText.bodyStrong)
-                Text("${formatStopTime(r.board.at)} · ${r.board.name}", style = TText.caption)
-                Text("${r.driver.name} · ${r.driver.vehicle}", style = TText.caption, maxLines = 1)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(formatNaira(r.priceKobo), style = TText.bodyStrong.copy(color = TColor.primary))
-                Text(if (r.seatsLeft == 1) "1 seat left" else "${r.seatsLeft} seats left", style = TText.caption)
-            }
-        }
-    }
-}
-
-@Composable
 private fun DrivingBanner(onDrive: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
@@ -484,37 +560,67 @@ private fun TripsTab(s: DashboardState, onFindTrip: () -> Unit) {
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = TSpace.screen)
             .padding(top = TSpace.md, bottom = TSpace.lg),
-        verticalArrangement = Arrangement.spacedBy(TSpace.md),
     ) {
-        Text("My trips", style = TText.heading)
+        Text("My rides", style = TText.heading)
         ErrorText(s.error)
         if (s.bookings.isEmpty()) {
+            Spacer(Modifier.height(TSpace.md))
             Text("No trips yet. Find a seat on a trip going your way.", style = TText.body.copy(color = TColor.textMuted))
+            Spacer(Modifier.height(TSpace.md))
             SecondaryButton("Find a trip", onFindTrip)
         } else {
-            s.bookings.forEach { b -> BookingRow(b) }
-        }
-    }
-}
-
-@Composable
-private fun BookingRow(b: PassengerBooking) {
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            Column(Modifier.weight(1f)) {
-                Text("${b.board.city} → ${b.alight.city}", style = TText.bodyStrong)
-                Text(
-                    "${formatTripDay(b.board.at)} · ${formatStopTime(b.board.at)} · ${seatLabel(b.seats)}",
-                    style = TText.caption,
-                )
+            val rides = s.bookings.sortedByDescending { parseStopTime(it.board.at)?.toInstant()?.toEpochMilli() ?: 0L }
+            rides.groupBy { formatRideMonth(it.board.at) }.forEach { (month, list) ->
+                if (month.isNotBlank()) {
+                    Text(
+                        month,
+                        style = TText.bodyStrong,
+                        modifier = Modifier.padding(top = TSpace.lg, bottom = TSpace.xs),
+                    )
+                }
+                list.forEach { b -> RideRow(b) }
             }
-            Badge(b.statusLabel, statusTone(b.status))
         }
     }
 }
 
 @Composable
-private fun ProfileTab(s: DashboardState, onSignOut: () -> Unit) {
+private fun RideRow(b: PassengerBooking) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = TSpace.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(TSpace.xl + TSpace.md).background(TColor.surface, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                AppIcon(AppIcon.Car, tint = TColor.text, modifier = Modifier.size(TSpace.lg))
+            }
+            Spacer(Modifier.width(TSpace.md))
+            Column(Modifier.weight(1f)) {
+                val route = listOf(b.board.city.ifBlank { b.board.name }, b.alight.city.ifBlank { b.alight.name })
+                    .filter { it.isNotBlank() }.joinToString(" → ")
+                Text(
+                    route,
+                    style = TText.lead.copy(fontWeight = TType.bodyStrong.weight),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(formatRideWhen(b.board.at), style = TText.caption)
+            }
+            Spacer(Modifier.width(TSpace.sm))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(TSpace.xs / 2)) {
+                Text(formatNaira(b.amountKobo), style = TText.lead.copy(fontWeight = TType.bodyStrong.weight))
+                Badge(b.statusLabel, statusTone(b.status))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(TColor.border))
+    }
+}
+
+@Composable
+private fun ProfileTab(s: DashboardState, onSignOut: () -> Unit, onBecomeDriver: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .windowInsetsPadding(WindowInsets.statusBars)
@@ -537,6 +643,9 @@ private fun ProfileTab(s: DashboardState, onSignOut: () -> Unit) {
         if (s.userEmail.isNotBlank()) Text(s.userEmail, style = TText.body.copy(color = TColor.textMuted))
         if (s.userPhone.isNotBlank()) Text(s.userPhone, style = TText.body.copy(color = TColor.textMuted))
         Spacer(Modifier.height(TSpace.lg))
+        if (!s.isDriver) {
+            SecondaryButton("Become a driver", onBecomeDriver)
+        }
         SecondaryButton("Sign out", onSignOut)
     }
 }

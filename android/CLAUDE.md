@@ -7,12 +7,7 @@ Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target
 planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDING_FLOW.md`).
 The **rider dashboard** (`rider/DashboardScreen.kt` + `DashboardViewModel.kt`) is
 built against the planned-trips API: Home (Search card + next-trip card), Trips,
-Profile tabs. Its location picker (`rider/LocationSearch.kt`) is a city search over a
-local suggestion list (`nigerianCities`) until the highway stand-point search replaces
-it. Pickup points are gone from the app and the database: a trip stop now carries its
-own name, city and coordinates, and `/v1/pickup-points` no longer exists. Trip detail,
-booking/pay and the driver home/trip screens are still the old on-demand placeholders
-that call endpoints that no longer exist — the next rebuild.
+Profile tabs. Home has an attached shadcn-style 30-day calendar and a seat stepper; From/To push the map + location screen (`rider/LocationSearchScreen.kt` + `LocationSearchViewModel.kt`): the pane rises from the bottom, tapping the search bar moves it to the top as "Your route", places come from `GET /v1/places/search` with the rider's location (`rider/UserLocation.kt`) and skeleton rows. Trips is the My rides list grouped by month. Search trips pushes `rider/SearchResultsScreen.kt`. Pickup points are gone from the app and the database: a trip stop carries its own name, city and coordinates. Trip detail, booking/pay and the driver home/trip screens are still the old on-demand placeholders that call endpoints that no longer exist — the next rebuild.
 The network layer, session storage, theme and tokens are current and tested.
 
 ## Build & test — CI is the only build machine
@@ -61,15 +56,17 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
     onboarding/   Routes, splash, intro carousel, create account, email code, privacy,
                   passkey offer, login, driver ID check, your car, done screens (+ draft/validation)
     auth/         Passkeys (Credential Manager wrapper used by onboarding)
-    rider/        DashboardScreen + DashboardViewModel (rider Home/Trips/Profile);
+    rider/        DashboardScreen/ViewModel (Home/My rides/Profile), LocationSearchScreen/
+                  ViewModel, CalendarPanel, SearchResultsScreen/ViewModel, UserLocation;
                   HomeScreen/TripScreen are old placeholders (old on-demand flow)
     driver/       driver dashboard placeholders, LocationService (foreground GPS)
     model/        @Serializable data classes matching docs/api.md
     network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
     ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput, StepProgress,
                   BackButton, OrDivider), OnboardingArt.kt (hand-built vector art), Tokens.kt
-                  (generated — never edit by hand), TransporterMap.kt (MapLibre, OpenFreeMap
-                  Positron style, default attribution/logo off, manual OSM attribution label)
+                  (generated — never edit by hand), Skeleton.kt (shimmer blocks),
+                  TransporterMap.kt (MapLibre, OpenFreeMap Positron style, default
+                  attribution/logo off, manual OSM attribution label)
 
 Tests mirror this under `app/src/test/kotlin/ng/transporter/...`; shared fakes and sample
 builders live in `app/src/test/kotlin/ng/transporter/testing/Fakes.kt`.

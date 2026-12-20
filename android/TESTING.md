@@ -27,7 +27,7 @@ Decided so far:
 
 ### What is already written
 
-228 JVM tests + 1 emulator smoke test:
+262 JVM tests + 1 emulator smoke test:
 
 **Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
@@ -83,22 +83,43 @@ Decided so far:
   sections + apply, error.
 
 **Rider dashboard (planned-trips home)**
-- `model/PlannedTripsTest` (5) — date badge weekday/day, `formatTripDay`, driver vehicle
-  string, booking `isUpcoming` rules, status labels.
-- `rider/DashboardViewModelTest` (15) — load name + soonest upcoming booking (skips
-  completed/cancelled), no bookings leaves the Search card defaults, load failure;
-  location picker: prompt + prefill (not "Current location"), dismiss, city choice
-  trims and ignores blanks, city suggestions by name/state, swap labels; date + seats;
-  search dates; search sends city names (from/to/date/seats) and shows results;
-  "Current location" origin opens the From picker instead of calling the API, blank
-  destination no-op, failure keeps error, new choice clears stale results, sign out.
-- `rider/DashboardScreenTest` (13) — Search card default with 3-tab nav, next-trip card
-  below the Search card when a trip is upcoming (route, driver, pickup, ✓ Confirmed,
-  All trips), All trips → Trips tab, tab switching Home/Trips/Profile, empty trips +
-  Find a trip, Driving banner → onDrive, bolt-style location search (prompt, city
-  suggestion rows with state, filtering, fill field), free-text "Use …" row + search
-  end to end, Current location origin opens the From picker, Cancel closes without
-  changes, swap after picking, empty search results, sign out clears the session.
+- `model/PlannedTripsTest` (6) — date badge weekday/day, ride row day/time and month
+  heading, `formatTripDay`, driver vehicle string, booking `isUpcoming` rules,
+  status labels.
+- `model/PlacesTest` (2) — place subtitle (area + state, blanks and the name skipped),
+  `SearchResult.instantApproval` only for `auto`.
+- `rider/DashboardViewModelTest` (10) — load name/role + soonest upcoming booking (skips
+  completed/cancelled), no bookings leaves the Search card empty, driver role flag, load
+  failure, chooseLocation trims and enables search only with From and To, date window
+  (today..today+29 only), date labels, seats 1..4, swap, sign out.
+- `rider/DashboardScreenTest` (15) — Search card default with 3-tab nav, steering
+  wheel: non-driver tooltip (create a driver account in Profile) vs driver switch, From/To
+  call onPickLocation with the current origin, Search trips disabled until From and To are
+  set then calls onSearch with from/to/date/seats, seats attached stepper (−/+ with
+  bounds, closes on re-tap), Date attached calendar (selecting a date updates the field
+  and closes), swap, next-trip card, All trips → Trips tab, My rides tab (month
+  headings, route, price, status; Become a driver for non-drivers only), tabs, empty
+  trips + Find a trip, Driving banner → onDrive, sign out.
+- `rider/CalendarTest` (3) — Sunday-first month cells, months touching the 30-day
+  window (25 Dec → Dec + Jan; 1 Dec → Dec only; 31 Jan → Jan + Feb + Mar), window bounds.
+- `rider/CalendarPanelTest` (4) — first month disables days before today (prev arrow
+  disabled), next month shows only days up to the window end (next arrow disabled),
+  paging back, nothing picked before a tap.
+- `rider/LocationSearchViewModelTest` (10) — starts in its field with nothing listed,
+  <2 characters does not search, debounce + rider lat/lng passed to the API, new query
+  cancels the old one, failure message + retry, choosing From switches to To and clears
+  the query, choosing To finishes with both places, origin arg shown and returned,
+  clearQuery cancels the pending search.
+- `rider/LocationSearchScreenTest` (9) — map pane slides in with only the search bar
+  until tapped, tapping it opens "Your route" (close, origin row, field, clear, show
+  map), skeletons while the gated search runs, From → "Where to?" with the origin row,
+  To → onPicked, Back on the map and Close on Your route call onBack, Show map collapses
+  (system-style), Clear search empties the field, error + Try again, empty result.
+- `rider/SearchResultsViewModelTest` (3) — loads with from/to/date/seats and title,
+  failure message, retry.
+- `rider/SearchResultsScreenTest` (5) — skeleton cards then trip cards (time window,
+  driver · seats left, price, Instant approval badge only on auto), back and close call
+  onBack, error + Try again, empty state + Change search.
 
 **Older dashboard screens (placeholders until the dashboard rebuild)**
 - `rider/HomeViewModelTest` (14), `rider/TripViewModelTest` (7),

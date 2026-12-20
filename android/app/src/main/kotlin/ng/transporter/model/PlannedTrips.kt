@@ -78,12 +78,15 @@ data class BookingsResponse(val bookings: List<PassengerBooking> = emptyList())
 @Serializable
 data class SearchResult(
     @SerialName("trip_id") val tripId: String = "",
+    val approval: String = "manual", // "manual" or "auto"
     val board: PlannedStop = PlannedStop(),
     val alight: PlannedStop = PlannedStop(),
     val driver: PlannedDriverCard = PlannedDriverCard(),
     @SerialName("seats_left") val seatsLeft: Int = 0,
     @SerialName("price_kobo") val priceKobo: Long = 0,
-)
+) {
+    val instantApproval: Boolean get() = approval == "auto"
+}
 
 @Serializable
 data class SearchResultsResponse(val results: List<SearchResult> = emptyList())
@@ -103,6 +106,16 @@ fun formatWeekday(iso: String): String =
 fun formatDayOfMonth(iso: String): String =
     parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())
         ?.format(DateTimeFormatter.ofPattern("d", Locale.ENGLISH)) ?: ""
+
+/** "21 Dec, 07:30" for a ride row in My rides, in the device's time zone. */
+fun formatRideWhen(iso: String): String =
+    parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())
+        ?.format(DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)) ?: ""
+
+/** "December 2026" month heading for a ride row, in the device's time zone. */
+fun formatRideMonth(iso: String): String =
+    parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())
+        ?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)) ?: ""
 
 /** "Today", "Tomorrow" or "Thu 10 Dec · in 2 days". */
 fun formatTripDay(iso: String, today: LocalDate = LocalDate.now()): String {

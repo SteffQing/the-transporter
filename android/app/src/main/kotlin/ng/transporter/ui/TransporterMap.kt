@@ -22,6 +22,7 @@ import ng.transporter.model.LatLng
 import ng.transporter.model.PickupPoint
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng as MlLatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
@@ -56,6 +57,7 @@ fun TransporterMap(
     modifier: Modifier = Modifier,
     selectedIds: Set<Long> = emptySet(),
     driver: LatLng? = null,
+    center: LatLng? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -87,7 +89,8 @@ fun TransporterMap(
                 getMapAsync { map ->
                     map.uiSettings.setAttributionEnabled(false)
                     map.uiSettings.setLogoEnabled(false)
-                    map.cameraPosition = CameraPosition.Builder().target(LOKOJA).zoom(12.5).build()
+                    val start = center?.let { MlLatLng(it.lat, it.lng) } ?: LOKOJA
+                    map.cameraPosition = CameraPosition.Builder().target(start).zoom(12.5).build()
                     map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
                         style.addSource(GeoJsonSource("points"))
                         style.addSource(GeoJsonSource("driver"))
@@ -116,10 +119,11 @@ fun TransporterMap(
         )
     }
 
-    LaunchedEffect(points, selectedIds, driver) {
+    LaunchedEffect(points, selectedIds, driver, center) {
         holder.points = points
         holder.selected = selectedIds
         holder.driver = driver
+        holder.center = center
         holder.render()
     }
 }
@@ -129,9 +133,17 @@ private class MapHolder {
     var points: List<PickupPoint> = emptyList()
     var selected: Set<Long> = emptySet()
     var driver: LatLng? = null
+    var center: LatLng? = null
+    private var cameraCenter: LatLng? = null
 
     fun render() {
         val style = map?.style ?: return
+        center?.let { c ->
+            if (c != cameraCenter) {
+                cameraCenter = c
+                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(MlLatLng(c.lat, c.lng), 12.5))
+            }
+        }
         val shown = if (selected.isEmpty()) points else points.filter { it.id in selected }
         style.getSourceAs<GeoJsonSource>("points")?.setGeoJson(
             FeatureCollection.fromFeatures(shown.map { Feature.fromGeometry(Point.fromLngLat(it.lng, it.lat)) })

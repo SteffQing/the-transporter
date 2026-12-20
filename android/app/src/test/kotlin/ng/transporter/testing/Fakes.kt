@@ -15,6 +15,7 @@ import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
 import ng.transporter.model.PickupPoint
+import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.ServerEvent
@@ -236,6 +237,9 @@ class FakeTransporterApi : TransporterApi {
     var onStartNin: suspend () -> NinLink = { NinLink("https://kyc.example/check", "2026-12-19T12:00:00Z") }
     var onMe: suspend () -> User = { testUser() }
     var onUpdateMe: suspend (UpdateMeBody) -> User = { testUser() }
+    var onSearchPlaces: suspend (String, Double?, Double?) -> PlaceSearchResponse = { _, _, _ ->
+        PlaceSearchResponse()
+    }
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
     var onSearchTrips: suspend (String, String, String, Int) -> SearchResultsResponse = { _, _, _, _ ->
         SearchResultsResponse()
@@ -279,6 +283,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun acceptConsent(body: ConsentBody) = onAcceptConsent(body)
     override suspend fun me(): User = onMe()
     override suspend fun updateMe(body: UpdateMeBody): User = onUpdateMe(body)
+    override suspend fun searchPlaces(q: String, lat: Double?, lng: Double?): PlaceSearchResponse =
+        onSearchPlaces(q, lat, lng)
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,
