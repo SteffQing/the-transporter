@@ -139,7 +139,7 @@ fun DashboardScreen(
     val s by vm.state.collectAsStateWithLifecycle()
     var tabName by rememberSaveable { mutableStateOf(DashboardTab.HOME.name) }
     val tab = DashboardTab.valueOf(tabName)
-    var driverMode by rememberSaveable { mutableStateOf(false) }
+    var driverMode by rememberSaveable(s.role) { mutableStateOf(s.isDriver) }
     val reduced = LocalReducedMotion.current
     val greeting = remember { greetingFor(LocalTime.now().hour) }
 
@@ -227,6 +227,7 @@ private fun HomeTab(
                 }
                 SteeringWheelButton(
                     isDriver = s.isDriver,
+                    driverMode = driverMode,
                     onSwitchToDriver = onSwitchToDriver,
                 )
             }
@@ -269,7 +270,7 @@ private fun DriverWorkspaceSection() {
 }
 
 @Composable
-private fun SteeringWheelButton(isDriver: Boolean, onSwitchToDriver: () -> Unit) {
+private fun SteeringWheelButton(isDriver: Boolean, driverMode: Boolean, onSwitchToDriver: () -> Unit) {
     var tipVisible by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     Box {
@@ -281,7 +282,7 @@ private fun SteeringWheelButton(isDriver: Boolean, onSwitchToDriver: () -> Unit)
                 }
                 .pressFeedback(interaction)
                 .semantics {
-                    contentDescription = if (isDriver) "Switch to driving" else "Become a driver"
+                    contentDescription = if (!isDriver) "Become a driver" else if (driverMode) "Switch to riding" else "Switch to driving"
                 },
             contentAlignment = Alignment.Center,
         ) {
