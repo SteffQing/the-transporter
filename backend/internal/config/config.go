@@ -71,6 +71,12 @@ type Config struct {
 	PasskeyRPName  string
 	PasskeyOrigins string // comma-separated
 
+	// Routing (driver ETA to the pickup point). ORS_API_KEY is the
+	// OpenRouteService key; an empty RoutingBaseURL means the hosted ORS API.
+	// Setting RoutingBaseURL points routing at the self-hosted OSRM service.
+	ORSAPIKey      string
+	RoutingBaseURL string
+
 	// Error tracking. Empty DSN disables Sentry.
 	SentryDSN string
 	Release   string
@@ -117,6 +123,8 @@ func Load() (Config, error) {
 		PasskeyRPID:      get("PASSKEY_RP_ID", "localhost"),
 		PasskeyRPName:    get("PASSKEY_RP_NAME", "Transporter"),
 		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),
+		ORSAPIKey:        get("ORS_API_KEY", ""),
+		RoutingBaseURL:   get("ROUTING_BASE_URL", ""),
 		SentryDSN:        get("SENTRY_DSN", ""),
 		Release:          get("RELEASE", "dev"),
 	}
