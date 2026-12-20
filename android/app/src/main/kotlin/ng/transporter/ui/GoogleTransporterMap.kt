@@ -8,6 +8,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.JavascriptInterface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.viewinterop.AndroidView
 import ng.transporter.app.BuildConfig
 import ng.transporter.model.LatLng
@@ -53,6 +56,7 @@ internal fun GoogleTransporterMap(
         WebView(context).apply {
             setBackgroundColor(Color.TRANSPARENT)
             settings.javaScriptEnabled = true
+            addJavascriptInterface(statusBridge, "TransporterMapBridge")
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -73,6 +77,20 @@ internal fun GoogleTransporterMap(
         }
     }
     var pageReady by remember(webView) { mutableStateOf(false) }
+    var mapStatus by remember(webView) { mutableStateOf("Google Maps loading") }
+
+    val statusBridge = remember(webView) {
+        object {
+            @JavascriptInterface fun onMapTilesLoaded() {
+                webView.post { mapStatus = "Google Maps tiles loaded" }
+                Log.i(TAG, "Google Maps tiles loaded")
+            }
+            @JavascriptInterface fun onMapError(message: String) {
+                webView.post { mapStatus = "Google Maps error: $message" }
+                Log.e(TAG, "Google Maps error: $message")
+            }
+        }
+    }
 
     DisposableEffect(webView) {
         webView.webViewClient = object : WebViewClient() {
@@ -81,7 +99,9 @@ internal fun GoogleTransporterMap(
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                Log.w(TAG, "map resource failed: ${request.url} (${error.errorCode}) ${error.description}")
+                val message = "Resource failed: ${request.url} (${error.errorCode}) ${error.description}"
+                Log.w(TAG, message)
+                mapStatus = "Google Maps resource error"
             }
         }
         webView.loadDataWithBaseURL(
@@ -99,7 +119,7 @@ internal fun GoogleTransporterMap(
         }
     }
 
-    AndroidView(factory = { webView }, modifier = modifier)
+    AndroidView(factory = { webView }, modifier = modifier.semantics { contentDescription = mapStatus })
     LaunchedEffect(pageReady, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination) {
         if (pageReady) {
             // The page keeps the payload until the Maps API has initialised, so
