@@ -100,6 +100,9 @@ func (s *store) search(ctx context.Context, q SearchQuery, from, to time.Time) (
 		toLat, toLng = *q.ToLat, *q.ToLng
 	}
 	pickupRadiusM := q.SearchRadiusKm * 1000
+	if q.SearchRadiusKm <= 0 {
+		pickupRadiusM = stopMatchRadiusM
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (t.id) t.id, b.seq, a.seq
 		FROM trips t
