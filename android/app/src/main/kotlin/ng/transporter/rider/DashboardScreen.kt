@@ -133,7 +133,6 @@ fun DashboardScreen(
     onDrive: () -> Unit,
     onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
-    onSwitchToDriver: () -> Unit = {},
     vm: DashboardViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -167,10 +166,7 @@ fun DashboardScreen(
                         onSearch = onSearch,
                         onPickLocation = onPickLocation,
                         driverMode = driverMode,
-                        onSwitchToDriver = {
-                            if (s.isDriver) driverMode = !driverMode
-                            onSwitchToDriver()
-                        },
+                        onSwitchToDriver = { if (s.isDriver) driverMode = !driverMode },
                     )
                     DashboardTab.TRIPS -> TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
                     DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
