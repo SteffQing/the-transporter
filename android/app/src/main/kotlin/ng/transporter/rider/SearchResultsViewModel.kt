@@ -4,10 +4,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ng.transporter.model.RouteResponse
 import ng.transporter.model.SearchResult
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
@@ -25,6 +28,10 @@ data class SearchResultsState(
     val toLng: Double? = null,
     val loading: Boolean = true,
     val results: List<SearchResult> = emptyList(),
+    val selectedTrip: SearchResult? = null,
+    val selectedRoute: RouteResponse? = null,
+    val routeLoading: Boolean = false,
+    val routeError: String? = null,
     val error: String? = null,
 ) {
     /** "Abuja to Lokoja" for the summary pill, like the booking mock. */
@@ -50,6 +57,7 @@ class SearchResultsViewModel @Inject constructor(
         ),
     )
     val state: StateFlow<SearchResultsState> = _state
+    private var routeJob: Job? = null
 
     init { load() }
 
@@ -57,6 +65,36 @@ class SearchResultsViewModel @Inject constructor(
         if (km !in listOf(25, 50, 75, 100) || km == _state.value.searchRadiusKm) return
         _state.update { it.copy(searchRadiusKm = km) }
         load()
+    }
+
+    fun selectTrip(result: SearchResult) {
+        routeJob?.cancel()
+        _state.update { it.copy(selectedTrip = result, selectedRoute = null, routeLoading = true, routeError = null) }
+        if (!result.board.hasCoords || !result.alight.hasCoords) {
+            _state.update { it.copy(routeLoading = false, routeError = "This driver's route doesn't have enough location data to show meeting points.") }
+            return
+        }
+        routeJob = viewModelScope.launch {
+            try {
+                val route = api.route(result.board.lat, result.board.lng, result.alight.lat, result.alight.lng)
+                _state.update {
+                    if (it.selectedTrip?.tripId == result.tripId) it.copy(selectedRoute = route, routeLoading = false, routeError = null)
+                    else it
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    if (it.selectedTrip?.tripId == result.tripId) it.copy(routeLoading = false, routeError = e.userMessage())
+                    else it
+                }
+            }
+        }
+    }
+
+    fun clearSelectedTrip() {
+        routeJob?.cancel()
+        _state.update { it.copy(selectedTrip = null, selectedRoute = null, routeLoading = false, routeError = null) }
     }
 
     fun load() = viewModelScope.launch {
