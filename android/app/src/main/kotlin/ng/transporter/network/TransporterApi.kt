@@ -142,6 +142,7 @@ interface TransporterApi {
     val notes: String = "",
     val approval: String = "manual",
     @SerialName("route_index") val routeIndex: Int = 0,
+    @SerialName("route_id") val routeId: String = "",
 )
 @Serializable data class CancelBody(val reason: String = "")
 @Serializable data class LatLngBody(val lat: Double, val lng: Double)
