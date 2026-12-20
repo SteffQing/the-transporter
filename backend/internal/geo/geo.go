@@ -56,7 +56,9 @@ const photonDemoURL = "https://photon.komoot.io"
 func NewProvider(provider, googleAPIKey, orsAPIKey, photonBaseURL string) Geocoder {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "google":
-		if strings.TrimSpace(googleAPIKey) == "" { return nil }
+		if strings.TrimSpace(googleAPIKey) == "" {
+			return nil
+		}
 		return NewGooglePlaces(googleAPIKey)
 	case "photon":
 		if strings.TrimSpace(photonBaseURL) == "" || strings.EqualFold(strings.TrimRight(strings.TrimSpace(photonBaseURL), "/"), photonDemoURL) {

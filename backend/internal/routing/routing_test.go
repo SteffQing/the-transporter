@@ -283,9 +283,9 @@ func TestOverpassNearestOnRouteRejectsNearbyRoadsOutsideCorridor(t *testing.T) {
 }
 
 type fakeCorridorSnapper struct {
-	calls int
+	calls  int
 	stands map[string]Stand
-	route []Point
+	route  []Point
 }
 
 func (f *fakeCorridorSnapper) Nearest(_ context.Context, lat, lng float64) (Stand, bool) {

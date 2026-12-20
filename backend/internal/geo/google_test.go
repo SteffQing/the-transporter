@@ -25,13 +25,15 @@ func TestGooglePlacesSearchUsesFieldMaskAndReturnsCoordinates(t *testing.T) {
 	// Point the provider at the test server without exposing a production URL in tests.
 	original := googlePlacesURL
 	googlePlacesURL = srv.URL
-	defer func(){ googlePlacesURL = original }()
+	defer func() { googlePlacesURL = original }()
 	got, err := p.Search(context.Background(), "FUT Minna", 8, nil, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if key != "test-key" || !strings.Contains(mask, "places.location") || !strings.Contains(body, "FUT Minna") {
 		t.Fatalf("headers/body: key=%q mask=%q body=%q", key, mask, body)
 	}
-	if len(got)!=1 || got[0].Name!="Federal University of Technology Minna" || got[0].Lat!=9.52 || got[0].Lng!=6.45 || got[0].Kind!="School" {
+	if len(got) != 1 || got[0].Name != "Federal University of Technology Minna" || got[0].Lat != 9.52 || got[0].Lng != 6.45 || got[0].Kind != "School" {
 		t.Fatalf("places = %+v", got)
 	}
 }

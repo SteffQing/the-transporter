@@ -29,9 +29,14 @@ func NewGooglePlaces(apiKey string) *GooglePlaces {
 
 type googleTextSearchResponse struct {
 	Places []struct {
-		DisplayName struct { Text string `json:"text"` } `json:"displayName"`
+		DisplayName struct {
+			Text string `json:"text"`
+		} `json:"displayName"`
 		FormattedAddress string `json:"formattedAddress"`
-		Location struct { Latitude float64 `json:"latitude"`; Longitude float64 `json:"longitude"` } `json:"location"`
+		Location         struct {
+			Latitude  float64 `json:"latitude"`
+			Longitude float64 `json:"longitude"`
+		} `json:"location"`
 		Types []string `json:"types"`
 	} `json:"places"`
 }
@@ -44,24 +49,36 @@ func (g *GooglePlaces) Search(ctx context.Context, q string, limit int, lat, lng
 	_ = lng
 	raw, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, googlePlacesURL, bytes.NewReader(raw))
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Goog-Api-Key", g.APIKey)
 	req.Header.Set("X-Goog-FieldMask", "places.displayName,places.formattedAddress,places.location,places.types")
 	resp, err := g.Client.Do(req)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { return nil, fmt.Errorf("Google Places: status %d", resp.StatusCode) }
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Google Places: status %d", resp.StatusCode)
+	}
 	var parsed googleTextSearchResponse
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil { return nil, err }
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return nil, err
+	}
 	out := make([]Place, 0, len(parsed.Places))
 	for _, p := range parsed.Places {
 		name := strings.TrimSpace(p.DisplayName.Text)
-		if name == "" { continue }
+		if name == "" {
+			continue
+		}
 		area, state := addressParts(p.FormattedAddress)
 		kind := "Landmark"
-		if len(p.Types) > 0 { kind = googlePlaceKind(p.Types[0]) }
-		out = append(out, Place{Name:name, Area:area, State:state, Kind:kind, Lat:p.Location.Latitude, Lng:p.Location.Longitude})
+		if len(p.Types) > 0 {
+			kind = googlePlaceKind(p.Types[0])
+		}
+		out = append(out, Place{Name: name, Area: area, State: state, Kind: kind, Lat: p.Location.Latitude, Lng: p.Location.Longitude})
 	}
 	return out, nil
 }
@@ -74,54 +91,93 @@ func (g *GooglePlaces) Reverse(ctx context.Context, lat, lng float64) (Place, er
 	q.Set("language", "en")
 	u.RawQuery = q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil { return Place{}, err }
+	if err != nil {
+		return Place{}, err
+	}
 	resp, err := g.Client.Do(req)
-	if err != nil { return Place{}, err }
+	if err != nil {
+		return Place{}, err
+	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { return Place{}, fmt.Errorf("Google Geocoding: status %d", resp.StatusCode) }
+	if resp.StatusCode != http.StatusOK {
+		return Place{}, fmt.Errorf("Google Geocoding: status %d", resp.StatusCode)
+	}
 	var parsed struct {
-		Status string `json:"status"`
+		Status  string `json:"status"`
 		Results []struct {
-			FormattedAddress string `json:"formatted_address"`
-			AddressComponents []struct { LongName string `json:"long_name"`; Types []string `json:"types"` } `json:"address_components"`
+			FormattedAddress  string `json:"formatted_address"`
+			AddressComponents []struct {
+				LongName string   `json:"long_name"`
+				Types    []string `json:"types"`
+			} `json:"address_components"`
 		} `json:"results"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil { return Place{}, err }
-	if parsed.Status != "OK" || len(parsed.Results)==0 { return Place{}, nil }
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		return Place{}, err
+	}
+	if parsed.Status != "OK" || len(parsed.Results) == 0 {
+		return Place{}, nil
+	}
 	area, state := "", ""
 	for _, c := range parsed.Results[0].AddressComponents {
 		for _, t := range c.Types {
-			switch t { case "locality": if area=="" { area=c.LongName }; case "administrative_area_level_1": state=c.LongName }
+			switch t {
+			case "locality":
+				if area == "" {
+					area = c.LongName
+				}
+			case "administrative_area_level_1":
+				state = c.LongName
+			}
 		}
 	}
 	name := area
-	if name=="" { name=parsed.Results[0].FormattedAddress }
-	return Place{Name:name, Area:area, State:state, Kind:"Area", Lat:lat, Lng:lng}, nil
+	if name == "" {
+		name = parsed.Results[0].FormattedAddress
+	}
+	return Place{Name: name, Area: area, State: state, Kind: "Area", Lat: lat, Lng: lng}, nil
 }
 
 func addressParts(address string) (area, state string) {
 	parts := strings.Split(address, ",")
-	for i := len(parts)-1; i >= 0; i-- {
+	for i := len(parts) - 1; i >= 0; i-- {
 		p := strings.TrimSpace(parts[i])
-		if strings.EqualFold(p, "Nigeria") { continue }
-		if state == "" { state = strings.TrimSpace(strings.TrimSuffix(p, " State")) }
-		if area == "" && i < len(parts)-1 { area = p }
+		if strings.EqualFold(p, "Nigeria") {
+			continue
+		}
+		if state == "" {
+			state = strings.TrimSpace(strings.TrimSuffix(p, " State"))
+		}
+		if area == "" && i < len(parts)-1 {
+			area = p
+		}
 	}
 	return
 }
 
 func googlePlaceKind(t string) string {
 	switch t {
-	case "university", "school", "secondary_school", "primary_school": return "School"
-	case "bus_station", "transit_station": return "Bus station"
-	case "airport": return "Airport"
-	case "hospital", "doctor": return "Hospital"
-	case "mosque", "church": return "Place of worship"
-	case "market", "shopping_mall", "supermarket": return "Market"
-	case "gas_station": return "Fuel station"
-	case "police": return "Police station"
-	case "restaurant": return "Restaurant"
-	case "lodging": return "Hotel"
-	default: return "Landmark"
+	case "university", "school", "secondary_school", "primary_school":
+		return "School"
+	case "bus_station", "transit_station":
+		return "Bus station"
+	case "airport":
+		return "Airport"
+	case "hospital", "doctor":
+		return "Hospital"
+	case "mosque", "church":
+		return "Place of worship"
+	case "market", "shopping_mall", "supermarket":
+		return "Market"
+	case "gas_station":
+		return "Fuel station"
+	case "police":
+		return "Police station"
+	case "restaurant":
+		return "Restaurant"
+	case "lodging":
+		return "Hotel"
+	default:
+		return "Landmark"
 	}
 }

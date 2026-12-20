@@ -186,11 +186,11 @@ func haversineM(lat1, lng1, lat2, lng2 float64) float64 {
 const stopMatchRadiusM = 25000
 
 type SearchQuery struct {
-	FromCity string `json:"from_city"`
-	ToCity   string `json:"to_city"`
-	Date     string `json:"date"` // YYYY-MM-DD, Lagos time
-	Seats    int    `json:"seats"`
-	SearchRadiusKm int `json:"search_radius_km"` // pickup search horizon; destination matching stays fixed
+	FromCity       string `json:"from_city"`
+	ToCity         string `json:"to_city"`
+	Date           string `json:"date"` // YYYY-MM-DD, Lagos time
+	Seats          int    `json:"seats"`
+	SearchRadiusKm int    `json:"search_radius_km"` // pickup search horizon; destination matching stays fixed
 	// Optional coordinates of the places the passenger picked. When set, stops
 	// within stopMatchRadiusM also match (in addition to the city names).
 	FromLat, FromLng *float64 `json:"-"`

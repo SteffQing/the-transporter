@@ -23,14 +23,16 @@ func TestGoogleRoutesRequestsTrafficAwareRoute(t *testing.T) {
 	defer srv.Close()
 	old := googleRoutesURL
 	googleRoutesURL = srv.URL
-	defer func(){ googleRoutesURL = old }()
+	defer func() { googleRoutesURL = old }()
 	g := NewGoogleRoutes("routes-key", srv.Client())
 	got, err := g.Route(context.Background(), 7.80, 6.74, 9.61, 6.55)
-	if err != nil { t.Fatal(err) }
-	if key!="routes-key" || !strings.Contains(mask,"routes.duration") || !strings.Contains(body,"TRAFFIC_AWARE") {
-		t.Fatalf("request key=%q mask=%q body=%q",key,mask,body)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got.DistanceM!=322457 || got.DurationS!=12893 || len(got.Geometry)!=2 {
-		t.Fatalf("route = %+v",got)
+	if key != "routes-key" || !strings.Contains(mask, "routes.duration") || !strings.Contains(body, "TRAFFIC_AWARE") {
+		t.Fatalf("request key=%q mask=%q body=%q", key, mask, body)
+	}
+	if got.DistanceM != 322457 || got.DurationS != 12893 || len(got.Geometry) != 2 {
+		t.Fatalf("route = %+v", got)
 	}
 }

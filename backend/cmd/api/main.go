@@ -137,7 +137,7 @@ func run() error {
 	if strings.EqualFold(cfg.RoutingProvider, "google") && cfg.RoutesAPIKey == "" {
 		return errors.New("ROUTING_PROVIDER=google requires GOOGLE_ROUTES_API_KEY")
 	}
-// Route providers snap selected coordinates to their own road network.
+	// Route providers snap selected coordinates to their own road network.
 	// The retired pickup-point feature no longer needs a separate Overpass snap.
 	routeSvc := routing.NewService(router, nil)
 	consents := consent.NewService(pool)

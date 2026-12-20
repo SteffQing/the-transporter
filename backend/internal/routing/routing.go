@@ -78,7 +78,7 @@ func NewRouter(orsAPIKey, routingBaseURL string, client *http.Client) Router {
 	return nil
 }
 
- // NewRouterWithProvider selects a routing engine independently of map and places providers.
+// NewRouterWithProvider selects a routing engine independently of map and places providers.
 func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL string, client *http.Client) Router {
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}

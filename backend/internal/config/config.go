@@ -138,7 +138,7 @@ func Load() (Config, error) {
 		PasskeyRPID:      get("PASSKEY_RP_ID", "localhost"),
 		PasskeyRPName:    get("PASSKEY_RP_NAME", "Transporter"),
 		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),
-		PlacesProvider:  get("PLACES_PROVIDER", "pelias"),
+		PlacesProvider:   get("PLACES_PROVIDER", "pelias"),
 		PlacesAPIKey:     get("GOOGLE_PLACES_API_KEY", ""),
 		RoutingProvider:  get("ROUTING_PROVIDER", "ors"),
 		RoutesAPIKey:     get("GOOGLE_ROUTES_API_KEY", ""),
