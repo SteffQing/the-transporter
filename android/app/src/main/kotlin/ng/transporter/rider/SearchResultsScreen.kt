@@ -215,6 +215,7 @@ private fun SelectedTripPreview(
         ) {
             TransporterMap(
                 points = emptyList(),
+                center = requestedOrigin,
                 routeOrigin = if (route != null) adjustedPickup else null,
                 routeDestination = if (route != null) adjustedDropoff else null,
                 route = route?.geometry?.map { LatLng(it.lat, it.lng) } ?: emptyList(),
