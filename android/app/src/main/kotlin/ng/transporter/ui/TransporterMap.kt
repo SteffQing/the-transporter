@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import ng.transporter.app.BuildConfig
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -73,6 +74,10 @@ fun TransporterMap(
     routeDestination: LatLng? = null,
     route: List<LatLng> = emptyList(),
 ) {
+    if (BuildConfig.MAP_PROVIDER == "google") {
+        GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route)
+        return
+    }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
