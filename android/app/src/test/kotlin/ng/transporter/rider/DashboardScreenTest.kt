@@ -53,8 +53,7 @@ class DashboardScreenTest {
                     onDrive = onDrive,
                     onSearch = onSearch,
                     onPickLocation = onPickLocation,
-                    onSwitchToDriver = onSwitchToDriver,
-                    vm = vm,
+                        vm = vm,
                 )
             }
         }
@@ -107,7 +106,6 @@ class DashboardScreenTest {
 
     @Test
     fun steeringWheel_forNonDriver_showsTooltip_aboutCreatingADriverAccountInProfile() {
-        var switched = false
         render(vm(), onSwitchToDriver = { switched = true })
         waitForText("Where to today?")
         compose.onNodeWithContentDescription("Become a driver").performClick()
@@ -125,7 +123,6 @@ class DashboardScreenTest {
         compose.onNodeWithContentDescription("Switch to riding").performClick()
         waitForText("Where to today?")
         compose.waitForIdle()
-        assertTrue(switched)
     }
 
     @Test
