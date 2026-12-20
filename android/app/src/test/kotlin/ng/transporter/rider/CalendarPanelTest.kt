@@ -1,7 +1,7 @@
 package ng.transporter.rider
 
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -38,10 +38,10 @@ class CalendarPanelTest {
         var picked: LocalDate? = null
         render { picked = it }
         compose.onNodeWithText("December 2026").assertExists()
-        compose.onNodeWithContentDescription("Previous month").assertHasNoClickAction()
-        compose.onNodeWithContentDescription("Next month").assertHasClickAction()
-        compose.onNodeWithText("24").assertHasNoClickAction()
-        compose.onNodeWithText("25").assertHasClickAction().performClick()
+        compose.onNodeWithContentDescription("Previous month").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Next month").assertIsEnabled()
+        compose.onNodeWithText("24").assertIsNotEnabled()
+        compose.onNodeWithText("25").assertIsEnabled().performClick()
         assertEquals(today, picked)
     }
 
@@ -51,10 +51,10 @@ class CalendarPanelTest {
         render { picked = it }
         compose.onNodeWithContentDescription("Next month").performClick()
         compose.onNodeWithText("January 2027").assertExists()
-        compose.onNodeWithContentDescription("Previous month").assertHasClickAction()
-        compose.onNodeWithContentDescription("Next month").assertHasNoClickAction()
-        compose.onNodeWithText("24").assertHasNoClickAction()
-        compose.onNodeWithText("23").assertHasClickAction().performClick()
+        compose.onNodeWithContentDescription("Previous month").assertIsEnabled()
+        compose.onNodeWithContentDescription("Next month").assertIsNotEnabled()
+        compose.onNodeWithText("24").assertIsNotEnabled()
+        compose.onNodeWithText("23").assertIsEnabled().performClick()
         assertEquals(LocalDate.of(2027, 1, 23), picked)
     }
 

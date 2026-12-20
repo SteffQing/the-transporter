@@ -1,7 +1,6 @@
 package ng.transporter.rider
 
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -167,7 +166,7 @@ class DashboardScreenTest {
         compose.onNodeWithTag("seats_field").assertHasClickAction()
         compose.onNodeWithTag("seats_field").performClick()
         compose.onNodeWithContentDescription("Add seat").assertExists()
-        compose.onNodeWithContentDescription("Remove seat").assertHasNoClickAction()
+        compose.onNodeWithContentDescription("Remove seat").assertIsNotEnabled()
 
         compose.onNodeWithContentDescription("Add seat").performClick()
         compose.onNodeWithContentDescription("Add seat").performClick()
@@ -182,7 +181,7 @@ class DashboardScreenTest {
         compose.onNodeWithContentDescription("Add seat").performClick()
         compose.waitForIdle()
         assertEquals(4, vm.state.value.seats)
-        compose.onNodeWithContentDescription("Add seat").assertHasNoClickAction()
+        compose.onNodeWithContentDescription("Add seat").assertIsNotEnabled()
 
         // Tapping the field again closes the attached component.
         compose.onNodeWithTag("seats_field").performClick()
