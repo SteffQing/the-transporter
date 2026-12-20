@@ -44,7 +44,7 @@ object Routes {
         "rider/search?from=${enc(from)}&to=${enc(to)}&date=$date&seats=$seats" +
             "&fromLat=${fromLat ?: ""}&fromLng=${fromLng ?: ""}&toLat=${toLat ?: ""}&toLng=${toLng ?: ""}"
     const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
-    const val DRIVER_HOME = "driver/home"
+    const val DRIVER_HOME = RIDER_HOME
     const val DRIVER_TRIP_PATTERN = "driver/trip/{id}"
 
     // What comes after email verification (and after the optional passkey offer).

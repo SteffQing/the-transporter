@@ -1,5 +1,21 @@
 # Android app — working notes
 
+# Current product architecture (20 Dec 2026)
+
+- One native Android app: Kotlin + Jetpack Compose. Do not use Expo or create separate rider/driver mobile apps.
+- Both account roles enter the same rider/DashboardScreen.kt. Role-specific sections belong in this shared dashboard and should be conditionally shown/hidden; do not create a second home screen for drivers.
+- rider/HomeScreen.kt was the retired on-demand screen and has been deleted. Do not restore its pickup-point/fare-quote/wallet request flow.
+- driver/DriverHomeScreen.kt is not the home destination. Its old online/offer dispatch model is not the planned-journey product; do not wire it back into navigation.
+- The driver workspace section in the shared dashboard is intentionally a foundation only. Build planned-trip publishing, passenger requests and trip management against the driver's pre-planned route, not on-demand dispatch.
+
+## Design-token enforcement
+
+- packages/tokens/tokens.json is the only source of truth for visual values: colours, gradient definitions and stops, typography, radii, spacing, touch targets, motion and reusable component dimensions.
+- Never hard-code Brush.linearGradient, gradient stop colours, Color(...), 300.dp, arbitrary dp/sp dimensions, radii or motion durations in a screen. Add a named token first, regenerate with the token build script, and use the generated T* constant.
+- If a value is a one-off layout measurement (such as the intro illustration height), add a descriptive token rather than disguising it as a spacing multiplier.
+- Gradients are allowed only when the design calls for them; their stops must always come from tokens.json and be consumed through TGradient/gradientBrush().
+
+
 One app for passengers and drivers: Gradle module `:app`, package root `ng.transporter`.
 Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target 35, Java 17.
 

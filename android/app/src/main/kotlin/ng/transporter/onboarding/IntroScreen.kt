@@ -65,6 +65,7 @@ import ng.transporter.ui.RoleIcon
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TMotion
 import ng.transporter.ui.TRadius
+import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TTouch
@@ -331,7 +332,7 @@ private fun ShareSlide(page: Int, pagerState: PagerState, reduced: Boolean, reve
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         RevealOnFirstView(page, 0, revealed, reduced) {
             ParallaxIllustration(page, pagerState, reduced) {
-                IntroMapArt(Modifier.fillMaxWidth().height(300.dp))
+                IntroMapArt(Modifier.fillMaxWidth().height(TSize.introIllustrationHeight))
             }
         }
         Spacer(Modifier.height(TSpace.lg))

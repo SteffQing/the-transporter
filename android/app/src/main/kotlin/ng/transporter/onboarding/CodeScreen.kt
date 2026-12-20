@@ -22,7 +22,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.ui.BackButton
@@ -52,7 +51,7 @@ fun CodeScreen(
     ScreenColumn(Modifier.verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.md)) {
             BackButton(onBack)
-            if (mode == Routes.MODE_SIGNUP) {
+            if (mode == Routes.MODE_SIGNUP && !s.signupRetryPending) {
                 StepProgress(current = 2, total = totalSteps, modifier = Modifier.weight(1f))
             }
         }
@@ -60,53 +59,63 @@ fun CodeScreen(
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { EnvelopeArt() }
         Spacer(Modifier.height(TSpace.sm))
         Text(
-            "Check Your Email",
+            if (s.signupRetryPending) "Finish Setting Up" else "Check Your Email",
             style = TText.heading,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
             buildAnnotatedString {
-                append("Enter the 6-digit code we sent to ")
-                withStyle(SpanStyle(fontWeight = FontWeight(600), color = TColor.text)) { append(email) }
+                if (s.signupRetryPending) {
+                    append("Your email address is verified. We still need to save your profile and privacy consent.")
+                } else {
+                    append("Enter the 6-digit code we sent to ")
+                    withStyle(SpanStyle(fontWeight = FontWeight(600), color = TColor.text)) { append(email) }
+                }
             },
             style = TText.body.copy(color = TColor.textMuted),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(TSpace.sm))
-        OtpInput(s.code, vm::onCode, error = s.wrongCode)
-        ErrorText(s.error)
-        Text(
-            "Didn't receive the email? Check your spam folder",
-            style = TText.caption,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (s.secondsLeft > 0) {
-                Text(
-                    "Resend code in ${formatCountdown(s.secondsLeft)}",
-                    style = TText.body.copy(color = TColor.textMuted),
-                )
-            } else {
-                TextButton(onClick = vm::resend, enabled = s.canResend) {
-                    Text("Resend code", style = TText.bodyStrong.copy(color = TColor.primary))
+        if (!s.signupRetryPending) {
+            OtpInput(s.code, vm::onCode, error = s.wrongCode)
+            Text(
+                "Didn't receive the email? Check your spam folder",
+                style = TText.caption,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (s.secondsLeft > 0) {
+                    Text(
+                        "Resend code in ${formatCountdown(s.secondsLeft)}",
+                        style = TText.body.copy(color = TColor.textMuted),
+                    )
+                } else {
+                    TextButton(onClick = vm::resend, enabled = s.canResend) {
+                        Text("Resend code", style = TText.bodyStrong.copy(color = TColor.primary))
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Wrong email address?", style = TText.caption)
+                TextButton(onClick = onBack) {
+                    Text("Change it", style = TText.bodyStrong.copy(color = TColor.primary))
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Wrong email address?", style = TText.caption)
-            TextButton(onClick = onBack) {
-                Text("Change it", style = TText.bodyStrong.copy(color = TColor.primary))
-            }
-        }
+        ErrorText(s.error)
         Spacer(Modifier.height(TSpace.lg))
-        PrimaryButton("Verify your Email", vm::verify, loading = s.loading, enabled = s.canVerify)
+        if (s.signupRetryPending) {
+            PrimaryButton("Retry account setup", vm::retrySignupSetup, loading = s.loading)
+        } else {
+            PrimaryButton("Verify your Email", vm::verify, loading = s.loading, enabled = s.canVerify)
+        }
     }
 }
 

@@ -58,6 +58,10 @@ object TSpace {
     val xl = 32.dp
 }
 
+object TSize {
+    val introIllustrationHeight = 300.dp
+}
+
 object TTouch {
     val min = 44.dp
     val primaryButton = 52.dp

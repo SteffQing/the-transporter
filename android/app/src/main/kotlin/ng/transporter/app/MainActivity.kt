@@ -38,7 +38,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
-import ng.transporter.driver.DriverHomeScreen
 import ng.transporter.driver.DriverTripScreen
 import ng.transporter.driver.LocationService
 import ng.transporter.network.RealtimeClient
@@ -61,7 +60,7 @@ import ng.transporter.onboarding.YourCarScreen
 import ng.transporter.rider.DashboardViewModel
 import ng.transporter.rider.LocationField
 import ng.transporter.rider.LocationSearchScreen
-import ng.transporter.rider.RiderDashboardScreen
+import ng.transporter.rider.DashboardScreen
 import ng.transporter.rider.SearchResultsScreen
 import ng.transporter.rider.TripScreen
 import ng.transporter.ui.LocalReducedMotion
@@ -109,7 +108,7 @@ class MainActivity : ComponentActivity() {
  * Splash -> first launch: intro carousel -> Create account -> email code -> [passkey offer]
  *              -> Done, Rider (Find a trip)  /  driver: ID check -> Your car -> Done, Driver
  *        -> returning, signed out: Login (passkey first, email code fallback)
- *        -> signed in: rider/home or driver/home
+ *        -> signed in: shared dashboard, with rider/driver mode sections
  */
 @Composable
 private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: OnboardingDraft) {
@@ -290,13 +289,12 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                     entry.savedStateHandle["pick_to_lng"] = null
                 }
             }
-            RiderDashboardScreen(
+            DashboardScreen(
                 onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
                 onSearch = { q ->
                     nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
                 },
                 onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
-                onSwitchToDriver = { nav.navigate(Routes.DRIVER_HOME) },
                 vm = vm,
             )
         }
@@ -340,12 +338,6 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             TripScreen(
                 tripId = entry.arguments?.getString("id").orEmpty(),
                 onDone = { nav.popBackStack(Routes.RIDER_HOME, inclusive = false) },
-            )
-        }
-        composable(Routes.DRIVER_HOME) {
-            DriverHomeScreen(
-                onTripAccepted = { id -> nav.navigate("driver/trip/$id") },
-                onRide = { nav.navigate(Routes.RIDER_HOME) },
             )
         }
         composable(Routes.DRIVER_TRIP_PATTERN) {

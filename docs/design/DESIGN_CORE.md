@@ -8,7 +8,7 @@ touch size and motion. Change a value once and every screen follows.
 | What | Where | Notes |
 |---|---|---|
 | **The source of truth** | `packages/tokens/tokens.json` | Edit ONLY here |
-| Generated Android constants | `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` | `TColor`, `TGradient`, `TType`, `TRadius`, `TSpace`, `TTouch`, `FONT_FAMILY`. Never edit by hand |
+| Generated Android constants | `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` | `TColor`, `TGradient`, `TType`, `TRadius`, `TSpace`, `TSize`, `TTouch`, `FONT_FAMILY`. Never edit by hand |
 | Generated web tokens | `packages/tokens/dist/tokens.css`, `dist/tokens.ts` | CSS variables + TS object for web/admin |
 | Android theme & components | `android/app/src/main/kotlin/ng/transporter/ui/Theme.kt` | `TransporterTheme`, `TText.*`, `gradientBrush()`, `PrimaryButton`, `SecondaryButton`, `DestructiveButton`, `Badge`, `Card`, `SpreadRow`, `ScreenColumn`, `ErrorText` |
 
@@ -21,10 +21,13 @@ cd packages/tokens && npm run build
 Commit `tokens.json` and the regenerated files together. Web admin picks up new
 CSS variable values on rebuild automatically; Android picks up `Tokens.kt`.
 
-**Rule:** no hex colour, font size, radius or spacing value is hard-coded in
-Compose or in web CSS. If a screen needs a value that isn't a token, add it to
-`tokens.json` first. (The Android map colours were moved into tokens for this
-reason.)
+**Rule:** no hex colour, gradient stop, font size, radius, spacing, dimension,
+or motion value is hard-coded in Compose or web CSS. This includes seemingly
+innocent values such as `300.dp` for an illustration. Add a descriptive token
+to `packages/tokens/tokens.json` first, regenerate platform outputs, then use
+the generated constant. Never replace a missing token with a magic multiplier
+of another token. (The Android map colours and the intro illustration height
+are examples of values that must be tokenised.)
 
 ### How to change common things
 
@@ -39,7 +42,11 @@ reason.)
   compact ones).
 - **Spacing / margins** → `space` (`space.screen` is the 20dp side margin).
 - **Brand gradient** → `gradient.brand`; icon/illustration gradient →
-  `gradient.glow`.
+  `gradient.glow`. Every gradient and every colour stop must be declared in
+  `tokens.json`; Compose screens use only `TGradient` and `gradientBrush()`.
+  Do not create inline `Brush.linearGradient(...)` definitions or hard-code
+  gradient stop colours in a screen. Gradients remain optional: use them only
+  where the approved design calls for one.
 
 ## Tokens
 
@@ -87,11 +94,12 @@ The splash (`01-splash.png`) is flat `primary`, not a gradient.
 | `body` | 16 / 400 / 1.5 | Paragraphs, descriptions |
 | `caption` | 14 / 400 / 1.4 | Helper text, hints, progress ("1/3") |
 
-### Shape, space, touch, motion
+### Shape, space, size, touch, motion
 
 - Radius: `card 16`, `button 12` (compact), `pill 999` (large buttons, inputs,
   badges, chips).
 - Space: `xs 8`, `sm 12`, `md 16`, `screen 20` (side margin), `lg 24`, `xl 32`.
+- Reusable dimensions: `size.introIllustrationHeight 300dp` (consumed as `TSize.introIllustrationHeight`). Add one-off reusable dimensions here instead of hard-coding values in screens.
 - Touch: `min 44`, `primaryButton 52` (also the height of input fields).
 - Motion: the original `fastMs 200`, `slowMs 300` stay unchanged; the full
   motion set is below.

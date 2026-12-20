@@ -120,7 +120,7 @@ private enum class SearchPanel { NONE, DATE, SEATS }
 private const val TOOLTIP_MS = 4000L
 
 /**
- * Rider dashboard (docs/design/13-screen-with-upcoming-trip.png + Search card.png).
+ * Shared rider/driver dashboard. Rider and driver mode-specific sections live here.
  *
  * Blue header behind the status bar, the Search card on a white sheet that
  * overlaps the header, then "Your next trip" (only when a booking is still
@@ -129,16 +129,16 @@ private const val TOOLTIP_MS = 4000L
  * trip picker screen. From/To push the map + location search screen.
  */
 @Composable
-fun RiderDashboardScreen(
+fun DashboardScreen(
     onDrive: () -> Unit,
     onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
-    onSwitchToDriver: () -> Unit = {},
     vm: DashboardViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     var tabName by rememberSaveable { mutableStateOf(DashboardTab.HOME.name) }
     val tab = DashboardTab.valueOf(tabName)
+    var driverMode by rememberSaveable(s.role) { mutableStateOf(s.isDriver) }
     val reduced = LocalReducedMotion.current
     val greeting = remember { greetingFor(LocalTime.now().hour) }
 
@@ -165,7 +165,8 @@ fun RiderDashboardScreen(
                         onOpenTrips = { tabName = DashboardTab.TRIPS.name },
                         onSearch = onSearch,
                         onPickLocation = onPickLocation,
-                        onSwitchToDriver = onSwitchToDriver,
+                        driverMode = driverMode,
+                        onSwitchToDriver = { if (s.isDriver) driverMode = !driverMode },
                     )
                     DashboardTab.TRIPS -> TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
                     DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
@@ -197,6 +198,7 @@ private fun HomeTab(
     onOpenTrips: () -> Unit,
     onSearch: (TripSearch) -> Unit,
     onPickLocation: (LocationField, String) -> Unit,
+    driverMode: Boolean,
     onSwitchToDriver: () -> Unit,
 ) {
     val first = if (s.userName.isBlank()) "" else OnboardingValidation.firstName(s.userName)
@@ -217,10 +219,11 @@ private fun HomeTab(
                         if (first.isBlank()) greeting else "$greeting, $first",
                         style = TText.body.copy(color = TColor.onPrimary.copy(alpha = 0.9f)),
                     )
-                    Text("Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
+                    Text(if (driverMode) "Ready to share a journey?" else "Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
                 }
                 SteeringWheelButton(
                     isDriver = s.isDriver,
+                    driverMode = driverMode,
                     onSwitchToDriver = onSwitchToDriver,
                 )
             }
@@ -235,9 +238,13 @@ private fun HomeTab(
             verticalArrangement = Arrangement.spacedBy(TSpace.md),
         ) {
             ErrorText(s.error)
-            SearchCard(s, vm, onPickLocation, onSearch)
-            s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
-            DrivingBanner(onDrive)
+            if (driverMode) {
+                DriverWorkspaceSection()
+            } else {
+                SearchCard(s, vm, onPickLocation, onSearch)
+                s.nextTrip?.let { trip -> NextTripSection(trip, onAllTrips = onOpenTrips) }
+                DrivingBanner(onDrive)
+            }
         }
     }
 }
@@ -247,7 +254,19 @@ private fun HomeTab(
  * switch to driving; anyone else sees a tooltip pointing at Profile.
  */
 @Composable
-private fun SteeringWheelButton(isDriver: Boolean, onSwitchToDriver: () -> Unit) {
+private fun DriverWorkspaceSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+        Text("Your driver workspace", style = TText.heading)
+        Text(
+            "Your planned journeys, passenger requests and trip management will live here. " +
+                "The driver journey is being built around trips you already intend to make, not on-demand dispatch.",
+            style = TText.body.copy(color = TColor.textMuted),
+        )
+    }
+}
+
+@Composable
+private fun SteeringWheelButton(isDriver: Boolean, driverMode: Boolean, onSwitchToDriver: () -> Unit) {
     var tipVisible by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     Box {
@@ -259,7 +278,7 @@ private fun SteeringWheelButton(isDriver: Boolean, onSwitchToDriver: () -> Unit)
                 }
                 .pressFeedback(interaction)
                 .semantics {
-                    contentDescription = if (isDriver) "Switch to driving" else "Become a driver"
+                    contentDescription = if (!isDriver) "Become a driver" else if (driverMode) "Switch to riding" else "Switch to driving"
                 },
             contentAlignment = Alignment.Center,
         ) {

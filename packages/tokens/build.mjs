@@ -44,6 +44,7 @@ for (const [k, v] of Object.entries(t.type)) {
 }
 for (const [k, v] of Object.entries(t.radius)) css.push(`  --radius-${k}: ${v}px;`);
 for (const [k, v] of Object.entries(t.space)) css.push(`  --space-${k}: ${v}px;`);
+for (const [k, v] of Object.entries(t.size || {})) css.push(`  --size-${kebab(k)}: ${v}px;`);
 for (const [k, v] of Object.entries(t.touch)) css.push(`  --touch-${kebab(k)}: ${v}px;`);
 // Legacy motion durations keep their original names and values (non-breaking).
 for (const [k, v] of motionEntries(t.motion)) {
@@ -86,7 +87,7 @@ const motionTsLines = (obj, indent) => {
   return lines;
 };
 const plainTokens = JSON.stringify(
-  { color: allColors, gradient: gradients, font: t.font, type: t.type, radius: t.radius, space: t.space, touch: t.touch },
+  { color: allColors, gradient: gradients, font: t.font, type: t.type, radius: t.radius, space: t.space, size: t.size || {}, touch: t.touch },
   null,
   2,
 );
@@ -228,6 +229,10 @@ const lines = [
   "",
   "object TSpace {",
   ...Object.entries(t.space).map(([k, v]) => `    val ${k} = ${v}.dp`),
+  "}",
+  "",
+  "object TSize {",
+  ...Object.entries(t.size || {}).map(([k, v]) => `    val ${k} = ${v}.dp`),
   "}",
   "",
   "object TTouch {",

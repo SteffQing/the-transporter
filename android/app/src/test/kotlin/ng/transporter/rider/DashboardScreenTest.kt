@@ -45,16 +45,14 @@ class DashboardScreenTest {
         onDrive: () -> Unit = {},
         onSearch: (TripSearch) -> Unit = {},
         onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
-        onSwitchToDriver: () -> Unit = {},
     ) {
         compose.setContent {
             TransporterTheme {
-                RiderDashboardScreen(
+                DashboardScreen(
                     onDrive = onDrive,
                     onSearch = onSearch,
                     onPickLocation = onPickLocation,
-                    onSwitchToDriver = onSwitchToDriver,
-                    vm = vm,
+                        vm = vm,
                 )
             }
         }
@@ -107,24 +105,21 @@ class DashboardScreenTest {
 
     @Test
     fun steeringWheel_forNonDriver_showsTooltip_aboutCreatingADriverAccountInProfile() {
-        var switched = false
-        render(vm(), onSwitchToDriver = { switched = true })
+        render(vm())
         waitForText("Where to today?")
         compose.onNodeWithContentDescription("Become a driver").performClick()
         waitForText("Create a driver account in Profile to start driving.")
-        assertFalse(switched)
     }
 
     @Test
-    fun steeringWheel_forDriver_switchesToDriving() {
+    fun steeringWheel_forDriver_switchesBackToRiding() {
         val api = FakeTransporterApi()
         api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
-        var switched = false
-        render(vm(api), onSwitchToDriver = { switched = true })
+        render(vm(api))
+        waitForText("Your driver workspace")
+        compose.onNodeWithContentDescription("Switch to riding").performClick()
         waitForText("Where to today?")
-        compose.onNodeWithContentDescription("Switch to driving").performClick()
         compose.waitForIdle()
-        assertTrue(switched)
     }
 
     @Test
