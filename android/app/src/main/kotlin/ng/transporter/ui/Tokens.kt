@@ -56,6 +56,7 @@ object TSpace {
     val screen = 20.dp
     val lg = 24.dp
     val xl = 32.dp
+    val introIllustrationHeight = 300.dp
 }
 
 object TTouch {
