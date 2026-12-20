@@ -18,6 +18,7 @@ data class SearchResultsState(
     val to: String = "",
     val date: String = "",
     val seats: Int = 1,
+    val searchRadiusKm: Int = 25,
     val fromLat: Double? = null,
     val fromLng: Double? = null,
     val toLat: Double? = null,
@@ -43,6 +44,7 @@ class SearchResultsViewModel @Inject constructor(
             seats = savedState.get<Int>("seats") ?: 1,
             fromLat = savedState.get<String>("fromLat")?.toDoubleOrNull(),
             fromLng = savedState.get<String>("fromLng")?.toDoubleOrNull(),
+            searchRadiusKm = 25,
             toLat = savedState.get<String>("toLat")?.toDoubleOrNull(),
             toLng = savedState.get<String>("toLng")?.toDoubleOrNull(),
         ),
@@ -51,6 +53,12 @@ class SearchResultsViewModel @Inject constructor(
 
     init { load() }
 
+    fun setSearchRadius(km: Int) {
+        if (km !in listOf(25, 50, 75, 100) || km == _state.value.searchRadiusKm) return
+        _state.update { it.copy(searchRadiusKm = km) }
+        load()
+    }
+
     fun load() = viewModelScope.launch {
         val s = _state.value
         _state.update { it.copy(loading = true, error = null) }
@@ -58,6 +66,7 @@ class SearchResultsViewModel @Inject constructor(
             api.searchTrips(
                 fromCity = s.from, toCity = s.to, date = s.date, seats = s.seats,
                 fromLat = s.fromLat, fromLng = s.fromLng, toLat = s.toLat, toLng = s.toLng,
+                searchRadiusKm = s.searchRadiusKm,
             )
         }
             .onSuccess { r -> _state.update { it.copy(loading = false, results = r.results, error = null) } }
