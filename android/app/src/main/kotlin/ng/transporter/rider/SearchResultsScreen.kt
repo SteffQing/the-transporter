@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ng.transporter.model.LatLng
 import ng.transporter.model.SearchResult
 import ng.transporter.model.formatNaira
 import ng.transporter.model.formatStopTime
@@ -56,6 +57,7 @@ import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.Tone
 import ng.transporter.ui.TType
+import ng.transporter.ui.TransporterMap
 
 private enum class ResultsMode { Loading, Error, Empty, Results }
 
@@ -114,56 +116,60 @@ fun SearchResultsScreen(onBack: () -> Unit, vm: SearchResultsViewModel = hiltVie
                 Spacer(Modifier.width(TSpace.sm))
                 Text(s.routeTitle, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(TSpace.md))
-            Text("Pickup search radius", style = TText.bodyStrong)
-            Text("How far from your requested starting point a driver may pass.", style = TText.caption.copy(color = TColor.textMuted))
-            Spacer(Modifier.height(TSpace.xs))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
-                listOf(25, 50, 75, 100).forEach { km ->
-                    val selected = s.searchRadiusKm == km
-                    Box(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(TRadius.pill))
-                            .background(if (selected) TColor.primary else TColor.surface)
-                            .border(1.dp, if (selected) TColor.primary else TColor.border, RoundedCornerShape(TRadius.pill))
-                            .clickable { vm.setSearchRadius(km) }
-                            .padding(vertical = TSpace.sm),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "${km} km",
-                            style = TText.caption.copy(color = if (selected) TColor.onPrimary else TColor.text),
-                        )
+            if (s.selectedTrip != null) {
+                SelectedTripPreview(
+                    state = s,
+                    onBack = vm::clearSelectedTrip,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            } else {
+                Text("Pickup search radius", style = TText.bodyStrong)
+                Text("How far from your requested starting point a driver may pass.", style = TText.caption.copy(color = TColor.textMuted))
+                Spacer(Modifier.height(TSpace.xs))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+                    listOf(25, 50, 75, 100).forEach { km ->
+                        val selected = s.searchRadiusKm == km
+                        Box(
+                            Modifier.weight(1f)
+                                .clip(RoundedCornerShape(TRadius.pill))
+                                .background(if (selected) TColor.primary else TColor.surface)
+                                .border(1.dp, if (selected) TColor.primary else TColor.border, RoundedCornerShape(TRadius.pill))
+                                .clickable { vm.setSearchRadius(km) }
+                                .padding(vertical = TSpace.sm),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("${km} km", style = TText.caption.copy(color = if (selected) TColor.onPrimary else TColor.text))
+                        }
                     }
                 }
-            }
-            Spacer(Modifier.height(TSpace.md))
-            AnimatedContent(
-                targetState = mode,
-                transitionSpec = { fadeIn(spec) togetherWith fadeOut(spec) },
-                label = "searchResults",
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) { m ->
-                when (m) {
-                    ResultsMode.Loading -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-                        repeat(4) { SkeletonResultCard() }
-                    }
-                    ResultsMode.Error -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-                        ErrorText(s.error)
-                        SecondaryButton("Try again", vm::load)
-                    }
-                    ResultsMode.Empty -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
-                        Text("No trips found for this route yet.", style = TText.body.copy(color = TColor.textMuted))
-                        Text("Try another date or nearby town.", style = TText.caption)
-                        Spacer(Modifier.height(TSpace.xs))
-                        SecondaryButton("Change search", onBack)
-                    }
-                    ResultsMode.Results -> LazyColumn(
-                        Modifier.fillMaxSize().testTag("search_results"),
-                        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-                    ) {
-                        items(s.results, key = { it.tripId.ifBlank { "${it.board.at}|${it.priceKobo}" } }) { r ->
-                            ResultCard(r)
+                Spacer(Modifier.height(TSpace.md))
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = { fadeIn(spec) togetherWith fadeOut(spec) },
+                    label = "searchResults",
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) { m ->
+                    when (m) {
+                        ResultsMode.Loading -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
+                            repeat(4) { SkeletonResultCard() }
+                        }
+                        ResultsMode.Error -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
+                            ErrorText(s.error)
+                            SecondaryButton("Try again", vm::load)
+                        }
+                        ResultsMode.Empty -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+                            Text("No trips found for this route yet.", style = TText.body.copy(color = TColor.textMuted))
+                            Text("Try another date or nearby town.", style = TText.caption)
+                            Spacer(Modifier.height(TSpace.xs))
+                            SecondaryButton("Change search", onBack)
+                        }
+                        ResultsMode.Results -> LazyColumn(
+                            Modifier.fillMaxSize().testTag("search_results"),
+                            verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+                        ) {
+                            items(s.results, key = { it.tripId.ifBlank { "${it.board.at}|${it.priceKobo}" } }) { r ->
+                                ResultCard(r, onClick = { vm.selectTrip(r) })
+                            }
                         }
                     }
                 }
@@ -174,9 +180,80 @@ fun SearchResultsScreen(onBack: () -> Unit, vm: SearchResultsViewModel = hiltVie
 }
 
 @Composable
-private fun ResultCard(r: SearchResult) {
+private fun SelectedTripPreview(
+    state: SearchResultsState,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selected = state.selectedTrip ?: return
+    val route = state.selectedRoute
+    val board = selected.board
+    val alight = selected.alight
+    val adjustedPickup = route?.from?.let { if (it.lat != 0.0 || it.lng != 0.0) LatLng(it.lat, it.lng) else null }
+        ?: board.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
+    val adjustedDropoff = route?.to?.let { if (it.lat != 0.0 || it.lng != 0.0) LatLng(it.lat, it.lng) else null }
+        ?: alight.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
+    val requestedOrigin = if (state.fromLat != null && state.fromLng != null) LatLng(state.fromLat, state.fromLng) else null
+    val requestedDestination = if (state.toLat != null && state.toLng != null) LatLng(state.toLat, state.toLng) else null
+
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BackButton(onClick = onBack)
+            Spacer(Modifier.width(TSpace.sm))
+            Text("Your meeting points", style = TText.heading)
+        }
+        Spacer(Modifier.height(TSpace.xs))
+        Text(
+            "Faint line: driver's route · Bold markers: suggested meeting points · Grey markers: your requested locations",
+            style = TText.caption.copy(color = TColor.textMuted),
+        )
+        Spacer(Modifier.height(TSpace.sm))
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .clip(RoundedCornerShape(TRadius.card))
+                .background(TColor.surface),
+        ) {
+            TransporterMap(
+                points = emptyList(),
+                routeOrigin = adjustedPickup,
+                routeDestination = adjustedDropoff,
+                route = route?.geometry?.map { LatLng(it.lat, it.lng) } ?: emptyList(),
+                requestedOrigin = requestedOrigin,
+                requestedDestination = requestedDestination,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (state.routeLoading) {
+            Text("Finding practical meeting points along this driver's route…", style = TText.caption)
+        }
+        state.routeError?.let { ErrorText(it) }
+        Spacer(Modifier.height(TSpace.sm))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.md)) {
+            Column(Modifier.weight(1f)) {
+                Text("Pickup", style = TText.caption.copy(color = TColor.textMuted))
+                Text(board.name, style = TText.bodyStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                route?.from?.let { stand ->
+                    Text(listOf(stand.highway, stand.ref).filter { it.isNotBlank() }.joinToString(" · "), style = TText.caption)
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Drop-off", style = TText.caption.copy(color = TColor.textMuted))
+                Text(alight.name, style = TText.bodyStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                route?.to?.let { stand ->
+                    Text(listOf(stand.highway, stand.ref).filter { it.isNotBlank() }.joinToString(" · "), style = TText.caption)
+                }
+            }
+        }
+        Spacer(Modifier.height(TSpace.sm))
+        SecondaryButton("Back to rides", onBack)
+    }
+}
+
+@Composable
+private fun ResultCard(r: SearchResult, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
+            .clickable(onClick = onClick)
             .background(TColor.background, RoundedCornerShape(TRadius.card))
             .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
             .padding(TSpace.md),
