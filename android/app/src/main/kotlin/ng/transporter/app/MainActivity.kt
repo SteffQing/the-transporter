@@ -326,7 +326,12 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             Routes.DRIVER_REQUESTS_PATTERN,
             arguments = listOf(navArgument("id") { type = NavType.StringType }),
         ) {
-            DriverRequestsScreen(onBack = { nav.popBackStack() })
+            val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
+            val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)
+            DriverRequestsScreen(onBack = {
+                dashboardVm.load()
+                nav.popBackStack()
+            })
         }
         composable(
             Routes.DRIVER_PUBLISH_ROUTE_PATTERN,
@@ -339,9 +344,14 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 navArgument("toLng") { type = NavType.StringType; defaultValue = "0" },
             ),
         ) {
+            val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
+            val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)
             DriverPublishRouteScreen(
                 onBack = { nav.popBackStack() },
-                onPublished = { nav.popBackStack(Routes.RIDER_HOME, inclusive = false) },
+                onPublished = {
+                    dashboardVm.load()
+                    nav.popBackStack(Routes.RIDER_HOME, inclusive = false)
+                },
             )
         }
 
