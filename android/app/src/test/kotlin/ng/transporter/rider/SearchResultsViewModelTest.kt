@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import ng.transporter.model.PlannedStop
+import ng.transporter.model.RouteResponse
 import ng.transporter.model.SearchResult
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.testing.FakeTransporterApi
@@ -91,6 +92,28 @@ class SearchResultsViewModelTest {
         val vm = vm()
         runCurrent()
         assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null, 25), args)
+    }
+
+    @Test
+    fun selectingRideLoadsItsRouteAndMeetingPointsBeforeAnyDriverAcceptance() = runTest(dispatcher) {
+        var routeArgs: List<Double>? = null
+        api.onRoute = { fromLat, fromLng, toLat, toLng ->
+            routeArgs = listOf(fromLat, fromLng, toLat, toLng)
+            RouteResponse(distanceM = 12000)
+        }
+        val vm = vm()
+        runCurrent()
+        val original = result()
+        val selected = original.copy(
+            board = original.board.copy(lat = 7.8, lng = 6.7),
+            alight = original.alight.copy(lat = 9.6, lng = 6.5),
+        )
+        vm.selectTrip(selected)
+        runCurrent()
+        assertEquals(listOf(7.8, 6.7, 9.6, 6.5), routeArgs)
+        assertEquals("t1", vm.state.value.selectedTrip?.tripId)
+        assertEquals(12000, vm.state.value.selectedRoute?.distanceM)
+        assertFalse(vm.state.value.routeLoading)
     }
 
     @Test
