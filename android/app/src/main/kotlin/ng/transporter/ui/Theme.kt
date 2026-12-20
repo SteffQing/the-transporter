@@ -67,6 +67,8 @@ object TText {
     val price @Composable get() = TType.price.style()
     /** Buttons, links, labels on values. */
     val bodyStrong @Composable get() = TType.bodyStrong.style()
+    /** List-row titles and short leads (18). */
+    val lead @Composable get() = TType.lead.style()
     val body @Composable get() = TType.body.style()
     val caption @Composable get() = TType.caption.style(TColor.textMuted)
 }
@@ -116,7 +118,14 @@ fun TransporterTheme(content: @Composable () -> Unit) {
 
 /** The one blue action on a screen: 52dp tall, pill shape (design core). */
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, loading: Boolean = false, enabled: Boolean = true) {
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false,
+    enabled: Boolean = true,
+    icon: AppIcon? = null,
+) {
     val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
@@ -132,7 +141,13 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         modifier = modifier.fillMaxWidth().height(TTouch.primaryButton).pressFeedback(interaction, enabled = enabled && !loading),
     ) {
         if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = TColor.onPrimary)
-        else Text(text, style = TText.bodyStrong.copy(color = if (enabled) TColor.onPrimary else TColor.textMuted))
+        else {
+            val tint = if (enabled) TColor.onPrimary else TColor.textMuted
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+                if (icon != null) AppIcon(icon, tint = tint, modifier = Modifier.size(TSpace.lg))
+                Text(text, style = TText.bodyStrong.copy(color = tint))
+            }
+        }
     }
 }
 

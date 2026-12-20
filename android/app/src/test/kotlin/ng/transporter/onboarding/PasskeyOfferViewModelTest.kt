@@ -94,7 +94,7 @@ class PasskeyOfferViewModelTest {
     }
 
     @Test
-    fun notNow_whileTheSystemSheetIsStuck_cancelsIt_andContinues() = runTest(dispatcher) {
+    fun skip_cancelsAPendingRequest_andContinues() = runTest(dispatcher) {
         val stuck = CompletableDeferred<Boolean>()
         passkeys.onCreate = { stuck.await() }
         val vm = vm(Routes.NEXT_DONE_RIDER)

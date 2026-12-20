@@ -1,0 +1,118 @@
+package ng.transporter.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+// Planned-trips API (docs/api.md): drivers publish a trip, passengers book a
+// seat on a segment. These match GET /v1/bookings and GET /v1/trips/search.
+
+@Serializable
+data class PlannedStop(
+    val seq: Int = 0,
+    @SerialName("point_id") val pointId: Long = 0,
+    val name: String = "",
+    val area: String = "",
+    val city: String = "",
+    val at: String = "",
+)
+
+@Serializable
+data class PlannedDriverCard(
+    @SerialName("user_id") val userId: String = "",
+    val name: String = "",
+    val initials: String = "",
+    val rating: Double? = null,
+    val trips: Int = 0,
+    @SerialName("id_verified") val idVerified: Boolean = false,
+    @SerialName("vehicle_checked") val vehicleChecked: Boolean = false,
+    @SerialName("vehicle_make") val vehicleMake: String = "",
+    @SerialName("vehicle_model") val vehicleModel: String = "",
+    @SerialName("vehicle_color") val vehicleColor: String = "",
+    @SerialName("plate_number") val plateNumber: String = "",
+) {
+    /** "Silver Camry" for the boarding pass. */
+    val vehicle: String
+        get() = listOf(vehicleColor, vehicleModel).filter { it.isNotBlank() }.joinToString(" ").ifBlank { vehicleMake }
+}
+
+@Serializable
+data class PassengerBooking(
+    val id: String,
+    @SerialName("trip_id") val tripId: String = "",
+    val seats: Int = 1,
+    @SerialName("amount_kobo") val amountKobo: Long = 0,
+    val status: String = "",
+    @SerialName("boarding_code") val boardingCode: String? = null,
+    val board: PlannedStop = PlannedStop(),
+    val alight: PlannedStop = PlannedStop(),
+    @SerialName("trip_status") val tripStatus: String = "",
+    val driver: PlannedDriverCard = PlannedDriverCard(),
+) {
+    /** Still ahead: the driver hasn't answered yet, the seat is held, or it's paid. */
+    val isUpcoming: Boolean
+        get() = status in setOf("pending", "approved", "confirmed") && tripStatus in setOf("published", "in_progress")
+
+    val statusLabel: String
+        get() = when (status) {
+            "confirmed" -> "Confirmed"
+            "approved" -> "Approved"
+            "pending" -> "Pending"
+            "completed" -> "Completed"
+            "cancelled" -> "Cancelled"
+            "declined" -> "Declined"
+            "released" -> "Released"
+            "expired" -> "Expired"
+            "no_show" -> "No-show"
+            else -> status.replaceFirstChar { it.uppercase() }
+        }
+}
+
+@Serializable
+data class BookingsResponse(val bookings: List<PassengerBooking> = emptyList())
+
+@Serializable
+data class SearchResult(
+    @SerialName("trip_id") val tripId: String = "",
+    val board: PlannedStop = PlannedStop(),
+    val alight: PlannedStop = PlannedStop(),
+    val driver: PlannedDriverCard = PlannedDriverCard(),
+    @SerialName("seats_left") val seatsLeft: Int = 0,
+    @SerialName("price_kobo") val priceKobo: Long = 0,
+)
+
+@Serializable
+data class SearchResultsResponse(val results: List<SearchResult> = emptyList())
+
+fun parseStopTime(iso: String): OffsetDateTime? = runCatching { OffsetDateTime.parse(iso) }.getOrNull()
+
+/** "07:30" in the device's time zone. */
+fun formatStopTime(iso: String): String =
+    parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: ""
+
+/** "THU" for the trip date badge, in the device's time zone. */
+fun formatWeekday(iso: String): String =
+    parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())
+        ?.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH))?.uppercase(Locale.ENGLISH) ?: ""
+
+/** "10" for the trip date badge, in the device's time zone. */
+fun formatDayOfMonth(iso: String): String =
+    parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())
+        ?.format(DateTimeFormatter.ofPattern("d", Locale.ENGLISH)) ?: ""
+
+/** "Today", "Tomorrow" or "Thu 10 Dec · in 2 days". */
+fun formatTripDay(iso: String, today: LocalDate = LocalDate.now()): String {
+    val date = parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())?.toLocalDate() ?: return ""
+    val day = date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+    return when (val days = ChronoUnit.DAYS.between(today, date).toInt()) {
+        0 -> "Today"
+        1 -> "Tomorrow"
+        in 2..99 -> "$day · in $days days"
+        else -> day
+    }
+}

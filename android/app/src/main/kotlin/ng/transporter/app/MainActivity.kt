@@ -57,7 +57,7 @@ import ng.transporter.onboarding.PrivacyScreen
 import ng.transporter.onboarding.Routes
 import ng.transporter.onboarding.SplashScreen
 import ng.transporter.onboarding.YourCarScreen
-import ng.transporter.rider.HomeScreen
+import ng.transporter.rider.RiderDashboardScreen
 import ng.transporter.rider.TripScreen
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
@@ -262,12 +262,9 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             DoneDriverScreen(setup = true, onContinue = { nav.navigate(Routes.DRIVER_HOME) { popUpTo(0) } })
         }
 
-        // ---- dashboard area: old placeholder screens, rebuilt next ----
+        // ---- dashboard area ----
         composable(Routes.RIDER_HOME) {
-            HomeScreen(
-                onTripStarted = { id -> nav.navigate("rider/trip/$id") },
-                onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
-            )
+            RiderDashboardScreen(onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) })
         }
         composable(Routes.RIDER_TRIP_PATTERN) { entry ->
             TripScreen(

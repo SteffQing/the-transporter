@@ -2,9 +2,11 @@ package ng.transporter.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverMe
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.Quote
+import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.Session
 import ng.transporter.model.Trip
 import ng.transporter.model.TripView
@@ -49,7 +51,19 @@ interface TransporterApi {
     @GET("v1/pickup-points") suspend fun pickupPoints(@Query("city") city: String? = null): PointsResponse
     @GET("v1/quote") suspend fun quote(@Query("from") from: Long, @Query("to") to: Long, @Query("seats") seats: Int): Quote
 
-    // ---- trips ----
+    // ---- planned trips: bookings + search ----
+    @GET("v1/bookings") suspend fun bookings(): BookingsResponse
+    @GET("v1/trips/search")
+    suspend fun searchTrips(
+        @Query("from_city") fromCity: String,
+        @Query("to_city") toCity: String,
+        @Query("date") date: String,
+        @Query("seats") seats: Int,
+        @Query("from_point_id") fromPointId: Long? = null,
+        @Query("to_point_id") toPointId: Long? = null,
+    ): SearchResultsResponse
+
+    // ---- trips (old on-demand placeholders; replaced as screens are rebuilt) ----
     @POST("v1/trips") suspend fun requestTrip(@Body body: RequestTripBody): Trip
     @GET("v1/trips") suspend fun trips(): TripsResponse
     @GET("v1/trips/{id}") suspend fun trip(@Path("id") id: String): TripView

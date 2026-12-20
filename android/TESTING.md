@@ -27,7 +27,7 @@ Decided so far:
 
 ### What is already written
 
-180 JVM tests + 1 emulator smoke test:
+217 JVM tests + 1 emulator smoke test:
 
 **Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
@@ -82,6 +82,26 @@ Decided so far:
   consent → browser → approved flow, cancel consent, rejected note + retry, Your car
   sections + apply, error.
 
+**Rider dashboard (planned-trips home)**
+- `model/PlannedTripsTest` (5) — date badge weekday/day, `formatTripDay`, driver vehicle
+  string, booking `isUpcoming` rules, status labels.
+- `rider/DashboardViewModelTest` (17) — load name + soonest upcoming booking (skips
+  completed/cancelled), no bookings leaves the Search card defaults, load failure;
+  location picker: loads points once (filters inactive, sorted), filters by query,
+  picks a point (label + id) or free-text city (no id), prefill, dismiss, load failure +
+  retry, no refetch; swap labels/ids; date + seats; search dates; search with picked
+  points sends point ids (and empty cities), with typed cities sends city names, with
+  "Current location" origin opens the From picker instead of calling the API, blank
+  destination no-op, failure keeps error, new choice clears stale results, sign out.
+- `rider/DashboardScreenTest` (15) — Search card default with 3-tab nav, next-trip card
+  below the Search card when a trip is upcoming (route, driver, pickup, ✓ Confirmed,
+  All trips), All trips → Trips tab, tab switching Home/Trips/Profile, empty trips +
+  Find a trip, Driving banner → onDrive, bolt-style location search (prompt, pickup
+  point rows with "area, city", free-text row, filtering, fill field), free-text
+  search end to end, Current location origin opens the From picker, Cancel closes
+  without changes, loading state, error + Try again, swap after picking, empty search
+  results, sign out clears the session.
+
 **Older dashboard screens (placeholders until the dashboard rebuild)**
 - `rider/HomeViewModelTest` (14), `rider/TripViewModelTest` (7),
   `driver/DriverHomeViewModelTest` (10), `driver/DriverTripViewModelTest` (8).
@@ -89,8 +109,9 @@ Decided so far:
 **Emulator smoke**
 - `androidTest/AppSmokeTest` — fresh launch: splash → intro slide 1 shown.
 
-Not written yet: Compose UI tests for the **old** dashboard screen composables; they
-are replaced in the dashboard rebuild (their ViewModels are covered above).
+Not written yet: Compose UI tests for the **old** placeholder dashboard composables
+(`HomeScreen`, `driver/*Screen`); they are replaced in the dashboard rebuild (their
+ViewModels are covered above).
 
 ## 2. Definition of done for a screen
 

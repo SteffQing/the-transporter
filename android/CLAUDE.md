@@ -5,8 +5,10 @@ Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target
 
 **State of the code:** the **splash and onboarding flow** are built against the
 planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDING_FLOW.md`).
-The **dashboard** screens (rider home/trip, driver home/trip) are still the old
-on-demand placeholders that call endpoints that no longer exist — the next rebuild.
+The **rider dashboard** (`rider/DashboardScreen.kt` + `DashboardViewModel.kt`) is
+built against the planned-trips API: Home (boarding pass or Search card), Trips,
+Profile tabs. Trip detail, booking/pay and the driver home/trip screens are still the
+old on-demand placeholders that call endpoints that no longer exist — the next rebuild.
 The network layer, session storage, theme and tokens are current and tested.
 
 ## Build & test — CI is the only build machine
@@ -55,7 +57,8 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
     onboarding/   Routes, splash, intro carousel, create account, email code, privacy,
                   passkey offer, login, driver ID check, your car, done screens (+ draft/validation)
     auth/         Passkeys (Credential Manager wrapper used by onboarding)
-    rider/        passenger dashboard placeholders (old on-demand flow — rebuild next)
+    rider/        DashboardScreen + DashboardViewModel (rider Home/Trips/Profile);
+                  HomeScreen/TripScreen are old placeholders (old on-demand flow)
     driver/       driver dashboard placeholders, LocationService (foreground GPS)
     model/        @Serializable data classes matching docs/api.md
     network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors

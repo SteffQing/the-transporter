@@ -1,7 +1,10 @@
 package httpx
 
 import (
+	"bufio"
+	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime/debug"
 	"slices"
@@ -39,8 +42,20 @@ func (s *statusWriter) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
-// Unwrap lets http.ResponseController (used by websockets) reach the original writer.
+// Unwrap lets http.ResponseController reach the original writer.
 func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+// Hijack lets the WebSocket upgrade reach the underlying connection. Without
+// it coder/websocket's Accept (which type-asserts http.Hijacker) answers 501
+// Not Implemented and /v1/ws can never connect.
+func (s *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := s.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("http.ResponseWriter does not implement http.Hijacker")
+	}
+	s.status = http.StatusSwitchingProtocols
+	return h.Hijack()
+}
 
 func Logger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

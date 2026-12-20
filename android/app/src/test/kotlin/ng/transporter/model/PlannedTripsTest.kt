@@ -1,0 +1,70 @@
+package ng.transporter.model
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+import java.util.TimeZone
+
+class PlannedTripsTest {
+    private lateinit var originalZone: TimeZone
+
+    @Before
+    fun setUp() {
+        originalZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+    }
+
+    @After
+    fun tearDown() {
+        TimeZone.setDefault(originalZone)
+    }
+
+    @Test
+    fun tripDateBadge_showsUppercaseWeekdayAndDayOfMonth() {
+        val iso = "2026-12-21T07:30:00+01:00" // 06:30 UTC, Monday 21 Dec 2026
+        assertEquals("MON", formatWeekday(iso))
+        assertEquals("21", formatDayOfMonth(iso))
+        assertEquals("", formatWeekday("not-a-date"))
+        assertEquals("", formatDayOfMonth("not-a-date"))
+    }
+
+    @Test
+    fun formatTripDay_saysTodayTomorrowOrTheDaysAhead() {
+        val today = LocalDate.of(2026, 12, 20)
+        assertEquals("Today", formatTripDay("2026-12-20T10:00:00Z", today))
+        assertEquals("Tomorrow", formatTripDay("2026-12-21T10:00:00Z", today))
+        assertEquals("Tue 22 Dec · in 2 days", formatTripDay("2026-12-22T10:00:00Z", today))
+        assertEquals("", formatTripDay("", today))
+    }
+
+    @Test
+    fun driverCard_vehicle_joinsColourAndModel() {
+        assertEquals("Silver Camry", PlannedDriverCard(vehicleColor = "Silver", vehicleModel = "Camry").vehicle)
+        assertEquals("Toyota", PlannedDriverCard(vehicleMake = "Toyota").vehicle)
+        assertEquals("", PlannedDriverCard(vehicleColor = " ", vehicleModel = "").vehicle)
+    }
+
+    @Test
+    fun booking_isUpcoming_onlyWhilePendingApprovedOrConfirmed_onALiveTrip() {
+        fun b(status: String, trip: String = "published") = PassengerBooking(id = "b", status = status, tripStatus = trip)
+        assertTrue(b("pending").isUpcoming)
+        assertTrue(b("approved").isUpcoming)
+        assertTrue(b("confirmed").isUpcoming)
+        assertTrue(b("confirmed", "in_progress").isUpcoming)
+        assertFalse(b("completed", "completed").isUpcoming)
+        assertFalse(b("declined").isUpcoming)
+        assertFalse(b("confirmed", "cancelled").isUpcoming)
+    }
+
+    @Test
+    fun booking_statusLabel_isSentenceCaseWords() {
+        assertEquals("Confirmed", PassengerBooking(id = "b", status = "confirmed").statusLabel)
+        assertEquals("No-show", PassengerBooking(id = "b", status = "no_show").statusLabel)
+        assertEquals("Released", PassengerBooking(id = "b", status = "released").statusLabel)
+        assertEquals("Weird", PassengerBooking(id = "b", status = "weird").statusLabel)
+    }
+}

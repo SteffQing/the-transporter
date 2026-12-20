@@ -9,12 +9,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import ng.transporter.auth.Passkeys
+import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverInfo
 import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.Quote
+import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.ServerEvent
 import ng.transporter.model.Session
 import ng.transporter.model.Trip
@@ -234,6 +236,10 @@ class FakeTransporterApi : TransporterApi {
     var onStartNin: suspend () -> NinLink = { NinLink("https://kyc.example/check", "2026-12-19T12:00:00Z") }
     var onMe: suspend () -> User = { testUser() }
     var onUpdateMe: suspend (UpdateMeBody) -> User = { testUser() }
+    var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
+    var onSearchTrips: suspend (String, String, String, Int, Long?, Long?) -> SearchResultsResponse = { _, _, _, _, _, _ ->
+        SearchResultsResponse()
+    }
     var onPickupPoints: suspend (String?) -> PointsResponse = { PointsResponse(emptyList()) }
     var onQuote: suspend (Long, Long, Int) -> Quote = { _, _, seats ->
         Quote(fareKobo = 85000, distanceM = 12000, durationS = 900, seats = seats, estimated = false)
@@ -273,6 +279,10 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun acceptConsent(body: ConsentBody) = onAcceptConsent(body)
     override suspend fun me(): User = onMe()
     override suspend fun updateMe(body: UpdateMeBody): User = onUpdateMe(body)
+    override suspend fun bookings(): BookingsResponse = onBookings()
+    override suspend fun searchTrips(
+        fromCity: String, toCity: String, date: String, seats: Int, fromPointId: Long?, toPointId: Long?,
+    ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats, fromPointId, toPointId)
     override suspend fun pickupPoints(city: String?): PointsResponse = onPickupPoints(city)
     override suspend fun quote(from: Long, to: Long, seats: Int): Quote = onQuote(from, to, seats)
     override suspend fun requestTrip(body: RequestTripBody): Trip = onRequestTrip(body)
