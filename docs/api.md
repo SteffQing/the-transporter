@@ -78,8 +78,10 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/v1/routes?from_lat=&from_lng=&to_lat=&to_lng=` | user | Driving route between two points. |
-| GET | `/v1/routes/alternatives?from_lat=&from_lng=&to_lat=&to_lng=` | user | Up to two driving alternatives, each with distance, duration, geometry and snapped endpoints. The selected route index is sent when publishing. Both ends are snapped to the nearest highway (`motorway`, `trunk` or `primary` road) via Overpass; if no highway is near, the raw coordinate is kept. `{distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}` (`highway`: OSM road name or class like "Primary road"; `ref`: road number like "F119"; `distance_m`: how far the original point is from the highway). Uses OpenRouteService while `ORS_API_KEY` is set, or a self-hosted OSRM when `ROUTING_BASE_URL` is set (same response). 503 `routing_unavailable` when neither is configured |
+| GET | `/v1/routes?from_lat=&from_lng=&to_lat=&to_lng=` | user | One driving route between two points, with both ends snapped to the nearest highway. |
+| GET | `/v1/routes/alternatives?from_lat=&from_lng=&to_lat=&to_lng=` | user | Up to two driving alternatives, each with distance, duration, geometry and snapped endpoints. Drivers send the zero-based `route_index` when publishing; the backend recalculates and stores the selected route geometry. |
+
+Both endpoints return `{distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}`. The snapper prefers nearby `motorway`, `trunk` or `primary` roads and keeps the raw coordinate when no suitable highway is near. The routing provider is OpenRouteService by default, Google Routes when `ROUTING_PROVIDER=google`, or self-hosted OSRM when `ROUTING_BASE_URL` is set. Providers without alternatives return one route. 503 `routing_unavailable` when routing is not configured.
 
 ## Trips (passengers)
 
