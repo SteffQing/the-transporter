@@ -70,6 +70,7 @@ need `nin`, `licence` and `vehicle` approved before they can publish.
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | GET | `/v1/places/search?q=&lat=&lng=` | user | Towns, cities and areas in Nigeria: `{results: [{name, area?, state?, lat, lng}]}`. `lat`/`lng` (the rider's location, optional) add a nearby lookup and rank places in their state first; a second lookup covers the whole country. Fewer than 2 characters returns an empty list |
+| GET | `/v1/places/reverse?lat=&lng=` | user | The town or city at the rider's coordinates: `{place: {name, area?, state?, lat, lng}}` (used by "Current location") |
 
 ## Trips (passengers)
 

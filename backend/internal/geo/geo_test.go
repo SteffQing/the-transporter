@@ -165,7 +165,18 @@ func TestPhotonParsesNigerianSettlements(t *testing.T) {
 		t.Fatalf("biased search query = %q", sawQuery)
 	}
 	rev, err := p.Reverse(context.Background(), 7.8, 6.74)
-	if err != nil || rev.State != "Kogi" {
+	if err != nil || rev.State != "Kogi" || rev.Name != "Lokoja" {
 		t.Fatalf("reverse = %+v, %v", rev, err)
+	}
+}
+
+func TestReverseReturnsTheTownForCurrentLocation(t *testing.T) {
+	g := &fakeGeocoder{reverse: Place{Name: " Lokoja ", Area: "Kogi", State: " Kogi "}}
+	got, err := NewService(g).Reverse(context.Background(), 7.8, 6.74)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Lokoja" || got.State != "Kogi" {
+		t.Fatalf("reverse = %+v", got)
 	}
 }

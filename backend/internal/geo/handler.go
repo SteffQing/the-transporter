@@ -13,6 +13,21 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc} }
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/places/search", g.User(httpx.Handler(h.search)))
+	mux.Handle("GET /v1/places/reverse", g.User(httpx.Handler(h.reverse)))
+}
+
+func (h *Handler) reverse(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	lat, err1 := strconv.ParseFloat(q.Get("lat"), 64)
+	lng, err2 := strconv.ParseFloat(q.Get("lng"), 64)
+	if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return httpx.BadRequest("lat and lng are required")
+	}
+	place, err := h.svc.Reverse(r.Context(), lat, lng)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"place": place})
 }
 
 func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {

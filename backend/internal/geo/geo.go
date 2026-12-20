@@ -146,10 +146,27 @@ func (p *Photon) Reverse(ctx context.Context, lat, lng float64) (Place, error) {
 		return Place{}, err
 	}
 	f := res.Features[0]
-	pl := Place{Name: strings.TrimSpace(f.Properties.Name), Area: strings.TrimSpace(f.Properties.City), State: strings.TrimSpace(f.Properties.State)}
-	if pl.Name == "" {
-		pl.Name = pl.Area
+	pr := f.Properties
+	city, district, county := strings.TrimSpace(pr.City), strings.TrimSpace(pr.District), strings.TrimSpace(pr.County)
+	state := strings.TrimSpace(pr.State)
+	// For "use my current location" the rider needs the town/city they are in,
+	// not the nearest shop or street.
+	name := city
+	if name == "" {
+		name = district
 	}
+	if name == "" {
+		name = strings.TrimSpace(pr.Name)
+	}
+	area := ""
+	for _, a := range []string{district, city, county} {
+		if a == "" || strings.EqualFold(a, name) || strings.EqualFold(a, state) {
+			continue
+		}
+		area = a
+		break
+	}
+	pl := Place{Name: name, Area: area, State: state}
 	if len(f.Geometry.Coordinates) >= 2 {
 		pl.Lat, pl.Lng = f.Geometry.Coordinates[1], f.Geometry.Coordinates[0]
 	}
@@ -226,6 +243,17 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 		out = out[:resultLimit]
 	}
 	return out, nil
+}
+
+// Reverse turns the rider's coordinates into the place they are in (town or
+// city name, area and state) for the "Current location" shortcut.
+func (s *Service) Reverse(ctx context.Context, lat, lng float64) (Place, error) {
+	p, err := s.g.Reverse(ctx, lat, lng)
+	if err != nil {
+		return Place{}, err
+	}
+	p.Name, p.Area, p.State = strings.TrimSpace(p.Name), strings.TrimSpace(p.Area), strings.TrimSpace(p.State)
+	return p, nil
 }
 
 // stateAt reverse-geocodes the rider's state and caches it per ~10 km cell.
