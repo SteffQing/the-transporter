@@ -257,6 +257,18 @@ private fun HomeTab(
  * switch to driving; anyone else sees a tooltip pointing at Profile.
  */
 @Composable
+private fun DriverWorkspaceSection() {
+    Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+        Text("Your driver workspace", style = TText.heading)
+        Text(
+            "Your planned journeys, passenger requests and trip management will live here. " +
+                "The driver journey is being built around trips you already intend to make, not on-demand dispatch.",
+            style = TText.body.copy(color = TColor.textMuted),
+        )
+    }
+}
+
+@Composable
 private fun SteeringWheelButton(isDriver: Boolean, onSwitchToDriver: () -> Unit) {
     var tipVisible by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
