@@ -174,6 +174,31 @@ export function resolveMotion(reduced: boolean): ResolvedMotion {
 writeFileSync(resolve(here, "dist/tokens.ts"), ts);
 
 // ---------- Kotlin ----------
+// Motion is emitted as TMotion with the same groups as tokens.motion so Compose
+// code can build tweens/easings from tokens (never hard-coded durations).
+function motionKotlinLines() {
+  const kFloat = (n) => `${n}f`;
+  const lines = ["object TMotion {"];
+  const group = (name, body) => lines.push(`    object ${name} {`, ...body, "    }", "");
+  const withComments = (entries, format) => entries.flatMap(([k, v]) => [`        /** ${v.use} */`, `        ${format(k, v)}`]);
+
+  group("Duration", withComments(motionEntries(t.motion.duration), (k, v) => `const val ${k} = ${v.value}`));
+  group("Ease", withComments(motionEntries(t.motion.ease), (k, v) => `val ${k} = listOf(${v.value.map(kFloat).join(", ")})`));
+  group("Spring", withComments(motionEntries(t.motion.spring), (k, v) => `const val ${k} = ${kFloat(v.value)}`));
+  group("Distance", withComments(motionEntries(t.motion.distance), (k, v) => `val ${k} = ${v.value}.dp`));
+  group("Lift", withComments(motionEntries(t.motion.lift), (k, v) => `val ${k} = ${v.value}.dp`));
+  group("Scale", withComments(motionEntries(t.motion.scale), (k, v) => `const val ${k} = ${kFloat(v.value)}`));
+  group("Reveal", withComments(motionEntries(t.motion.reveal), (k, v) => `const val ${k} = ${v.value}`));
+  for (const key of ["stagger", "parallax"]) {
+    const meta = t.motion[key];
+    if (isMeta(meta)) {
+      lines.push(`    /** ${meta.use} */`, `    const val ${key} = ${key === "parallax" ? kFloat(meta.value) : meta.value}`, "");
+    }
+  }
+  if (lines[lines.length - 1] === "") lines.pop();
+  lines.push("}", "");
+  return lines;
+}
 const kt = (hex) => "Color(0xFF" + hex.slice(1).toUpperCase() + ")";
 const lines = [
   `// ${banner}`,
@@ -209,6 +234,7 @@ const lines = [
   ...Object.entries(t.touch).map(([k, v]) => `    val ${k} = ${v}.dp`),
   "}",
   "",
+  ...motionKotlinLines(),
   `const val FONT_FAMILY = "${t.font.family}"`,
   "",
 ];

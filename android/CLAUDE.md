@@ -100,10 +100,16 @@ Test plan and per-screen checklist: `TESTING.md`.
   is `docs/design/DESIGN_CORE.md`. Never hard-code a hex, font size, spacing or radius in
   Compose. Edit `tokens.json`, then run `npm run build` in `packages/tokens/` (writes
   `android/app/src/main/kotlin/ng/transporter/ui/Tokens.kt` — `TColor`, `TGradient`,
-  `TType`, `TRadius`, `TSpace`, `TTouch` — and the web tokens). Screen headers use
-  `TText.heading`; gradients use `gradientBrush(TGradient.brand|glow)`; form fields use
-  `TColor.field`. Components live in `ui/Theme.kt` (`PrimaryButton`, `SecondaryButton`,
+  `TType`, `TRadius`, `TSpace`, `TTouch`, `TMotion` — and the web tokens). Screen headers
+  use `TText.heading`; gradients use `gradientBrush(TGradient.brand|glow)`; form fields
+  use `TColor.field`. Components live in `ui/Theme.kt` (`PrimaryButton`, `SecondaryButton`,
   `DestructiveButton`, `Badge`, `Card`, `SpreadRow`, `ScreenColumn`, `ErrorText`).
+- **Motion** (root `DESIGN.md` §3): never hard-code a duration/easing/distance — use
+  `TMotion.Duration.*`, `TMotion.Distance.*`, `TMotion.stagger` etc. and the helpers in
+  `ui/Motion.kt` (`Motion.standard`, `Motion.emphasized`, ...). Read
+  `rememberReducedMotion()` and collapse durations to `TMotion.Duration.reduced`, drop
+  transforms and keep opacity only when it is true. Onboarding's intro pager
+  (`IntroScreen.kt`) is the reference implementation of §3.4.
 
 ## Size & performance (low- and mid-range Android phones)
 

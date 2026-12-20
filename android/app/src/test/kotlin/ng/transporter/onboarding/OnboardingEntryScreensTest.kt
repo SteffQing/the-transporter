@@ -1,5 +1,7 @@
 package ng.transporter.onboarding
 
+import android.content.Context
+import android.provider.Settings
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
+import androidx.test.core.app.ApplicationProvider
 import ng.transporter.auth.PasskeyException
 import ng.transporter.network.EmailBody
 import ng.transporter.testing.FakeIntroStore
@@ -67,6 +70,7 @@ class OnboardingEntryScreensTest {
         compose.onNodeWithText("Find a ride going your way across Nigeria, or fill your empty seats and split the cost").assertExists()
         compose.onNodeWithText("Continue").assertIsEnabled().performClick()
 
+        waitForText("How do you want to use the app?")
         compose.onNodeWithText("How do you want to use the app?").assertExists()
         compose.onNodeWithText("Pick one for now. You can change this later.").assertExists()
         compose.onNodeWithText("I need a ride").assertExists()
@@ -77,13 +81,14 @@ class OnboardingEntryScreensTest {
         compose.onNodeWithText("I'm driving").performClick()
         compose.onNodeWithText("Continue").assertIsEnabled().performClick()
 
+        waitForText("Travel with people you can Trust")
         compose.onNodeWithText("Travel with people you can Trust").assertExists()
         compose.onNodeWithText("Verified ID").assertExists()
         compose.onNodeWithText("Drivers confirm their NIN with a selfie").assertExists()
         compose.onNodeWithText("Share your trip live").assertExists()
         compose.onNodeWithText("Loved ones can follow along").assertExists()
         compose.onNodeWithText("Rated after every trip").assertExists()
-        compose.onNodeWithText("Get Started").performClick()
+        compose.onNodeWithText("Get started").performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { signedUp }
         assertEquals("driver", draft.role)
@@ -99,10 +104,55 @@ class OnboardingEntryScreensTest {
         compose.onNodeWithText("Travel with people you can Trust").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
 
+        waitForText("How do you want to use the app?")
         compose.onNodeWithText("How do you want to use the app?").assertExists()
         compose.onNodeWithText("Login").performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { loggedIn }
+    }
+
+    @Test
+    fun intro_skipSkipsRemainingSlides_andSignsUpAsRider() {
+        var signedUp = false
+        val draft = OnboardingDraft()
+        val intro = FakeIntroStore()
+        val vm = introVm(intro = intro, draft = draft)
+        compose.setContent { TransporterTheme { IntroScreen(onLogin = {}, onSignup = { signedUp = true }, vm = vm) } }
+
+        compose.onNodeWithText("Skip").performClick()
+
+        compose.waitUntil(timeoutMillis = 3_000) { signedUp }
+        assertTrue(intro.wasSeen)
+        assertEquals("rider", draft.role)
+    }
+
+    @Test
+    fun intro_reducedMotion_stillWalksThroughSlidesAndSignsUp() {
+        val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
+        Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        try {
+            var signedUp = false
+            val draft = OnboardingDraft()
+            val vm = introVm(draft = draft)
+            compose.setContent { TransporterTheme { IntroScreen(onLogin = {}, onSignup = { signedUp = true }, vm = vm) } }
+
+            compose.onNodeWithText("Share the Journey").assertExists()
+            compose.onNodeWithText("Continue").performClick()
+
+            waitForText("How do you want to use the app?")
+            compose.onNodeWithText("How do you want to use the app?").assertExists()
+            compose.onNodeWithText("I'm driving").performClick()
+            compose.onNodeWithText("Continue").performClick()
+
+            waitForText("Travel with people you can Trust")
+            compose.onNodeWithText("Travel with people you can Trust").assertExists()
+            compose.onNodeWithText("Get started").performClick()
+
+            compose.waitUntil(timeoutMillis = 3_000) { signedUp }
+            assertEquals("driver", draft.role)
+        } finally {
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }
     }
 
     // ---- Create account (design 18 without password) ----

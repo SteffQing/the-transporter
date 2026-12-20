@@ -61,7 +61,41 @@ class IntroViewModelTest {
 
         vm.next()
         assertEquals(2, vm.state.value.page)
-        assertEquals("Get Started", vm.state.value.primaryLabel)
+        assertEquals("Get started", vm.state.value.primaryLabel)
+    }
+
+    @Test
+    fun onPageChanged_updatesPage_andClamps() {
+        val vm = vm()
+        vm.onPageChanged(2)
+        assertEquals(2, vm.state.value.page)
+        assertEquals("Get started", vm.state.value.primaryLabel)
+        vm.onPageChanged(99)
+        assertEquals(2, vm.state.value.page)
+        vm.onPageChanged(-4)
+        assertEquals(0, vm.state.value.page)
+    }
+
+    @Test
+    fun skip_marksIntroSeen_defaultsToRider_andSignsUp() = runTest(dispatcher) {
+        val vm = vm()
+        vm.skip()
+        advanceUntilIdle()
+
+        assertTrue(intro.wasSeen)
+        assertEquals("rider", draft.role)
+        vm.signup.first()
+    }
+
+    @Test
+    fun skip_keepsAChosenRole() = runTest(dispatcher) {
+        val vm = vm(page = 1)
+        vm.selectRole("driver")
+        vm.skip()
+        advanceUntilIdle()
+
+        assertEquals("driver", draft.role)
+        vm.signup.first()
     }
 
     @Test

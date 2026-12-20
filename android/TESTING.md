@@ -47,8 +47,9 @@ Decided so far:
   first name, draft reset, route mapping, countdown format, intro-seen prefs store.
 - `onboarding/SplashViewModelTest` (5) — routing for signed-out first run / returning,
   rider, driver; minimum show time.
-- `onboarding/IntroViewModelTest` (7) — slides, role required on slide 2, role stored
-  + intro marked seen on Get Started, back navigation, page clamping.
+- `onboarding/IntroViewModelTest` (10) — slides, role required on slide 2, role stored
+  + intro marked seen on Get started, back navigation, page clamping, pager page sync
+  (`onPageChanged`), Skip (defaults to rider / keeps a chosen role).
 - `onboarding/CreateAccountViewModelTest` (7) — privacy version fetch, validation,
   trimming, OTP request success/failure, draft capture, prefill.
 - `onboarding/CodeViewModelTest` (14) — 1:00 resend countdown, digit filter, signup rider
@@ -64,8 +65,9 @@ Decided so far:
   + note/failure, resume re-check, try again.
 - `onboarding/YourCarViewModelTest` (5) — plate uppercase, seats digits, validation,
   apply + refresh success, failure, invalid no-op.
-- `onboarding/OnboardingEntryScreensTest` (16) — Compose UI tests for Splash, Intro
-  (all 3 slides, role gate, back, login link), Create account (sections, links,
+- `onboarding/OnboardingEntryScreensTest` (18) — Compose UI tests for Splash, Intro
+  (§3.4 pager: all 3 slides, role gate, back, login link, Skip, reduced-motion path),
+  Create account (sections, links,
   validation, send, error, driver 1/4), Privacy, Login (passkey, email code, error),
   Passkey offer (add, Not now, failure), Done Rider, Done Driver.
 - `onboarding/OnboardingAuthScreensTest` (4) — Code screen sections, enable at 6 digits,

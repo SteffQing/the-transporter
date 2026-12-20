@@ -16,7 +16,7 @@ data class IntroState(val page: Int = SHARE_PAGE, val role: String? = null) {
     val isLastPage: Boolean get() = page == TRUST_PAGE
     /** Slide 2 (role choice) needs a pick before Continue works. */
     val canContinue: Boolean get() = page != ROLE_PAGE || role != null
-    val primaryLabel: String get() = if (isLastPage) "Get Started" else "Continue"
+    val primaryLabel: String get() = if (isLastPage) "Get started" else "Continue"
 
     companion object {
         const val SHARE_PAGE = 0
@@ -46,16 +46,30 @@ class IntroViewModel @Inject constructor(
         }
     }
 
+    /** Called when the pager settles on a page after the user swipes. */
+    fun onPageChanged(page: Int) {
+        _state.update { it.copy(page = page.coerceIn(IntroState.SHARE_PAGE, IntroState.TRUST_PAGE)) }
+    }
+
     fun next() {
         val s = _state.value
         if (!s.canContinue) return
         if (s.isLastPage) {
-            introStore.markSeen()
-            draft.role = s.role ?: OnboardingValidation.ROLE_RIDER
-            _signup.trySend(Unit)
+            finish(s.role)
         } else {
             _state.update { it.copy(page = it.page + 1) }
         }
+    }
+
+    /** Skip the rest of the intro: remember it was seen and go straight to sign up. */
+    fun skip() {
+        finish(_state.value.role)
+    }
+
+    private fun finish(role: String?) {
+        introStore.markSeen()
+        draft.role = role ?: OnboardingValidation.ROLE_RIDER
+        _signup.trySend(Unit)
     }
 
     fun back() {

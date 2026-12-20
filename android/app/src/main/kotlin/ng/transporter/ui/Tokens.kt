@@ -63,4 +63,83 @@ object TTouch {
     val primaryButton = 52.dp
 }
 
+object TMotion {
+    object Duration {
+        /** Press feedback, checkbox/switch toggle */
+        const val instant = 80
+        /** Press feedback duration */
+        const val press = 150
+        /** Hover, focus ring, chip select, tooltip */
+        const val fast = 160
+        /** Hover transition duration */
+        const val hover = 200
+        /** Component enter/exit, dropdown, toast (alias: reveal) */
+        const val base = 240
+        /** Alias of duration.base for reveal animations */
+        const val reveal = 240
+        /** Route/screen transitions, bottom sheet */
+        const val slow = 360
+        /** Layout transitions */
+        const val layout = 400
+        /** Onboarding step reveals, celebratory confirmations */
+        const val deliberate = 520
+        /** Used when prefers-reduced-motion is active */
+        const val reduced = 1
+    }
+
+    object Ease {
+        /** Default for enter + move */
+        val standard = listOf(0.2f, 0f, 0f, 1f)
+        /** Elements leaving the screen */
+        val exit = listOf(0.4f, 0f, 1f, 1f)
+        /** Hero moments, onboarding reveals */
+        val emphasized = listOf(0.05f, 0.7f, 0.1f, 1f)
+        /** Positional transitions, reveals */
+        val outExpo = listOf(0.23f, 1f, 0.32f, 1f)
+        /** Layout transitions, header CTA */
+        val inOutCubic = listOf(0.645f, 0.045f, 0.355f, 1f)
+        /** Press and scale feedback */
+        val outQuad = listOf(0.25f, 0.46f, 0.45f, 0.94f)
+    }
+
+    object Spring {
+        /** Spring stiffness for gestures (drag-to-dismiss, sheet snap, gesture release) */
+        const val stiffness = 320f
+        /** Spring damping for gestures (drag-to-dismiss, sheet snap, gesture release) */
+        const val damping = 32f
+        /** Spring mass for gestures (drag-to-dismiss, sheet snap, gesture release) */
+        const val mass = 1f
+    }
+
+    object Distance {
+        /** Reveal travel distance in px */
+        val reveal = 48.dp
+        /** Minimum reveal distance in px */
+        val revealMin = 24.dp
+    }
+
+    object Lift {
+        /** Hover lift in px */
+        val hover = 5.dp
+    }
+
+    object Scale {
+        /** Hover scale factor */
+        const val hover = 1.025f
+        /** Press scale factor */
+        const val press = 0.98f
+    }
+
+    object Reveal {
+        /** Maximum total reveal time in ms */
+        const val maxTotal = 520
+    }
+
+    /** Stagger interval between revealed children in ms */
+    const val stagger = 40
+
+    /** Parallax multiplier of scroll delta */
+    const val parallax = 0.15f
+}
+
 const val FONT_FAMILY = "Inter"
