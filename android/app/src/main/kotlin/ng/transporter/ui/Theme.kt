@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -182,16 +185,21 @@ fun Badge(text: String, tone: Tone, modifier: Modifier = Modifier) {
 }
 
 /**
- * Standard screen column: an opaque background + the 20dp screen margin.
+ * Standard screen column: an opaque full-screen background (drawn behind the
+ * system bars), safe-drawing insets, then the 20dp screen margin.
  * The opaque background is required for route transitions — the outgoing and
  * incoming screens overlap while one slides over the other, so a transparent
  * root double-exposes both screens. Screens with a custom root must paint
- * `.fillMaxSize().background(...)` themselves (e.g. SplashScreen uses primary).
+ * `.fillMaxSize().background(...)` themselves and apply
+ * `windowInsetsPadding(WindowInsets.safeDrawing)` to their content (SplashScreen
+ * is the full-bleed exception: it has no inset content).
  */
 @Composable
 fun ScreenColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = modifier.fillMaxSize().background(TColor.background).padding(TSpace.screen),
+        modifier = modifier.fillMaxSize().background(TColor.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(TSpace.screen),
         verticalArrangement = Arrangement.spacedBy(TSpace.sm),
         content = content,
     )

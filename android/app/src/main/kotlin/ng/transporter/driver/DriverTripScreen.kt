@@ -5,9 +5,12 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,7 +34,10 @@ fun DriverTripScreen(onDone: () -> Unit, vm: DriverTripViewModel = hiltViewModel
     val context = LocalContext.current
     val trip = s.trip
 
-    Column(Modifier.fillMaxSize().background(TColor.background)) {
+    Column(
+        Modifier.fillMaxSize().background(TColor.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
         TransporterMap(points = listOfNotNull(s.pickup, s.dropoff), modifier = Modifier.weight(1f).fillMaxWidth())
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (trip == null) {

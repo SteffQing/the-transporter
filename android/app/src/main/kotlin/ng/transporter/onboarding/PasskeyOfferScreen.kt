@@ -45,6 +45,7 @@ fun PasskeyOfferScreen(onNavigate: (String) -> Unit, vm: PasskeyOfferViewModel =
         ErrorText(s.error)
         Spacer(Modifier.weight(1f))
         PrimaryButton("Add passkey", { vm.addPasskey(activity) }, loading = s.adding)
-        SecondaryButton("Not now", vm::skip, enabled = !s.adding)
+        // Always available: a phone without a passkey provider must never trap the user here.
+        SecondaryButton("Not now", vm::skip)
     }
 }

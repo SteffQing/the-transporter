@@ -61,7 +61,10 @@ Decided so far:
 - `onboarding/PrivacyViewModelTest` (2) — privacy notice load, failure + retry.
 - `onboarding/LoginViewModelTest` (9) — passkey sign-in rider/driver/cancel/no-passkey/
   network failure, email-code validation + success/failure.
-- `onboarding/PasskeyOfferViewModelTest` (5) — Not now, add success, user backs out,
+- `auth/PasskeyErrorsTest` (5) — Credential Manager provider/unsupported/interrupted/unknown
+  failures translate to friendly messages that offer the email code.
+- `onboarding/PasskeyOfferViewModelTest` (6) — Not now (also cancels a stuck system sheet),
+  add success, user backs out,
   failure then Not now, destination mapping.
 - `onboarding/DriverIdViewModelTest` (12) — consent doc load, agree → record consent →
   start NIN → open URL → waiting, failure, check status approved/submitted/rejected
@@ -75,7 +78,7 @@ Decided so far:
   Passkey offer (add, Not now, failure), Done Rider, Done Driver.
 - `onboarding/OnboardingAuthScreensTest` (4) — Code screen sections, enable at 6 digits,
   signup rider/driver routes, wrong-code error, login mode hides progress.
-- `onboarding/DriverOnboardingScreensTest` (6) — ID check intro + Do it later, full
+- `onboarding/DriverOnboardingScreensTest` (9) — ID check intro + Do it later, full
   consent → browser → approved flow, cancel consent, rejected note + retry, Your car
   sections + apply, error.
 

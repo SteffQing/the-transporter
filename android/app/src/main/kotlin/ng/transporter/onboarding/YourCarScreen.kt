@@ -20,14 +20,17 @@ import ng.transporter.ui.StepProgress
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 
-/** Driver step 4/4: vehicle details, the backend's POST /v1/driver/apply form. */
+/**
+ * Vehicle details, the backend's POST /v1/driver/apply form. Step 4/4 in the
+ * signup flow; step 2/2 when an existing rider starts driving from the dashboard.
+ */
 @Composable
-fun YourCarScreen(onDone: () -> Unit, vm: YourCarViewModel = hiltViewModel()) {
+fun YourCarScreen(onDone: () -> Unit, setup: Boolean = false, vm: YourCarViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.done.collect { onDone() } }
 
     ScreenColumn(Modifier.verticalScroll(rememberScrollState())) {
-        StepProgress(current = 4, total = 4)
+        StepProgress(current = if (setup) 2 else 4, total = if (setup) 2 else 4)
         Spacer(Modifier.height(TSpace.sm))
         Text("Tell us about your car", style = TText.heading)
         AppTextField("Vehicle make", s.make, vm::onMake, placeholder = "e.g Toyota")

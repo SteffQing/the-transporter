@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
@@ -130,7 +133,10 @@ fun IntroScreen(
 
     // Opaque root: the NavHost push/pop transition overlaps screens, so the
     // outgoing Splash/Intro must be covered by this screen's own background.
-    Column(Modifier.fillMaxSize().background(TColor.background)) {
+    Column(
+        Modifier.fillMaxSize().background(TColor.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
         IntroTopBar(page = s.page, pagerState = pagerState, onBack = vm::back, onSkip = vm::skip)
         HorizontalPager(
             state = pagerState,

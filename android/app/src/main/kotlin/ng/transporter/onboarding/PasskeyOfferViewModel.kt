@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,19 +31,29 @@ class PasskeyOfferViewModel @Inject constructor(
     val state: StateFlow<PasskeyOfferState> = _state
     private val _navigate = Channel<String>(Channel.BUFFERED)
     val navigate = _navigate.receiveAsFlow()
+    private var addJob: Job? = null
 
-    fun addPasskey(activity: Activity) = viewModelScope.launch {
-        if (_state.value.adding) return@launch
+    fun addPasskey(activity: Activity) {
+        if (_state.value.adding) return
         _state.update { it.copy(adding = true, error = null) }
-        runCatching { passkeys.create(activity) }
-            .onSuccess { created -> if (created) _navigate.trySend(Routes.destination(next)) }
-            .onFailure { e ->
-                _state.update { it.copy(error = if (e is PasskeyException) e.message else e.userMessage()) }
+        addJob = viewModelScope.launch {
+            try {
+                if (passkeys.create(activity)) _navigate.trySend(Routes.destination(next))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PasskeyException) {
+                _state.update { it.copy(error = e.message) }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.userMessage()) }
+            } finally {
+                _state.update { it.copy(adding = false) }
             }
-        _state.update { it.copy(adding = false) }
+        }
     }
 
+    /** Always available, even while the system sheet is open: cancels it and moves on. */
     fun skip() {
+        addJob?.cancel()
         _navigate.trySend(Routes.destination(next))
     }
 }

@@ -2,6 +2,7 @@ package ng.transporter.onboarding
 
 import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,8 +87,25 @@ class PasskeyOfferViewModelTest {
         vm.addPasskey(activity)
         runCurrent()
         assertEquals("Passkey not supported here", vm.state.value.error)
+        assertFalse(vm.state.value.adding)
 
         vm.skip()
         assertEquals(Routes.DONE_RIDER, vm.navigate.first())
+    }
+
+    @Test
+    fun notNow_whileTheSystemSheetIsStuck_cancelsIt_andContinues() = runTest(dispatcher) {
+        val stuck = CompletableDeferred<Boolean>()
+        passkeys.onCreate = { stuck.await() }
+        val vm = vm(Routes.NEXT_DONE_RIDER)
+        vm.addPasskey(activity)
+        runCurrent()
+        assertTrue(vm.state.value.adding)
+
+        vm.skip()
+        runCurrent()
+        assertEquals(Routes.DONE_RIDER, vm.navigate.first())
+        assertFalse(vm.state.value.adding)
+        stuck.cancel()
     }
 }

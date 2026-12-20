@@ -1,5 +1,8 @@
 package ng.transporter.app
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -15,19 +18,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
+import androidx.core.view.WindowCompat
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
@@ -70,7 +76,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             TransporterTheme {
-                Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+                // No padding here: every screen paints its own full-screen background
+                // (so the splash blue reaches behind the status bar and cutout) and
+                // applies WindowInsets.safeDrawing to its content.
+                Surface(Modifier.fillMaxSize()) {
                     AppNavHost(sessions, realtime, draft)
                 }
             }
@@ -103,6 +112,18 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
     val ready = state as? SessionState.Ready
     val nav = rememberNavController()
     val context = LocalContext.current
+
+    // White system bar icons on the blue splash, dark icons everywhere else.
+    val view = LocalView.current
+    val backStackEntry by nav.currentBackStackEntryAsState()
+    val onSplash = backStackEntry?.destination?.route == Routes.SPLASH || backStackEntry == null
+    SideEffect {
+        val window = view.context.findActivity()?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !onSplash
+            isAppearanceLightNavigationBars = !onSplash
+        }
+    }
 
     // Session cleared while in the signed-in area (refresh failed / signed out): back to Login.
     LaunchedEffect(ready?.session) {
@@ -222,11 +243,30 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             DoneDriverScreen(onContinue = { nav.navigate(Routes.DRIVER_HOME) { popUpTo(0) } })
         }
 
+        // Driver setup for an existing signed-in rider (from the dashboard): a 2-step
+        // flow, not the signup flow's 3/4 -> 4/4. "Do it later" returns to the dashboard.
+        composable(Routes.DRIVER_SETUP_ID) {
+            DriverIdScreen(
+                setup = true,
+                onContinue = { nav.navigate(Routes.DRIVER_SETUP_CAR) },
+                onDoLater = { nav.popBackStack() },
+                onOpenUrl = { url ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                },
+            )
+        }
+        composable(Routes.DRIVER_SETUP_CAR) {
+            YourCarScreen(setup = true, onDone = { nav.navigate(Routes.DONE_DRIVER_SETUP) })
+        }
+        composable(Routes.DONE_DRIVER_SETUP) {
+            DoneDriverScreen(setup = true, onContinue = { nav.navigate(Routes.DRIVER_HOME) { popUpTo(0) } })
+        }
+
         // ---- dashboard area: old placeholder screens, rebuilt next ----
         composable(Routes.RIDER_HOME) {
             HomeScreen(
                 onTripStarted = { id -> nav.navigate("rider/trip/$id") },
-                onDrive = { nav.navigate(Routes.DRIVER_ID) },
+                onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
             )
         }
         composable(Routes.RIDER_TRIP_PATTERN) { entry ->
@@ -245,4 +285,10 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             DriverTripScreen(onDone = { nav.popBackStack(Routes.DRIVER_HOME, inclusive = false) })
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

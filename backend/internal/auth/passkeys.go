@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -71,7 +73,9 @@ func (p *Passkeys) BeginRegister(ctx context.Context, userID string) (any, error
 		webauthn.WithExclusions(u.descriptors()),                                     // don't register the same device twice
 	)
 	if err != nil {
-		return nil, err
+		slog.Error("passkey register begin failed", "user", userID, "err", err)
+		return nil, &httpx.Error{Status: http.StatusInternalServerError, Code: "passkeys_unavailable",
+			Message: "passkeys aren't available right now, use your email code"}
 	}
 	p.sessions.put("reg:"+userID, *session, userID)
 	return options.Response, nil
@@ -93,7 +97,10 @@ func (p *Passkeys) FinishRegister(ctx context.Context, userID, name string, body
 	}
 	cred, err := p.wa.CreateCredential(u, session, parsed)
 	if err != nil {
-		return PasskeyInfo{}, httpx.BadRequest("passkey could not be verified: " + err.Error())
+		// The library error is technical (origin/RP/attestation detail); log it and tell
+		// the person what they can do instead of showing it in the app.
+		slog.Warn("passkey register verify failed", "user", userID, "err", err)
+		return PasskeyInfo{}, httpx.BadRequest("couldn't verify that passkey, please try again")
 	}
 	if name == "" {
 		name = "Passkey"
@@ -106,7 +113,9 @@ func (p *Passkeys) FinishRegister(ctx context.Context, userID, name string, body
 func (p *Passkeys) BeginLogin() (ceremonyID string, options any, err error) {
 	assertion, session, err := p.wa.BeginDiscoverableLogin()
 	if err != nil {
-		return "", nil, err
+		slog.Error("passkey login begin failed", "err", err)
+		return "", nil, &httpx.Error{Status: http.StatusInternalServerError, Code: "passkeys_unavailable",
+			Message: "passkeys aren't available right now, use your email code"}
 	}
 	ceremonyID = randomID()
 	p.sessions.put("login:"+ceremonyID, *session, "")
@@ -130,6 +139,7 @@ func (p *Passkeys) FinishLogin(ctx context.Context, ceremonyID string, body io.R
 		return u, err
 	}, session, parsed)
 	if err != nil || owner == nil {
+		slog.Warn("passkey login verify failed", "err", err)
 		return Session{}, httpx.Unauthorized("passkey not recognised")
 	}
 	if err := p.svc.store.touchPasskey(ctx, cred); err != nil {

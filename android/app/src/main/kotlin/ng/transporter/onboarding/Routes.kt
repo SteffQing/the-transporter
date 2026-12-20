@@ -18,6 +18,11 @@ object Routes {
     const val DRIVER_ID = "driver/id"
     const val DRIVER_CAR = "driver/car"
     const val DONE_DRIVER = "done/driver"
+    // Driver setup started from the dashboard by an existing signed-in rider
+    // (a 2-step flow, separate from the 4-step signup flow above).
+    const val DRIVER_SETUP_ID = "driver/setup/id"
+    const val DRIVER_SETUP_CAR = "driver/setup/car"
+    const val DONE_DRIVER_SETUP = "done/driver/setup"
     const val RIDER_HOME = "rider/home"
     const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
     const val DRIVER_HOME = "driver/home"

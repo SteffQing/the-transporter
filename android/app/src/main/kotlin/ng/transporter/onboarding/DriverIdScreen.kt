@@ -32,14 +32,17 @@ import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 
 /**
- * Driver step 3/4 (design export 22): explain the NIN + selfie check, then
- * hand off to the hosted identity page in the browser. "Do it later" skips.
+ * Driver identity check (design export 22): explain the NIN + selfie check,
+ * then hand off to the hosted identity page in the browser. "Do it later"
+ * skips. In the signup flow this is step 3/4; when an existing rider starts
+ * driving from the dashboard (`setup = true`) it is step 1/2.
  */
 @Composable
 fun DriverIdScreen(
     onContinue: () -> Unit,
     onDoLater: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    setup: Boolean = false,
     vm: DriverIdViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -71,7 +74,7 @@ fun DriverIdScreen(
     }
 
     ScreenColumn {
-        StepProgress(current = 3, total = 4)
+        StepProgress(current = if (setup) 1 else 3, total = if (setup) 2 else 4)
         Spacer(Modifier.height(TSpace.sm))
         when (s.step) {
             IdCheckStep.APPROVED -> {

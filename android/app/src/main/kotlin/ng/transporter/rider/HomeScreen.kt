@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -40,7 +43,10 @@ fun HomeScreen(onTripStarted: (String) -> Unit, onDrive: () -> Unit, vm: HomeVie
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.openTrip.collect(onTripStarted) }
 
-    Column(Modifier.fillMaxSize().background(TColor.background)) {
+    Column(
+        Modifier.fillMaxSize().background(TColor.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
         TransporterMap(
             points = s.points,
             selectedIds = setOfNotNull(s.pickup?.id, s.dropoff?.id),

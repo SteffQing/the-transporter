@@ -37,11 +37,14 @@ fun DoneRiderScreen(firstName: String, onFindTrip: () -> Unit) {
     }
 }
 
-/** Step 4/4 for drivers after their vehicle details are saved. */
+/**
+ * Drivers after their vehicle details are saved: step 4/4 in the signup flow,
+ * step 2/2 when they started driving from the dashboard.
+ */
 @Composable
-fun DoneDriverScreen(onContinue: () -> Unit) {
+fun DoneDriverScreen(onContinue: () -> Unit, setup: Boolean = false) {
     ScreenColumn {
-        StepProgress(current = 4, total = 4)
+        StepProgress(current = if (setup) 2 else 4, total = if (setup) 2 else 4)
         Spacer(Modifier.height(TSpace.xl))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CheckCircleArt() }
         Spacer(Modifier.height(TSpace.lg))

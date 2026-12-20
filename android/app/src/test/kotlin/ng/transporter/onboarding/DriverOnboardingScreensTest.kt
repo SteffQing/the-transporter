@@ -122,7 +122,39 @@ class DriverOnboardingScreensTest {
         compose.onNodeWithText("Try again").assertExists()
     }
 
+    @Test
+    fun driverSetupFromDashboard_startsAtStep1Of2() {
+        val vm = DriverIdViewModel(FakeTransporterApi())
+        compose.setContent {
+            TransporterTheme {
+                DriverIdScreen(onContinue = {}, onDoLater = {}, onOpenUrl = {}, setup = true, vm = vm)
+            }
+        }
+
+        compose.onNodeWithText("1/2").assertExists()
+        compose.onNodeWithText("3/4").assertDoesNotExist()
+        compose.onNodeWithText("One Step Before You Drive").assertExists()
+    }
+
     // ---- Your car (new step 4/4) ----
+
+    @Test
+    fun yourCar_setupFromDashboard_showsStep2Of2() {
+        val vm = YourCarViewModel(FakeTransporterApi(), InMemorySessionStore(testSession()))
+        compose.setContent { TransporterTheme { YourCarScreen(onDone = {}, setup = true, vm = vm) } }
+
+        compose.onNodeWithText("2/2").assertExists()
+        compose.onNodeWithText("4/4").assertDoesNotExist()
+        compose.onNodeWithText("Tell us about your car").assertExists()
+    }
+
+    @Test
+    fun doneDriver_setupFromDashboard_showsStep2Of2() {
+        compose.setContent { TransporterTheme { DoneDriverScreen(onContinue = {}, setup = true) } }
+
+        compose.onNodeWithText("2/2").assertExists()
+        compose.onNodeWithText("Done, Driver!").assertExists()
+    }
 
     @Test
     fun yourCar_showsEverySection_andSubmitAppliesAsADriver() {
