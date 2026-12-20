@@ -52,8 +52,8 @@ jobs:
           disable-animations: true
           script: |
             cd android
-            ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:connectedDebugAndroidTest --stacktrace
-            TEST_EXIT=$?
+            TEST_EXIT=0
+            ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_API_KEY" :app:connectedDebugAndroidTest --stacktrace || TEST_EXIT=$?
             mkdir -p app/build/outputs/emulator-screenshots
             adb pull /sdcard/Android/data/ng.transporter.app/files/google-maps-emulator.png app/build/outputs/emulator-screenshots/google-maps-emulator.png || true
             adb logcat -d -s TransporterMap:I chromium:I > app/build/outputs/emulator-screenshots/google-maps-logcat.txt || true
