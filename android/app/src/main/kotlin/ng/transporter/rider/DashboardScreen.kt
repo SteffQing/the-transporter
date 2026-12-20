@@ -118,8 +118,6 @@ enum class DashboardTab(val label: String, val icon: AppIcon) {
 
 private enum class SearchPanel { NONE, DATE, SEATS }
 
-private const val TOOLTIP_MS = 4000L
-
 /**
  * Shared rider/driver dashboard. Rider and driver mode-specific sections live here.
  *
@@ -223,7 +221,6 @@ private fun HomeTab(
                     Text(if (driverMode) "Ready to share a journey?" else "Where to today?", style = TText.heading.copy(color = TColor.onPrimary))
                 }
                 SteeringWheelButton(
-                    isDriver = true,
                     driverMode = driverMode,
                     onSwitchToDriver = onSwitchToDriver,
                 )
@@ -326,48 +323,23 @@ private fun PublishedJourneyCard(trip: DriverPublishedTrip) {
 }
 
 @Composable
-private fun SteeringWheelButton(isDriver: Boolean, driverMode: Boolean, onSwitchToDriver: () -> Unit) {
-    var tipVisible by remember { mutableStateOf(false) }
+private fun SteeringWheelButton(driverMode: Boolean, onSwitchToDriver: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    Box {
-        Box(
-            Modifier.size(TTouch.min).clip(CircleShape)
-                .background(TColor.onPrimary.copy(alpha = if (isDriver) 0.16f else 0.10f))
-                .clickable(interactionSource = interaction, indication = LocalIndication.current) {
-                    if (isDriver) onSwitchToDriver() else tipVisible = true
-                }
-                .pressFeedback(interaction)
-                .semantics {
-                    contentDescription = if (!isDriver) "Become a driver" else if (driverMode) "Switch to riding" else "Switch to driving"
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            AppIcon(
-                AppIcon.SteeringWheel,
-                tint = TColor.onPrimary.copy(alpha = if (isDriver) 1f else 0.45f),
-                modifier = Modifier.size(TSpace.lg),
-            )
-        }
-        if (tipVisible) {
-            val density = LocalDensity.current
-            LaunchedEffect(Unit) {
-                delay(TOOLTIP_MS)
-                tipVisible = false
-            }
-            Popup(
-                alignment = Alignment.TopEnd,
-                offset = IntOffset(0, with(density) { (TTouch.min + TSpace.xs).roundToPx() }),
-                onDismissRequest = { tipVisible = false },
-            ) {
-                Text(
-                    "Create a driver account in Profile to start driving.",
-                    style = TText.caption.copy(color = TColor.onPrimary),
-                    modifier = Modifier.widthIn(max = TSpace.xl * 7f)
-                        .background(TColor.text, RoundedCornerShape(TRadius.button))
-                        .padding(TSpace.sm),
-                )
-            }
-        }
+    Box(
+        Modifier.size(TTouch.min).clip(CircleShape)
+            .background(TColor.onPrimary.copy(alpha = 0.16f))
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onSwitchToDriver)
+            .pressFeedback(interaction)
+            .semantics {
+                contentDescription = if (driverMode) "Switch to riding" else "Switch to driving"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIcon(
+            AppIcon.SteeringWheel,
+            tint = TColor.onPrimary,
+            modifier = Modifier.size(TSpace.lg),
+        )
     }
 }
 
