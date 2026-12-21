@@ -5,8 +5,9 @@
 - One native Android app: Kotlin + Jetpack Compose. Do not use Expo or create separate rider/driver mobile apps.
 - Both account roles enter the same rider/DashboardScreen.kt. Role-specific sections belong in this shared dashboard and should be conditionally shown/hidden; do not create a second home screen for drivers.
 - rider/HomeScreen.kt was the retired on-demand screen and has been deleted. Do not restore its pickup-point/fare-quote/wallet request flow.
+- Home is the open-road scene (still, never animated) with the Ride/Drive switch. Rejected and not to return: popular or usual routes, "No trips yet" and "Driving somewhere" cards, and the passenger ticket on the driver's side.
 - driver/DriverHomeScreen.kt is not the home destination. Its old online/offer dispatch model is not the planned-journey product; do not wire it back into navigation.
-- The driver workspace section in the shared dashboard is intentionally a foundation only. Build planned-trip publishing, passenger requests and trip management against the driver's pre-planned route, not on-demand dispatch.
+- The driver half of Home is rider/DriverHome.kt: publish form, Upcoming Trip note, requests. A trip in progress is driver/DriverTripScreen.kt. Build further trip management against the driver's pre-planned route, not on-demand dispatch.
 
 ## Design-token enforcement
 
@@ -22,8 +23,10 @@ Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target
 **State of the code:** the **splash and onboarding flow** are built against the
 planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDING_FLOW.md`).
 The **rider dashboard** (`rider/DashboardScreen.kt` + `DashboardViewModel.kt`) is
-built against the planned-trips API: Home (Search card + next-trip card), Trips,
-Profile tabs. Home has a 30-day calendar popup and a seat stepper popup (anchored popups, not inline panels) plus a rotating swap button (the only swap control); To is disabled until From has a location. From/To push the map + location screen (`rider/LocationSearchScreen.kt` + `LocationSearchViewModel.kt`): the bottom pane rises showing the rider's current place (auto reverse-geocoded via `GET /v1/places/reverse` when a fix arrives, cached in SharedPreferences by `rider/CurrentPlaceCache.kt` and revalidated, so the row reads e.g. "Zariagi · Town · Adavi, Kogi" instead of a generic Current location) and two recent pickups, tapping the search bar moves it to the top as "Your route" (places from `GET /v1/places/search` with the rider's location via `rider/UserLocation.kt`, skeleton rows; results carry a `kind` shown in the subtitle), and picking To drops it to a route preview with From/To inputs, the driving route (`GET /v1/routes`: ORS or self-hosted OSRM, both ends snapped to the nearest highway via Overpass/OSM), drive time and the highway stand points ("Wait on Primary road · F119" / "Get off on …") drawn on `TransporterMap` (route geometry + snapped markers; nothing is drawn while the route loads — no straight-line flash), and a Confirm Trip button. Picked coordinates flow to the dashboard and trip search (`from_lat`/`from_lng`/`to_lat`/`to_lng` on `GET /v1/trips/search`) so stops near the picked places match. Trips tab (still labelled Trips) shows the "My rides" list grouped by month. Search trips pushes `rider/SearchResultsScreen.kt`. Pickup points are gone from the app and the database: a trip stop carries its own name, city and coordinates. Trip detail, booking/pay and the driver home/trip screens are still the old on-demand placeholders that call endpoints that no longer exist — the next rebuild.
+built against the planned-trips API: Home, Trips, Profile tabs. Rider Home has the
+trip form (snake calendar and seats sheet, up to `MAX_BOOKING_SEATS` per booking; To is
+disabled until From has a location), the next-trip ticket and Trips near you. Driver Home
+has the same form to publish, the Upcoming Trip note and riders waiting for an answer. From/To push the map + location screen (`rider/LocationSearchScreen.kt` + `LocationSearchViewModel.kt`): the bottom pane rises showing the rider's current place (auto reverse-geocoded via `GET /v1/places/reverse` when a fix arrives, cached in SharedPreferences by `rider/CurrentPlaceCache.kt` and revalidated, so the row reads e.g. "Zariagi · Town · Adavi, Kogi" instead of a generic Current location) and two recent pickups, tapping the search bar moves it to the top as "Your route" (places from `GET /v1/places/search` with the rider's location via `rider/UserLocation.kt`, skeleton rows; results carry a `kind` shown in the subtitle), and picking To drops it to a route preview with From/To inputs, the driving route (`GET /v1/routes`: ORS or self-hosted OSRM, both ends snapped to the nearest highway via Overpass/OSM), drive time and the highway stand points ("Wait on Primary road · F119" / "Get off on …") drawn on `TransporterMap` (route geometry + snapped markers; nothing is drawn while the route loads — no straight-line flash), and a Confirm Trip button. Picked coordinates flow to the dashboard and trip search (`from_lat`/`from_lng`/`to_lat`/`to_lng` on `GET /v1/trips/search`) so stops near the picked places match. Trips tab (still labelled Trips) shows the "My rides" list grouped by month. Find my ride pushes `rider/SearchResultsScreen.kt` (rides over a living map; no Book button yet). Pickup points are gone from the app and the database: a trip stop carries its own name, city and coordinates. Starting a trip opens `driver/DriverTripScreen.kt`: next pick-up, boarding codes, no-shows, end of trip. `driver/LocationService.kt` shares the position while a trip is in progress. Trip detail and booking/pay are still the old on-demand placeholders that call endpoints that no longer exist — the next rebuild.
 The network layer, session storage, theme and tokens are current and tested.
 
 ## Build & test — CI is the only build machine
@@ -73,16 +76,21 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
                   passkey offer, login, driver ID check, your car, done screens (+ draft/validation)
     auth/         Passkeys (Credential Manager wrapper used by onboarding)
     rider/        DashboardScreen/ViewModel (Home/My rides/Profile), LocationSearchScreen/
-                  ViewModel, CalendarPanel, SearchResultsScreen/ViewModel, UserLocation;
-                  HomeScreen/TripScreen are old placeholders (old on-demand flow)
-    driver/       driver dashboard placeholders, LocationService (foreground GPS)
+                  ViewModel, SearchResultsScreen/ViewModel, UserLocation, LocationAccess;
+                  Home pieces: HomeHeader, RideForm, SnakeCalendar, SeatsSheet, NextTripTicket,
+                  NearbySection, DriverHome, UpcomingNote; TripScreen is an old placeholder
+    driver/       DriverTripScreen/ViewModel (on the road), publish and requests screens,
+                  LocationService (foreground GPS); DriverHomeScreen is an old placeholder
     model/        @Serializable data classes matching docs/api.md
     network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
     ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput, StepProgress,
                   BackButton, OrDivider), OnboardingArt.kt (hand-built vector art), Tokens.kt
                   (generated — never edit by hand), Skeleton.kt (shimmer blocks),
                   TransporterMap.kt (MapLibre, OpenFreeMap Positron style, default
-                  attribution/logo off, manual OSM attribution label)
+                  attribution/logo off, manual OSM attribution label), GoogleTransporterMap.kt,
+                  LivingMap.kt (coloured map with a vehicle on the route, day and night),
+                  AppIcons.kt (Phosphor icons), Artwork.kt (3D art). Licences for the font and
+                  icons are in `assets/licenses`
 
 Tests mirror this under `app/src/test/kotlin/ng/transporter/...`; shared fakes and sample
 builders live in `app/src/test/kotlin/ng/transporter/testing/Fakes.kt`.
@@ -96,8 +104,7 @@ Test plan and per-screen checklist: `TESTING.md`.
   by session role. Signed out → first launch (intro not seen): intro carousel → create
   account → email code → optional passkey offer → `done/rider` or (driver) `driver/id`
   → `driver/car` → `done/driver`. Returning (intro seen): `login` (passkey first, email
-  code fallback). Session cleared in the dashboard area → back to `login`. The two
-  dashboard screens are placeholders until the dashboard rebuild.
+  code fallback). Session cleared in the dashboard area → back to `login`.
 - **Every screen paints its own opaque background** — rule: use `ScreenColumn`
   (which fills `TColor.background`), or for a custom root put
   `.fillMaxSize().background(TColor.background)` on the root container (`SplashScreen`
@@ -137,7 +144,8 @@ Test plan and per-screen checklist: `TESTING.md`.
   `ui/Motion.kt` (`Motion.standard`, `Motion.emphasized`, ...). Read
   `rememberReducedMotion()` and collapse durations to `TMotion.Duration.reduced`, drop
   transforms and keep opacity only when it is true. `TransporterTheme` provides it as
-  `LocalReducedMotion`. Onboarding's intro pager (`IntroScreen.kt`) is the reference
+  `LocalReducedMotion`. Screen changes stay calm; illustrations may loop gently and small
+  taps may use `Motion.playful()`, always with a still version for reduced motion. Onboarding's intro pager (`IntroScreen.kt`) is the reference
   implementation of §3.4. Route push/pop transitions live on the `NavHost` in
   `MainActivity.kt` (§3.5, reduced motion = fade `fast`); shared buttons, BackButton and
   RoleCard use `pressFeedback` (§3.6); focus rings and cards fade `fast`; `StepProgress`

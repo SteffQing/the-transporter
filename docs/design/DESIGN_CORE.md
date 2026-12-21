@@ -35,8 +35,8 @@ are examples of values that must be tokenised.)
 - **All screen headers** ("Create Your Account", "Welcome Back", "Check Your
   Email"...) → `type.heading`. In Compose use `TText.heading` (also
   `MaterialTheme.typography.headlineMedium`).
-- **Font family** → `font.family`. Android currently falls back to the system
-  sans until the Inter font file is added (`AppFont` in `Theme.kt`).
+- **Font family** → `font.family`. Inter is bundled in the Android app
+  (`AppFont` in `Theme.kt`) and draws the ₦ sign.
 - **Buttons** → `touch.primaryButton` (height) and the radius used by the
   button (`TRadius.pill` for the large design buttons, `TRadius.button` for
   compact ones).
@@ -66,6 +66,37 @@ are examples of values that must be tokenised.)
 | `danger` | `#C62F2F` | Alert Red | Errors, cancellations, safety warnings |
 | `mapPoint` | `#0B6E4F` | Map Pin Green | Pickup points on the map |
 | `mapDriver` | `#1E63E9` | Map Car Blue | Live driver dot on the map |
+| `primaryDeep` | `#1346AB` | Button Edge | Lower edge of the raised button, blue text on sky tints |
+| `disabledFill` | `#D3DEF0` | Resting Button | Raised button before the form is complete |
+| `disabledEdge` | `#BCCAE2` | Resting Edge | Lower edge of a disabled raised button |
+| `disabledText` | `#40506B` | Resting Label | Label on disabledFill |
+| `sun` | `#FFC32B` | Sun | Warm accent: stars, highlights, the pick-up step on the road |
+| `sunTint` | `#FFF1C9` | Sun Tint | Warm highlight background |
+| `coral` | `#FF8A3D` | Coral | Warm accent in illustrations. Never for text |
+| `coralTint` | `#FFE8D9` | Coral Tint | Location-off card, second avatar colour |
+| `coralInk` | `#6B3A1C` | Coral Ink | Text and buttons on coralTint |
+| `skyTint` | `#E3EEFF` | Sky Tint | Ticket, active nav item, round step buttons |
+| `leafTint` | `#E2F4E4` | Leaf Tint | Confirmed and Instant badges |
+| `leafSurface` | `#EEF7EE` | Leaf Surface | Empty and location-off panels |
+| `leafInk` | `#0B6B3C` | Leaf Ink | Text on leafTint |
+| `sceneSun` | `#FFD24D` | Scene Sun | Sun in the home scene |
+| `sceneMoon` | `#F6F1DC` | Scene Moon | Moon in the home scene |
+| `sceneGrass` | `#A3DB9C` | Scene Grass | Ground under the home scene by day |
+| `sceneGrassNight` | `#4F7A66` | Night Grass | Ground under the home scene by night |
+| `mapGround` | `#CDE6D0` | Map Ground | Behind a map while its tiles load |
+| `mapWater` | `#A9D3FA` | Map Water | Rivers on the living map |
+| `mapPark` | `#B4DBB8` | Map Park | Parks and forest on the living map |
+| `mapWaterNight` | `#1B3350` | Night Water | Rivers on the night map |
+| `mapRoadNight` | `#4A6670` | Night Road | Roads on the night map |
+| `mapGroundNight` | `#2C4650` | Night Map Ground | Behind a map at night |
+| `routeNight` | `#5E9BFF` | Night Route | Route line on the night map |
+| `chipActive` | `#C7DDCB` | Active Chip | Selected chip on the leaf sheet |
+| `noteTitle` | `#6A4C00` | Note Label | Small label on the sticky note |
+| `noteInk` | `#33260A` | Note Ink | Headline and button on the sticky note |
+| `noteText` | `#5B430A` | Note Text | Body text on the sticky note |
+| `noteLine` | `#B98F1D` | Note Line | Empty seat outlines on the sticky note |
+| `noteTape` | `#9CC4FF` | Note Tape | Tape holding the sticky note |
+| `roadMuted` | `#C9D6EE` | Road Caption | Captions on the navy next-step card |
 
 Tints (generated: 10% of the colour over white, used as badge/pill backgrounds):
 `primaryTint #E8EFFC`, `successTint #E7F2EC`, `dangerTint #F9EAEA`,
@@ -77,6 +108,10 @@ Tints (generated: 10% of the colour over white, used as badge/pill backgrounds):
 |---|---|---|
 | `brand` | `#1A5FE0 → #1753C7` | Home header background (top-left → bottom-right) |
 | `glow` | `#2365E2 → #7BA4F2` | Check circles, filled icon badges, illustrations |
+| `skyDay` | `#7FBBFF → #CFE8FF` | Home scene by day, drawn top to bottom |
+| `skyNight` | `#0C1B45 → #3B4F9C` | Home scene by night, drawn top to bottom |
+| `leaf` | `#EDF6EE → #F2F8F3` | Sheet over the living map, drawn top to bottom |
+| `note` | `#FFE98F → #FFDC63` | Driver's Upcoming Trip note, drawn top to bottom |
 
 The splash (`01-splash.png`) is flat `primary`, not a gradient.
 
@@ -97,8 +132,9 @@ The splash (`01-splash.png`) is flat `primary`, not a gradient.
 ### Shape, space, size, touch, motion
 
 - Radius: `card 16`, `button 12` (compact), `pill 999` (large buttons, inputs,
-  badges, chips).
-- Space: `xs 8`, `sm 12`, `md 16`, `screen 20` (side margin), `lg 24`, `xl 32`.
+  badges, chips), `raised 18` (raised button, code boxes), `tile 20`,
+  `panel 24`, `sheet 32`, `note 4`.
+- Space: `hair 2`, `xxs 4`, `xs 8`, `sm 12`, `md 16`, `screen 20` (side margin), `lg 24`, `xl 32`.
 - Reusable dimensions: `size.introIllustrationHeight 300dp` (consumed as `TSize.introIllustrationHeight`). Add one-off reusable dimensions here instead of hard-coding values in screens.
 - Touch: `min 44`, `primaryButton 52` (also the height of input fields).
 - Motion: the original `fastMs 200`, `slowMs 300` stay unchanged; the full
@@ -137,8 +173,9 @@ unchanged for compatibility — new work uses the `duration.*` names.
 | `motion.ease.inOutCubic` | `[0.645, 0.045, 0.355, 1]` | `--motion-ease-in-out-cubic` | Layout transitions, header CTA |
 | `motion.ease.outQuad` | `[0.25, 0.46, 0.45, 0.94]` | `--motion-ease-out-quad` | Press and scale feedback |
 
-**Spring** (gestures only; not a cubic-bezier; `--motion-spring-*`, unitless):
-`stiffness 320`, `damping 32`, `mass 1`.
+**Spring** (not a cubic-bezier; `--motion-spring-*`, unitless): gestures and
+releases use `stiffness 320`, `damping 32`, `mass 1`; small taps use
+`playfulStiffness 380`, `playfulDamping 21`. Screens never spring.
 
 **Distance, scale, choreography** (JS numbers; CSS adds `px`/`ms` where noted):
 
@@ -205,9 +242,18 @@ Implemented in `ui/Theme.kt` (buttons, badge, card), `ui/Forms.kt`
   the dark "boarding pass" card is `text` (Navy) with `onPrimary` text.
 - **Badges**: pill, `caption`/`bodyStrong`, tint background + matching colour
   text (`Badge` in `Theme.kt`).
-- **Bottom nav (future screens)**: floating white pill with shadow; active
-  icon on `primaryTint` circle in `primary`; inactive icons `textMuted`;
-  56dp `primary` circular FAB with a white plus.
+- **Raised button** (`RaisedButton`): the main action on the redesigned
+  screens. 56dp tall, `raised` radius, `primary` with a 6dp `primaryDeep` lower
+  edge that sinks when pressed; `disabledFill` / `disabledEdge` until the form is
+  complete.
+- **Bottom nav**: floating white pill with shadow; active item on `skyTint` in
+  `primary`; inactive icons `textMuted`. No floating plus button.
+- **Icons**: Phosphor vectors in `res/drawable`, used through `AppIcon` in
+  `ui/AppIcons.kt`. No icon library.
+- **3D art**: WebP in `res/drawable-nodpi`, used through `Art` in
+  `ui/Artwork.kt`. Only add images a screen uses.
+- **Trip papers**: a rider's next trip is a ticket, a driver's is a sticky note.
+  Never swap them.
 
 ## In Figma
 

@@ -91,26 +91,19 @@ Decided so far:
 - `model/RoutingTest` (5) — `formatDuration` (minutes/hours, under a minute),
   `formatDistance` (m → km, one decimal), highway stand label (highway + ref, no
   duplicates), stand coordinates, `RouteResponse` JSON decoding (snake_case, stands).
-- `rider/DashboardViewModelTest` (11) — load name/role + soonest upcoming booking (skips
-  completed/cancelled), no bookings leaves the Search card empty, driver role flag, load
-  failure, chooseLocation trims and enables search only with From and To, date window
-  (today..today+29 only), date labels, seats 1..4, swap (labels and coordinates), sign
-  out, searchQuery carries the picked coordinates.
-- `rider/DashboardScreenTest` (16) — Search card default with 3-tab nav, steering
-  wheel: non-driver tooltip (create a driver account in Profile) vs driver switch, To is
-  disabled until From has a location, From/To call onPickLocation with the current origin,
-  Search trips disabled until From and To are set then calls onSearch with a TripSearch
-  (from/to/date/seats + coordinates), Seats popup stepper (−/+ with bounds,
-  closes on re-tap), Date popup calendar (selecting a date updates the field and closes),
-  both popups leave the card layout untouched, swap (rotating button), next-trip card,
-  All trips → Trips tab, My rides tab (month headings, route, price, status; Become a
-  driver for non-drivers only), tabs, empty trips + Find a trip, Driving banner →
-  onDrive, sign out.
-- `rider/CalendarTest` (3) — Sunday-first month cells, months touching the 30-day
-  window (25 Dec → Dec + Jan; 1 Dec → Dec only; 31 Jan → Jan + Feb + Mar), window bounds.
-- `rider/CalendarPanelTest` (4) — first month disables days before today (prev arrow
-  disabled), next month shows only days up to the window end (next arrow disabled),
-  paging back, nothing picked before a tap.
+- `rider/DashboardViewModelTest` (18) — load, next booking, places, dates, seats, swap,
+  trips near you, sign out; driver requests from every trip and their live refresh, offered
+  seats.
+- `rider/DashboardScreenTest` (15) — scene and Ride/Drive switch, form, calendar and seats
+  sheets, Find my ride, ticket, trips near you in every state, tabs, sign out.
+- `rider/DriverHomeTest` (14) — Upcoming Trip note (peel off, swipe, stick back, Manage,
+  Start trip, refusal, Continue), publish form, location off, requests in every state,
+  non-drivers.
+- `driver/DriverTripScreenTest` (11) and `DriverTripViewModelTest` (11) — next pick-up,
+  boarding codes (right, wrong, locked), no-shows, ending with and without riders left,
+  location off, load failure, not started, cancelled, live refresh.
+- `rider/SearchResultsScreenTest` (11) and `SearchResultsViewModelTest` (9) — rides,
+  sorting, pick-up distance, next day, loading, empty and error states.
 - `rider/LocationSearchViewModelTest` (23) — starts in its field with nothing listed,
   up to two distinct recent pickups from bookings, <2 characters does not search,
   debounce + rider lat/lng passed to the API, new query cancels the old one, failure
@@ -187,8 +180,7 @@ device matters (map, GPS, passkeys).
 - [ ] Launch states: session loading, signed out → sign-in, rider → rider home,
       driver → onboarding/driver home.
 - [ ] Session cleared mid-session (refresh failure / sign out) → back to sign-in.
-- [ ] "Drive with us" (rider side → onboarding) and "Switch to riding" (driver side →
-      passenger side) navigation.
+- [ ] Ride/Drive switch on Home, and Become a driver → onboarding.
 - [ ] Token expiry during use: request refreshes transparently; hard failure returns to
       sign-in without crashing.
 
@@ -200,7 +192,6 @@ device matters (map, GPS, passkeys).
 - [ ] Sign out (clears session, stops realtime).
 
 ### Passenger (after design review)
-- [ ] Search trips: from/to/date inputs, results list, empty state, error state, tap result.
 - [ ] Trip detail: stops, seat picker, price per seat, driver card, book button
       enabled/disabled.
 - [ ] Booking: request pending, approve → pay instructions (account number, exact
