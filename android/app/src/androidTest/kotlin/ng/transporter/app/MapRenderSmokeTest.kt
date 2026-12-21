@@ -13,8 +13,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Runs the production native Google Maps Android SDK renderer on an API 30 emulator.
- * It waits for the SDK map-loaded callback,
+ * Runs the selected production map renderer on an API 30 emulator.
+ * It waits for the map style/tiles loaded callback,
  * then saves a screenshot for visual inspection in the workflow artifacts.
  */
 @RunWith(AndroidJUnit4::class)
@@ -23,12 +23,12 @@ class MapRenderSmokeTest {
     val compose = createAndroidComposeRule<MapRenderTestActivity>()
 
     @Test
-    fun googleMapsLoadsTilesAndCapturesEmulatorScreenshot() {
+    fun selectedMapProviderLoadsAndCapturesEmulatorScreenshot() {
         // Compose waitUntil throws ComposeTimeoutException (not necessarily an
         // AssertionError). Capture diagnostics regardless of the failure type.
         val tilesLoaded = runCatching {
             compose.waitUntil(timeoutMillis = 90_000) {
-                compose.onAllNodesWithContentDescription("Google Maps tiles loaded")
+                compose.onAllNodesWithContentDescription("Map loaded")
                     .fetchSemanticsNodes().isNotEmpty()
             }
         }.isSuccess
@@ -39,7 +39,7 @@ class MapRenderSmokeTest {
         val screenshot: Bitmap = instrumentation.uiAutomation.takeScreenshot()
         val output = File(
             instrumentation.targetContext.getExternalFilesDir(null),
-            "google-maps-emulator.png",
+            "open-source-map-emulator.png",
         )
         FileOutputStream(output).use { stream ->
             screenshot.compress(Bitmap.CompressFormat.PNG, 100, stream)
@@ -47,7 +47,7 @@ class MapRenderSmokeTest {
         screenshot.recycle()
         assertTrue("Emulator screenshot was not written: ${output.absolutePath}", output.exists() && output.length() > 0)
         assertTrue(
-            "Native Google Maps Android SDK did not report map loaded within 90 seconds. Inspect the screenshot and TransporterMap logcat for API-key, billing, Play Services, or network errors.",
+            "Selected map provider did not report map loaded within 90 seconds. Inspect the screenshot and emulator output for style, network, or tile-loading errors.",
             tilesLoaded,
         )
     }
