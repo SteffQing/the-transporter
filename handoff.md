@@ -12,7 +12,7 @@ Start here to continue the build. The plan is in [plan.md](docs/plan.md).
 | Licence, vehicle papers, bank details, money history (plan step 3) | In the app, reached from Profile and the checklist | |
 | Server: no fixed seat cap, vehicle types, refund and rating fields | Written, with tests | `server.md`, items 1 to 3 |
 | Booking, payment ("The ticket"), cancelling, refund state, vehicle art (plan step 2) | In the app: package `booking` | |
-| Withdrawals approved by hand, late-cancellation penalties | Server, admin page and app. Penalties are off until the numbers are set | |
+| Withdrawals approved by hand, late-cancellation penalties | Server, admin page and app. Penalties need `LATE_CANCEL_REFUND` in `backend/.env` | |
 | Phone notifications, ratings (plan step 4) | Server and app. Push is off until the two Firebase secrets are in place | |
 
 The briefs are in `.claude-design/briefs/`, one per helper, and are complete
@@ -42,7 +42,7 @@ Open the HTML files in a browser.
 
 - Bank transfer is the only payment method.
 - Refunds and payouts are withdrawn by the person with a button, riders and drivers alike. Nothing is sent by itself: an admin checks and approves every withdrawal first (admin > Withdrawals), at least for now.
-- Late cancellation by the rider can cost part of the fare (`LATE_CANCEL_REFUND`). The numbers are the owner's to set; until then it is off and the full fare comes back.
+- Late cancellation by the rider can cost part of the fare (`LATE_CANCEL_REFUND`). The owner chose `24h:75,2h:50`: 75% back under 24 hours before pickup, 50% under 2 hours. The driver shares the kept part like a normal fare. Without the setting, the full fare comes back.
 - One profile for everyone. Driving adds to it: riders see Become a driver there, drivers see their papers.
 - No fixed seat limit per booking. The registered vehicle sets it.
 - Search has no vehicles, date or seats. Its button returns to Home, where date and seats are picked. Same for drivers.
@@ -62,15 +62,14 @@ Open the HTML files in a browser.
 ## Needed from the owner for phone notifications
 
 1. Done: a Firebase project with the Android app `ng.transporter.app`.
-2. The contents of `google-services.json` as a GitHub Actions secret named `GOOGLE_SERVICES_JSON`. The file is ignored by git.
+2. Done: the contents of `google-services.json` as a GitHub Actions secret named `GOOGLE_SERVICES_JSON`. The file is ignored by git.
 3. A service account key (Project settings, Service accounts). It is a real secret: put it in the server's `FIREBASE_SERVICE_ACCOUNT_JSON` variable, never in git or chat.
 
 ## Next steps, in order
 
 1. One full trip on two phones (plan step 5): the owner runs the API and the tunnel. Fix what comes out of it.
-2. The owner sets the late-cancellation numbers (`LATE_CANCEL_REFUND`, see `backend/.env.example`).
-3. Delete `.claude-design/` once the owner is happy with the look on a phone.
-4. Tidy up: the API client and `RealtimeClient` still have the old on-demand ride calls and events. No screen uses them.
+2. Delete `.claude-design/` once the owner is happy with the look on a phone.
+3. Tidy up: the API client and `RealtimeClient` still have the old on-demand ride calls and events. No screen uses them.
 
 There may be no Android SDK where you work: GitHub Actions is the build. `docs/api.md` and
 `docs/trip-lifecycle.md` describe the server. `DESIGN.md` has the design rules, with the settled look

@@ -4,6 +4,8 @@
 *.jks
 local.properties
 google-services.json
+# Firebase service account keys, under the name they download with
+*firebase-adminsdk*.json
 
 # Go
 backend/bin/
