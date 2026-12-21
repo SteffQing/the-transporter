@@ -1,6 +1,6 @@
-# Handover, 21 December 2026
+# Handoff, 21 December 2026
 
-Start here to continue the build. The plan is in [plan.md](plan.md).
+Start here to continue the build. The plan is in [plan.md](docs/plan.md).
 
 ## Where things stand
 
@@ -54,3 +54,14 @@ Open the HTML files in a browser.
 1. A Firebase project with an Android app registered as `ng.transporter.app`.
 2. Its `google-services.json`. It is ignored by git, so add its contents as a GitHub Actions secret.
 3. A service account key (Project settings, Service accounts). It is a real secret: put it in the server's `FIREBASE_SERVICE_ACCOUNT_JSON` variable, never in git or chat.
+
+## Next steps, in order
+
+1. Check the latest CI run on `main` (`gh run list`). It had not finished when this was written. The new server database tests only run there.
+2. Ask the owner to pick a payment look (A, B or C) and to confirm automatic approval.
+3. Do `launch.md`, `search.md`, `booking.md` and `server.md` item 4, in parallel if you can. They touch some of the same files (`MainActivity.kt`, `TransporterApi.kt`, `Models.kt`, `tokens.json`, `Artwork.kt`), so keep edits there small and rebase often.
+4. Then plan steps 3 to 5.
+
+There may be no Android SDK where you work: GitHub Actions is the build. `docs/api.md` and
+`docs/trip-lifecycle.md` describe the server. `DESIGN.md` has the design rules, and still needs
+the settled design language written in, as does `docs/design/ONBOARDING_FLOW.md` (plan step 1).
