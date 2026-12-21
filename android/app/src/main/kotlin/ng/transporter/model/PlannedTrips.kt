@@ -135,6 +135,36 @@ data class SearchResult(
 @Serializable
 data class SearchResultsResponse(val results: List<SearchResult> = emptyList())
 
+/** Where a published journey starts or ends. */
+@Serializable
+data class TripPlace(
+    val name: String = "",
+    val area: String = "",
+    val city: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+) {
+    val label: String get() = city.ifBlank { name }
+}
+
+/** A journey passing near the rider, from GET /v1/trips/nearby. */
+@Serializable
+data class NearbyTrip(
+    @SerialName("trip_id") val tripId: String = "",
+    val approval: String = "manual",
+    val from: TripPlace = TripPlace(),
+    val to: TripPlace = TripPlace(),
+    @SerialName("departure_at") val departureAt: String = "",
+    @SerialName("arrival_at") val arrivalAt: String = "",
+    @SerialName("distance_from_user_m") val distanceFromUserM: Int = 0,
+    @SerialName("seats_left") val seatsLeft: Int = 0,
+    @SerialName("contribution_kobo") val contributionKobo: Long = 0,
+    val driver: PlannedDriverCard = PlannedDriverCard(),
+)
+
+@Serializable
+data class NearbyTripsResponse(val results: List<NearbyTrip> = emptyList())
+
 fun parseStopTime(iso: String): OffsetDateTime? = runCatching { OffsetDateTime.parse(iso) }.getOrNull()
 
 /** "07:30" in the device's time zone. */
@@ -155,6 +185,17 @@ fun formatDayOfMonth(iso: String): String =
 fun formatRideWhen(iso: String): String =
     parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())
         ?.format(DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)) ?: ""
+
+/** "Today, 14:00", "Tomorrow, 08:00" or "Thu 24 Dec, 07:30", in the device's time zone. */
+fun formatTripWhen(iso: String, today: LocalDate = LocalDate.now()): String {
+    val at = parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault()) ?: return ""
+    val day = when (ChronoUnit.DAYS.between(today, at.toLocalDate())) {
+        0L -> "Today"
+        1L -> "Tomorrow"
+        else -> at.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
+    }
+    return "$day, " + at.format(DateTimeFormatter.ofPattern("HH:mm"))
+}
 
 /** "December 2026" month heading for a ride row, in the device's time zone. */
 fun formatRideMonth(iso: String): String =

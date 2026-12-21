@@ -7,6 +7,7 @@ import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.DriverBookingRequestsResponse
 import ng.transporter.model.DriverTripsResponse
+import ng.transporter.model.NearbyTripsResponse
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
@@ -104,6 +105,16 @@ interface TransporterApi {
         @Query("to_lng") toLng: Double? = null,
         @Query("search_radius_km") searchRadiusKm: Int = 25,
     ): SearchResultsResponse
+
+    // Upcoming journeys whose road passes near the rider; no destination needed.
+    @GET("v1/trips/nearby")
+    suspend fun nearbyTrips(
+        @Query("lat") lat: Double,
+        @Query("lng") lng: Double,
+        @Query("radius_km") radiusKm: Int,
+        @Query("days") days: Int = 7,
+        @Query("limit") limit: Int = 10,
+    ): NearbyTripsResponse
 
     // ---- trips (old on-demand placeholders; replaced as screens are rebuilt) ----
     @POST("v1/trips") suspend fun requestTrip(@Body body: RequestTripBody): Trip

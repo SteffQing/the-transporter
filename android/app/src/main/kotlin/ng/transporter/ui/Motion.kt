@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +47,12 @@ object Motion {
 
     /** The gesture/release spring built from the spring tokens. */
     fun springBack() = spring<Float>(dampingRatio = springDampingRatio, stiffness = TMotion.Spring.stiffness)
+
+    /** A spring that overshoots a little, for taps and small toys. Never for screens or sheets. */
+    fun <T> playful(): SpringSpec<T> = spring(
+        dampingRatio = TMotion.Spring.playfulDamping / (2f * sqrt(TMotion.Spring.playfulStiffness * TMotion.Spring.mass)),
+        stiffness = TMotion.Spring.playfulStiffness,
+    )
 
     /**
      * True when the OS "Remove animations" setting is on, i.e. the animator

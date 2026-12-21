@@ -78,6 +78,25 @@ class TransporterApiTest {
     }
 
     @Test
+    fun nearbyTrips_sendsThePlaceAndRadius_andParsesResults() = runBlocking {
+        server.enqueue(
+            jsonResponse(
+                """{"results":[{"trip_id":"t1","approval":"auto","from":{"name":"Jabi Park","city":"Abuja","lat":9.06,"lng":7.42},
+                    "to":{"name":"Lokoja","city":"Lokoja","lat":7.8,"lng":6.74},"departure_at":"2026-12-24T07:30:00+01:00",
+                    "distance_from_user_m":3200,"seats_left":3,"contribution_kobo":750000,"driver":{"name":"Musa B."}}]}"""
+            )
+        )
+
+        val trip = api.nearbyTrips(7.8, 6.7, 50).results.single()
+
+        assertEquals("Abuja", trip.from.label)
+        assertEquals(3200, trip.distanceFromUserM)
+        assertEquals(750000L, trip.contributionKobo)
+        assertEquals("Musa B.", trip.driver.name)
+        assertEquals("/v1/trips/nearby?lat=7.8&lng=6.7&radius_km=50&days=7&limit=10", server.takeRequest().path)
+    }
+
+    @Test
     fun requestTrip_serializesSnakeCaseFields() = runBlocking {
         server.enqueue(jsonResponse("""{"id":"t9","rider_id":"u1","pickup_point_id":1,"dropoff_point_id":2,"seats":2,"status":"requested","fare_kobo":170000,"payment_method":"wallet"}"""))
 

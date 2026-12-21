@@ -3,21 +3,48 @@ package ng.transporter.rider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.model.LatLng
+import ng.transporter.model.NearbyTrip
 import ng.transporter.model.PassengerBooking
+import ng.transporter.model.parseStopTime
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import javax.inject.Inject
+
+/**
+ * The most seats one booking can hold: the only place the app sets it. Matches
+ * trip.MaxBookingSeats in the backend.
+ */
+const val MAX_BOOKING_SEATS = 8
+
+/** Each "Look further away" step, in km. The API accepts up to 100. */
+val NEARBY_RADII_KM = listOf(25, 50, 100)
+
+enum class NearbyStatus { IDLE, LOADING, FOUND, NONE, ERROR }
+
+/** "Trips near you": journeys passing within [radiusKm] of the rider. */
+data class NearbyState(
+    val status: NearbyStatus = NearbyStatus.IDLE,
+    val radiusKm: Int = NEARBY_RADII_KM.first(),
+    val trips: List<NearbyTrip> = emptyList(),
+    val error: String? = null,
+) {
+    val canLookFurther: Boolean get() = radiusKm < NEARBY_RADII_KM.last()
+}
 
 /** Which Search card field the location screen is filling. */
 enum class LocationField { FROM, TO }
@@ -47,7 +74,8 @@ data class DashboardState(
     val bookings: List<PassengerBooking> = emptyList(),
     val driverTrips: List<DriverPublishedTrip> = emptyList(),
     val error: String? = null,
-    // Search card. All four must be set before Search trips is enabled;
+    val nearby: NearbyState = NearbyState(),
+    // Search card. All four must be set before Find my ride is enabled;
     // From and To are picked on the map + location search screen.
     val from: String = "",
     val to: String = "",
@@ -63,7 +91,7 @@ data class DashboardState(
         get() = bookings.filter { it.isUpcoming }.minByOrNull { it.board.at.ifBlank { "9999" } }
 
     val isDriver: Boolean get() = role == "driver"
-    val canSearch: Boolean get() = from.isNotBlank() && to.isNotBlank() && seats in 1..4
+    val canSearch: Boolean get() = from.isNotBlank() && to.isNotBlank() && seats in 1..MAX_BOOKING_SEATS
     val canSwap: Boolean get() = to.isNotBlank()
 
     /** Everything Search results needs, including the picked coordinates. */
@@ -136,7 +164,50 @@ class DashboardViewModel @Inject constructor(
         _state.update { it.copy(date = date) }
     }
 
-    fun selectSeats(seats: Int) = _state.update { it.copy(seats = seats.coerceIn(1, 4)) }
+    fun selectSeats(seats: Int) = _state.update { it.copy(seats = seats.coerceIn(1, MAX_BOOKING_SEATS)) }
+
+    private var nearbyAt: LatLng? = null
+    private var nearbyJob: Job? = null
+
+    /** Looks for journeys passing [at]. Asking again for the same spot keeps what is already shown. */
+    fun showNearby(at: LatLng) {
+        val nearby = _state.value.nearby
+        if (at == nearbyAt && nearby.status != NearbyStatus.ERROR) return
+        nearbyAt = at
+        loadNearby(nearby.radiusKm)
+    }
+
+    fun retryNearby() = loadNearby(_state.value.nearby.radiusKm)
+
+    fun lookFurther() {
+        val next = NEARBY_RADII_KM.firstOrNull { it > _state.value.nearby.radiusKm } ?: return
+        loadNearby(next)
+    }
+
+    private fun loadNearby(radiusKm: Int) {
+        val at = nearbyAt ?: return
+        nearbyJob?.cancel()
+        _state.update { it.copy(nearby = NearbyState(NearbyStatus.LOADING, radiusKm)) }
+        nearbyJob = viewModelScope.launch {
+            val next = try {
+                val trips = api.nearbyTrips(at.lat, at.lng, radiusKm).results
+                NearbyState(if (trips.isEmpty()) NearbyStatus.NONE else NearbyStatus.FOUND, radiusKm, trips)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NearbyState(NearbyStatus.ERROR, radiusKm, error = e.userMessage())
+            }
+            _state.update { it.copy(nearby = next) }
+        }
+    }
+
+    /** Fills the form with a nearby journey's route and day, ready to search. */
+    fun chooseNearby(trip: NearbyTrip): TripSearch {
+        chooseLocation(LocationField.FROM, trip.from.label, trip.from.lat, trip.from.lng)
+        chooseLocation(LocationField.TO, trip.to.label, trip.to.lat, trip.to.lng)
+        parseStopTime(trip.departureAt)?.let { selectDate(it.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate()) }
+        return _state.value.searchQuery()
+    }
 
     fun swap() = _state.update { s ->
         if (s.to.isBlank()) {

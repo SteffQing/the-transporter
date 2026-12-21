@@ -8,9 +8,13 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import ng.transporter.model.BookingsResponse
+import ng.transporter.model.LatLng
+import ng.transporter.model.NearbyTrip
+import ng.transporter.model.NearbyTripsResponse
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
+import ng.transporter.model.TripPlace
 import ng.transporter.model.User
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
@@ -159,7 +163,7 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun selectSeats_clampsBetweenOneAndFour() = runTest(dispatcher) {
+    fun selectSeats_clampsToWhatOneBookingCanHold() = runTest(dispatcher) {
         val vm = vm()
         runCurrent()
         vm.selectSeats(3)
@@ -167,7 +171,8 @@ class DashboardViewModelTest {
         vm.selectSeats(0)
         assertEquals(1, vm.state.value.seats)
         vm.selectSeats(9)
-        assertEquals(4, vm.state.value.seats)
+        assertEquals(8, MAX_BOOKING_SEATS)
+        assertEquals(MAX_BOOKING_SEATS, vm.state.value.seats)
         assertEquals("4 seats", seatLabel(4))
     }
 
@@ -204,6 +209,76 @@ class DashboardViewModelTest {
         assertEquals(6.6393, q.fromLng)
         assertEquals(9.6139, q.toLat)
         assertEquals(6.5569, q.toLng)
+    }
+
+    private fun nearby(id: String = "n1") = NearbyTrip(
+        tripId = id,
+        from = TripPlace(city = "Kaduna", lat = 10.5, lng = 7.4),
+        to = TripPlace(city = "Lagos", lat = 6.5, lng = 3.4),
+        departureAt = LocalDate.now().plusDays(3).toString() + "T09:00:00+01:00",
+    )
+
+    @Test
+    fun nearby_loadsOnceForAPlace_andShowsWhatPasses() = runTest(dispatcher) {
+        val asked = mutableListOf<Triple<Double, Double, Int>>()
+        api.onNearbyTrips = { lat, lng, radius -> asked += Triple(lat, lng, radius); NearbyTripsResponse(listOf(nearby())) }
+        val vm = vm()
+        runCurrent()
+        assertEquals(NearbyStatus.IDLE, vm.state.value.nearby.status)
+        vm.showNearby(LatLng(7.8, 6.7))
+        assertEquals(NearbyStatus.LOADING, vm.state.value.nearby.status)
+        runCurrent()
+        vm.showNearby(LatLng(7.8, 6.7))
+        runCurrent()
+        assertEquals(listOf(Triple(7.8, 6.7, 25)), asked)
+        assertEquals(NearbyStatus.FOUND, vm.state.value.nearby.status)
+        assertEquals("n1", vm.state.value.nearby.trips.single().tripId)
+    }
+
+    @Test
+    fun nearby_whenNothingPasses_looksFurtherUntilTheWidestArea() = runTest(dispatcher) {
+        val radii = mutableListOf<Int>()
+        api.onNearbyTrips = { _, _, radius -> radii += radius; NearbyTripsResponse() }
+        val vm = vm()
+        runCurrent()
+        vm.showNearby(LatLng(7.8, 6.7))
+        runCurrent()
+        assertEquals(NearbyStatus.NONE, vm.state.value.nearby.status)
+        while (vm.state.value.nearby.canLookFurther) {
+            vm.lookFurther()
+            runCurrent()
+        }
+        vm.lookFurther()
+        runCurrent()
+        assertEquals(NEARBY_RADII_KM, radii)
+    }
+
+    @Test
+    fun nearby_failure_showsTheMessage_andRetryAsksAgain() = runTest(dispatcher) {
+        var fail = true
+        api.onNearbyTrips = { _, _, _ -> if (fail) throw IOException("offline") else NearbyTripsResponse(listOf(nearby())) }
+        val vm = vm()
+        runCurrent()
+        vm.showNearby(LatLng(7.8, 6.7))
+        runCurrent()
+        assertEquals(NearbyStatus.ERROR, vm.state.value.nearby.status)
+        assertEquals("No connection. Check your internet and try again.", vm.state.value.nearby.error)
+        fail = false
+        vm.retryNearby()
+        runCurrent()
+        assertEquals(NearbyStatus.FOUND, vm.state.value.nearby.status)
+    }
+
+    @Test
+    fun chooseNearby_fillsTheFormWithTheRouteAndDay() = runTest(dispatcher) {
+        val vm = vm()
+        runCurrent()
+        val search = vm.chooseNearby(nearby())
+        assertEquals("Kaduna", search.from)
+        assertEquals("Lagos", search.to)
+        assertEquals(6.5, search.toLat)
+        assertEquals(LocalDate.now().plusDays(3).toString(), search.date)
+        assertEquals("Kaduna", vm.state.value.from)
     }
 
     @Test

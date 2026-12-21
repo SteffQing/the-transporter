@@ -3,6 +3,8 @@ package ng.transporter.rider
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,7 +31,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
-import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -45,6 +48,8 @@ class DashboardScreenTest {
         onDrive: () -> Unit = {},
         onSearch: (TripSearch) -> Unit = {},
         onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
+        hour: Int = 9,
+        access: LocationAccess = LocationAccess(LocationStatus.NEEDS_PERMISSION),
     ) {
         compose.setContent {
             TransporterTheme {
@@ -52,7 +57,9 @@ class DashboardScreenTest {
                     onDrive = onDrive,
                     onSearch = onSearch,
                     onPickLocation = onPickLocation,
-                        vm = vm,
+                    hour = hour,
+                    locationAccess = { access },
+                    vm = vm,
                 )
             }
         }
@@ -93,33 +100,36 @@ class DashboardScreenTest {
         compose.onNodeWithText("Where are you going?").assertExists()
         compose.onNodeWithText("Tomorrow").assertExists()
         compose.onNodeWithText("1 seat").assertExists()
-        compose.onNodeWithText("Search trips").assertIsNotEnabled()
+        compose.onNodeWithText("Find my ride").assertIsNotEnabled()
         compose.onNodeWithText("Your next trip").assertDoesNotExist()
-        compose.onNodeWithText("Driving somewhere soon?").assertExists()
+        // Cards the redesign removed must not come back.
+        compose.onNodeWithText("No trips yet").assertDoesNotExist()
+        compose.onNodeWithText("Driving somewhere soon?").assertDoesNotExist()
         compose.onNodeWithText("Home").assertExists()
         compose.onNodeWithText("Trips").assertExists()
         compose.onNodeWithText("Profile").assertExists()
         // Every signed-in user can preview the driver workspace.
-        compose.onNodeWithContentDescription("Switch to driving").assertExists()
+        compose.onNodeWithText("Ride").assertIsSelected()
+        compose.onNodeWithText("Drive").assertIsNotSelected()
     }
 
     @Test
-    fun steeringWheel_forNonDriver_switchesToDriverPreview() {
+    fun driveSwitch_forNonDriver_switchesToDriverPreview() {
         render(vm())
         waitForText("Where to today?")
-        compose.onNodeWithContentDescription("Switch to driving").performClick()
+        compose.onNodeWithText("Drive").performClick()
         waitForText("Your driver workspace")
         waitForText("PREVIEW MODE")
         waitForText("Preview publishing flow")
     }
 
     @Test
-    fun steeringWheel_forDriver_switchesBackToRiding() {
+    fun rideSwitch_forDriver_switchesBackToRiding() {
         val api = FakeTransporterApi()
         api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
         render(vm(api))
         waitForText("Your driver workspace")
-        compose.onNodeWithContentDescription("Switch to riding").performClick()
+        compose.onNodeWithText("Ride").performClick()
         waitForText("Where to today?")
         compose.waitForIdle()
     }
@@ -151,16 +161,16 @@ class DashboardScreenTest {
         val vm = vm()
         render(vm, onSearch = { searched = it })
         waitForText("Where to today?")
-        compose.onNodeWithText("Search trips").assertIsNotEnabled()
+        compose.onNodeWithText("Find my ride").assertIsNotEnabled()
 
         compose.runOnIdle { vm.chooseLocation(LocationField.FROM, "Abuja", 9.06, 7.49) }
         compose.waitForIdle()
         compose.onNodeWithText("Abuja").assertExists()
-        compose.onNodeWithText("Search trips").assertIsNotEnabled()
+        compose.onNodeWithText("Find my ride").assertIsNotEnabled()
 
         compose.runOnIdle { vm.chooseLocation(LocationField.TO, "Lokoja", 7.8, 6.74) }
         compose.waitForIdle()
-        compose.onNodeWithText("Search trips").assertIsEnabled().performClick()
+        compose.onNodeWithText("Find my ride").assertIsEnabled().performClick()
         compose.waitForIdle()
         assertEquals(
             TripSearch(
@@ -172,40 +182,41 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun seatsField_opensAttachedStepper_withPlusAndMinus() {
+    fun seatsField_opensTheSeatsSheet_andStopsAtTheBookingLimit() {
         val vm = vm()
         render(vm)
         waitForText("Where to today?")
         compose.onNodeWithTag("seats_field").assertHasClickAction()
         compose.onNodeWithTag("seats_field").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Add seat").assertExists()
+        waitForText("How many of you?")
         compose.onNodeWithContentDescription("Remove seat").assertIsNotEnabled()
+        compose.onNodeWithText("Fits in an ordinary car.").assertExists()
 
-        compose.onNodeWithContentDescription("Add seat").performClick()
-        compose.onNodeWithContentDescription("Add seat").performClick()
+        repeat(MAX_BOOKING_SEATS - 1) {
+            compose.onNodeWithContentDescription("Add seat").performClick()
+            compose.waitForIdle()
+        }
+        assertEquals(MAX_BOOKING_SEATS, vm.state.value.seats)
+        compose.onNodeWithContentDescription("Add seat").assertIsNotEnabled()
+        compose.onNodeWithText("A group of 8. We'll look for rides with room for everyone.").assertExists()
+
+        // Tapping the third seat means three seats.
+        compose.onNodeWithContentDescription("Choose 3 seats").performClick()
         compose.waitForIdle()
         assertEquals(3, vm.state.value.seats)
-
         compose.onNodeWithContentDescription("Remove seat").performClick()
         compose.waitForIdle()
         assertEquals(2, vm.state.value.seats)
 
-        compose.onNodeWithContentDescription("Add seat").performClick()
-        compose.onNodeWithContentDescription("Add seat").performClick()
-        compose.waitForIdle()
-        assertEquals(4, vm.state.value.seats)
-        compose.onNodeWithContentDescription("Add seat").assertIsNotEnabled()
-
-        // Tapping the field again closes the popup.
-        compose.onNodeWithTag("seats_field").performClick()
+        compose.onNodeWithText("Done").performClick()
         compose.waitUntil(timeoutMillis = 4_000) {
             compose.onAllNodesWithContentDescription("Add seat").fetchSemanticsNodes().isEmpty()
         }
+        compose.onNodeWithText("2 seats").assertExists()
     }
 
     @Test
-    fun dateField_opensCalendar_andSelectingADateUpdatesTheFieldAndClosesIt() {
+    fun dateField_opensTheCalendar_andSelectingADateUpdatesTheFieldAndClosesIt() {
         val vm = vm()
         render(vm)
         waitForText("Where to today?")
@@ -213,44 +224,27 @@ class DashboardScreenTest {
         val target = today.plusDays(2)
         compose.onNodeWithTag("date_field").performClick()
         compose.waitUntil(timeoutMillis = 4_000) {
-            compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Later days").fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
-        if (YearMonth.from(target) != YearMonth.from(today.plusDays(1))) {
-            compose.onNodeWithContentDescription("Next month").performClick()
-            compose.waitForIdle()
-        }
-        compose.onNodeWithText(target.dayOfMonth.toString()).performClick()
+        compose.onNodeWithContentDescription(target.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH))).performClick()
         compose.waitUntil(timeoutMillis = 4_000) {
-            compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithContentDescription("Later days").fetchSemanticsNodes().isEmpty()
         }
         assertEquals(target, vm.state.value.date)
         compose.onNodeWithText(dateLabel(target, today)).assertExists()
     }
 
     @Test
-    fun calendarAndSeats_arePopups_thatDoNotPushTheCardAround() {
-        val vm = vm()
-        render(vm)
+    fun scene_followsTheTimeOfDay() {
+        render(vm(), hour = 21)
         waitForText("Where to today?")
-        val button = compose.onNodeWithText("Search trips")
-        val before = button.fetchSemanticsNode().boundsInRoot
-
-        compose.onNodeWithTag("date_field").performClick()
-        compose.waitUntil(timeoutMillis = 4_000) {
-            compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isNotEmpty()
-        }
-        assertEquals(before, button.fetchSemanticsNode().boundsInRoot)
-        compose.onNodeWithTag("date_field").performClick()
-        compose.waitUntil(timeoutMillis = 4_000) {
-            compose.onAllNodesWithContentDescription("Previous month").fetchSemanticsNodes().isEmpty()
-        }
-
-        compose.onNodeWithTag("seats_field").performClick()
-        compose.waitUntil(timeoutMillis = 4_000) {
-            compose.onAllNodesWithContentDescription("Add seat").fetchSemanticsNodes().isNotEmpty()
-        }
-        assertEquals(before, button.fetchSemanticsNode().boundsInRoot)
+        compose.onNodeWithTag("scene_night").assertExists()
+        compose.onNodeWithText("Good evening", substring = true).assertExists()
+        assertFalse(isNight(6))
+        assertFalse(isNight(18))
+        assertTrue(isNight(19))
+        assertTrue(isNight(5))
     }
 
     @Test
@@ -270,19 +264,19 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun upcomingTrip_showsTheNextTripCard_belowTheSearchCard() {
+    fun upcomingTrip_showsTheTicket_belowTheForm() {
         val api = FakeTransporterApi()
         api.onMe = { User("u1", "tunde@example.com", null, "Tunde Adeyemi", "rider") }
         api.onBookings = { BookingsResponse(listOf(booking())) }
         render(vm(api))
         waitForText("Your next trip")
-        compose.onNodeWithText("Abuja → Lokoja").assertExists()
+        compose.onNodeWithText("Abuja to Lokoja").assertExists()
         compose.onNodeWithText("Adebayo O.", substring = true).assertExists()
         compose.onNodeWithText("Jabi Park", substring = true).assertExists()
-        compose.onNodeWithText("✓ Confirmed").assertExists()
+        compose.onNodeWithText("Confirmed").assertExists()
         compose.onNodeWithText("All trips").assertExists()
         compose.onNodeWithText("Where are you going?").assertExists()
-        compose.onNodeWithText("Search trips").assertExists()
+        compose.onNodeWithText("Find my ride").assertExists()
     }
 
     @Test
@@ -345,16 +339,6 @@ class DashboardScreenTest {
         compose.onNodeWithText("No trips yet. Find a seat on a trip going your way.").assertExists()
         compose.onNodeWithText("Find a trip").performClick()
         waitForText("Where to today?")
-    }
-
-    @Test
-    fun drivingBanner_click_callsOnDrive() {
-        var drove = false
-        render(vm(), onDrive = { drove = true })
-        waitForText("Driving somewhere soon?")
-        compose.onNodeWithText("Post your trip and share the cost.").performClick()
-        compose.waitForIdle()
-        assertTrue(drove)
     }
 
     @Test

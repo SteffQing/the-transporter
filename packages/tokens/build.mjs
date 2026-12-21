@@ -34,6 +34,9 @@ const cubicBezier = (points) => `cubic-bezier(${points.join(", ")})`;
 const cssMotionValue = (meta) => (meta.unit === "cubic-bezier" ? cubicBezier(meta.value) : `${meta.value}${meta.unit || ""}`);
 const easeCss = Object.fromEntries(motionEntries(t.motion.ease).map(([k, v]) => [k, cubicBezier(v.value)]));
 
+// Plain groups may carry a "$comment"; it never reaches the output.
+const plainEntries = (obj) => Object.entries(obj || {}).filter(([k]) => !k.startsWith("$"));
+
 // ---------- CSS ----------
 const css = [`/* ${banner} */`, ":root {"];
 for (const [k, v] of Object.entries(allColors)) css.push(`  --color-${kebab(k)}: ${v};`);
@@ -46,6 +49,7 @@ for (const [k, v] of Object.entries(t.radius)) css.push(`  --radius-${k}: ${v}px
 for (const [k, v] of Object.entries(t.space)) css.push(`  --space-${k}: ${v}px;`);
 for (const [k, v] of Object.entries(t.size || {})) css.push(`  --size-${kebab(k)}: ${v}px;`);
 for (const [k, v] of Object.entries(t.touch)) css.push(`  --touch-${kebab(k)}: ${v}px;`);
+for (const [k, v] of plainEntries(t.art)) css.push(`  --art-${kebab(k)}: ${v};`);
 // Legacy motion durations keep their original names and values (non-breaking).
 for (const [k, v] of motionEntries(t.motion)) {
   if (typeof v === "number") css.push(`  --motion-${kebab(k.replace("Ms", ""))}: ${v}ms;`);
@@ -87,7 +91,7 @@ const motionTsLines = (obj, indent) => {
   return lines;
 };
 const plainTokens = JSON.stringify(
-  { color: allColors, gradient: gradients, font: t.font, type: t.type, radius: t.radius, space: t.space, size: t.size || {}, touch: t.touch },
+  { color: allColors, gradient: gradients, font: t.font, type: t.type, radius: t.radius, space: t.space, size: t.size || {}, touch: t.touch, art: Object.fromEntries(plainEntries(t.art)) },
   null,
   2,
 );
@@ -237,6 +241,10 @@ const lines = [
   "",
   "object TTouch {",
   ...Object.entries(t.touch).map(([k, v]) => `    val ${k} = ${v}.dp`),
+  "}",
+  "",
+  "object TArt {",
+  ...plainEntries(t.art).map(([k, v]) => `    const val ${k} = ${v}f`),
   "}",
   "",
   ...motionKotlinLines(),

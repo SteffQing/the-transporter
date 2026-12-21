@@ -1,11 +1,16 @@
 package ng.transporter.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -36,18 +42,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import ng.transporter.app.R
 
 // Every colour, size and radius here comes from Tokens.kt, which is generated
 // from packages/tokens/tokens.json. To rebrand, edit that JSON, never this file.
 
-// Inter per the design direction. To ship it, add res/font/inter.ttf and swap
-// this for FontFamily(Font(R.font.inter)). Until then: the system sans.
-val AppFont: FontFamily = FontFamily.SansSerif
+// Inter (SIL OFL 1.1, licence in assets/licenses), cut to the Latin letters,
+// Yoruba, Igbo and Hausa marks, ₦ and the few symbols the app uses.
+val AppFont: FontFamily = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
 
 private fun TypeToken.style(color: Color = TColor.text) = TextStyle(
     fontFamily = AppFont, fontSize = size.sp, fontWeight = weight, lineHeight = lineHeight.em, color = color,
@@ -75,6 +90,9 @@ object TText {
 
 /** Paints a generated TGradient (brand, glow) diagonally, matching the design. */
 fun gradientBrush(stops: List<Color>): Brush = Brush.linearGradient(stops)
+
+/** Paints a generated TGradient from top to bottom (skies, sheets, the note). */
+fun verticalGradientBrush(stops: List<Color>): Brush = Brush.verticalGradient(stops)
 
 @Composable
 fun TransporterTheme(content: @Composable () -> Unit) {
@@ -146,6 +164,56 @@ fun PrimaryButton(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
                 if (icon != null) AppIcon(icon, tint = tint, modifier = Modifier.size(TSpace.lg))
                 Text(text, style = TText.bodyStrong.copy(color = tint))
+            }
+        }
+    }
+}
+
+/**
+ * The big, toy-like action of the redesigned screens: a face standing on a
+ * darker edge. Pressing pushes the face down onto the edge; with reduced
+ * motion it moves without the spring.
+ */
+@Composable
+fun RaisedButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: AppIcon? = null,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val reduced = LocalReducedMotion.current
+    val active = enabled && !loading
+    val drop by animateFloatAsState(
+        targetValue = if (pressed && active) 1f else 0f,
+        animationSpec = if (reduced) snap() else Motion.playful(),
+        label = "raisedButtonPress",
+    )
+    val shape = RoundedCornerShape(TRadius.raised)
+    val content = if (enabled) TColor.onPrimary else TColor.disabledText
+    Box(
+        modifier.fillMaxWidth()
+            .clickable(interactionSource = interaction, indication = null, enabled = active, role = Role.Button, onClick = onClick)
+            .padding(top = TSize.raisedButtonEdge)
+            .background(if (enabled) TColor.primaryDeep else TColor.disabledEdge, shape),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .graphicsLayer { translationY = -TSize.raisedButtonEdge.toPx() * (1f - drop) }
+                .background(if (enabled) TColor.primary else TColor.disabledFill, shape)
+                .heightIn(min = TSize.raisedButtonHeight)
+                .padding(horizontal = TSpace.md, vertical = TSpace.xs),
+            horizontalArrangement = Arrangement.spacedBy(TSpace.xs, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(TSize.iconMedium), strokeWidth = TSize.outline, color = content)
+            } else {
+                if (icon != null) AppIcon(icon, tint = content, modifier = Modifier.size(TSize.navIcon))
+                Text(text, style = TText.bodyStrong.copy(color = content, fontWeight = TType.price.weight))
             }
         }
     }

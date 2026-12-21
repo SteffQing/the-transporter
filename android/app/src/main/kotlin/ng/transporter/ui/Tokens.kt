@@ -18,6 +18,37 @@ object TColor {
     val danger = Color(0xFFC62F2F)
     val mapPoint = Color(0xFF0B6E4F)
     val mapDriver = Color(0xFF1E63E9)
+    val primaryDeep = Color(0xFF1346AB)
+    val disabledFill = Color(0xFFD3DEF0)
+    val disabledEdge = Color(0xFFBCCAE2)
+    val disabledText = Color(0xFF40506B)
+    val sun = Color(0xFFFFC32B)
+    val sunTint = Color(0xFFFFF1C9)
+    val coral = Color(0xFFFF8A3D)
+    val coralTint = Color(0xFFFFE8D9)
+    val coralInk = Color(0xFF6B3A1C)
+    val skyTint = Color(0xFFE3EEFF)
+    val leafTint = Color(0xFFE2F4E4)
+    val leafSurface = Color(0xFFEEF7EE)
+    val leafInk = Color(0xFF0B6B3C)
+    val sceneSun = Color(0xFFFFD24D)
+    val sceneMoon = Color(0xFFF6F1DC)
+    val sceneGrass = Color(0xFFA3DB9C)
+    val sceneGrassNight = Color(0xFF4F7A66)
+    val mapGround = Color(0xFFCDE6D0)
+    val mapWater = Color(0xFFA9D3FA)
+    val mapPark = Color(0xFFB4DBB8)
+    val mapWaterNight = Color(0xFF1B3350)
+    val mapRoadNight = Color(0xFF4A6670)
+    val mapGroundNight = Color(0xFF2C4650)
+    val routeNight = Color(0xFF5E9BFF)
+    val chipActive = Color(0xFFC7DDCB)
+    val noteTitle = Color(0xFF6A4C00)
+    val noteInk = Color(0xFF33260A)
+    val noteText = Color(0xFF5B430A)
+    val noteLine = Color(0xFFB98F1D)
+    val noteTape = Color(0xFF9CC4FF)
+    val roadMuted = Color(0xFFC9D6EE)
     val primaryTint = Color(0xFFE8EFFC)
     val successTint = Color(0xFFE7F2EC)
     val dangerTint = Color(0xFFF9EAEA)
@@ -27,6 +58,10 @@ object TColor {
 object TGradient {
     val brand = listOf(Color(0xFF1A5FE0), Color(0xFF1753C7))
     val glow = listOf(Color(0xFF2365E2), Color(0xFF7BA4F2))
+    val skyDay = listOf(Color(0xFF7FBBFF), Color(0xFFCFE8FF))
+    val skyNight = listOf(Color(0xFF0C1B45), Color(0xFF3B4F9C))
+    val leaf = listOf(Color(0xFFEDF6EE), Color(0xFFF2F8F3))
+    val note = listOf(Color(0xFFFFE98F), Color(0xFFFFDC63))
 }
 
 data class TypeToken(val size: Float, val weight: FontWeight, val lineHeight: Float)
@@ -47,9 +82,16 @@ object TRadius {
     val card = 16.dp
     val button = 12.dp
     val pill = 999.dp
+    val raised = 18.dp
+    val tile = 20.dp
+    val panel = 24.dp
+    val sheet = 32.dp
+    val note = 4.dp
 }
 
 object TSpace {
+    val hair = 2.dp
+    val xxs = 4.dp
     val xs = 8.dp
     val sm = 12.dp
     val md = 16.dp
@@ -60,11 +102,77 @@ object TSpace {
 
 object TSize {
     val introIllustrationHeight = 300.dp
+    val hairline = 1.dp
+    val outline = 2.dp
+    val homeSheetOverlap = 34.dp
+    val sceneBottom = 26.dp
+    val sceneGrass = 34.dp
+    val sceneMaxWidth = 480.dp
+    val skyOrb = 50.dp
+    val skyOrbEnd = 40.dp
+    val skyOrbTop = 28.dp
+    val cloudWidth = 74.dp
+    val cloudHeight = 24.dp
+    val star = 4.dp
+    val roleSwitchWidth = 212.dp
+    val roleSwitchHeight = 52.dp
+    val roleSwitchArt = 28.dp
+    val fieldArt = 42.dp
+    val fieldRow = 62.dp
+    val swapButton = 46.dp
+    val swapIcon = 22.dp
+    val iconSmall = 16.dp
+    val iconMedium = 20.dp
+    val raisedButtonHeight = 56.dp
+    val raisedButtonEdge = 6.dp
+    val ticketArtWidth = 124.dp
+    val ticketArtHeight = 84.dp
+    val ticketNotch = 22.dp
+    val avatar = 36.dp
+    val avatarLarge = 46.dp
+    val rowArtWidth = 82.dp
+    val rowArtHeight = 62.dp
+    val rowMinHeight = 82.dp
+    val emptyArtWidth = 210.dp
+    val emptyArtHeight = 140.dp
+    val emptyPinHeight = 76.dp
+    val stepButton = 54.dp
+    val seatGridHeight = 190.dp
+    val seatLarge = 68.dp
+    val seatSmall = 56.dp
+    val seatRatioHeight = 86.dp
+    val seatRatioHeightSmall = 72.dp
+    val hintArtWidth = 76.dp
+    val hintArtHeight = 56.dp
+    val dayHeight = 72.dp
+    val dayRowPitch = 86.dp
+    val bottomBarHeight = 68.dp
+    val bottomBarClearance = 104.dp
+    val navIcon = 24.dp
+    val livingMapHeight = 270.dp
+    val rideArtWidth = 92.dp
+    val rideArtHeight = 70.dp
+    val rideCardMinHeight = 96.dp
+    val rideCardOutline = 3.dp
+    val mapPinWidth = 30.dp
+    val mapPadding = 28.dp
+    val mapVehicleWidth = 56.dp
+    val mapTopInset = 72.dp
+    val shadowSmall = 4.dp
+    val shadowLarge = 12.dp
 }
 
 object TTouch {
     val min = 44.dp
     val primaryButton = 52.dp
+}
+
+object TArt {
+    const val sceneRatio = 0.921f
+    const val sceneSolid = 0.58f
+    const val nightBrightness = 0.6f
+    const val nightSaturation = 0.8f
+    const val restingAlpha = 0.35f
 }
 
 object TMotion {
@@ -87,6 +195,12 @@ object TMotion {
         const val layout = 400
         /** Onboarding step reveals, celebratory confirmations */
         const val deliberate = 520
+        /** Half a gentle illustration loop (a pin bobbing). Off with reduced motion */
+        const val float = 1800
+        /** The vehicle's loop along the route on the living map. Off with reduced motion */
+        const val journey = 9000
+        /** Calendar travel time per day moved, on top of base */
+        const val dayStep = 190
         /** Skeleton shimmer loop (the one allowed linear animation) */
         const val shimmer = 1600
         /** Used when prefers-reduced-motion is active */
@@ -115,6 +229,10 @@ object TMotion {
         const val damping = 32f
         /** Spring mass for gestures (drag-to-dismiss, sheet snap, gesture release) */
         const val mass = 1f
+        /** Spring stiffness for playful taps; overshoots a little */
+        const val playfulStiffness = 380f
+        /** Spring damping for playful taps; overshoots a little */
+        const val playfulDamping = 21f
     }
 
     object Distance {
@@ -122,6 +240,10 @@ object TMotion {
         val reveal = 48.dp
         /** Minimum reveal distance in px */
         val revealMin = 24.dp
+        /** How far a looping illustration drifts */
+        val float = 6.dp
+        /** Vertical shift when switching between Ride and Drive */
+        val roleShift = 8.dp
     }
 
     object Lift {
@@ -136,6 +258,12 @@ object TMotion {
         const val press = 0.98f
         /** Popover / modal enter scale (0.96 -> 1) */
         const val modal = 0.96f
+        /** Start scale of a seat popping in */
+        const val popIn = 0.2f
+        /** Vehicle art on the selected ride card */
+        const val selected = 1.12f
+        /** Peak of the active bottom-bar icon's hop */
+        const val hop = 1.15f
     }
 
     object Reveal {

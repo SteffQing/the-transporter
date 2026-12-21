@@ -18,6 +18,7 @@ import ng.transporter.model.RouteAlternativesResponse
 import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
+import ng.transporter.model.NearbyTripsResponse
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceResult
 import ng.transporter.model.PlaceSearchResponse
@@ -266,6 +267,7 @@ class FakeTransporterApi : TransporterApi {
     var onSearchTrips: suspend (String, String, String, Int, Double?, Double?, Double?, Double?, Int) -> SearchResultsResponse = { _, _, _, _, _, _, _, _, _ ->
         SearchResultsResponse()
     }
+    var onNearbyTrips: suspend (Double, Double, Int) -> NearbyTripsResponse = { _, _, _ -> NearbyTripsResponse() }
     var onPickupPoints: suspend (String?) -> PointsResponse = { PointsResponse(emptyList()) }
     var onQuote: suspend (Long, Long, Int) -> Quote = { _, _, seats ->
         Quote(fareKobo = 85000, distanceM = 12000, durationS = 900, seats = seats, estimated = false)
@@ -323,6 +325,8 @@ class FakeTransporterApi : TransporterApi {
         fromCity: String, toCity: String, date: String, seats: Int,
         fromLat: Double?, fromLng: Double?, toLat: Double?, toLng: Double?, searchRadiusKm: Int,
     ): SearchResultsResponse = onSearchTrips(fromCity, toCity, date, seats, fromLat, fromLng, toLat, toLng, searchRadiusKm)
+    override suspend fun nearbyTrips(lat: Double, lng: Double, radiusKm: Int, days: Int, limit: Int): NearbyTripsResponse =
+        onNearbyTrips(lat, lng, radiusKm)
     override suspend fun pickupPoints(city: String?): PointsResponse = onPickupPoints(city)
     override suspend fun quote(from: Long, to: Long, seats: Int): Quote = onQuote(from, to, seats)
     override suspend fun requestTrip(body: RequestTripBody): Trip = onRequestTrip(body)
