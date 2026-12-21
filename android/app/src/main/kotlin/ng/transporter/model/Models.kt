@@ -111,7 +111,7 @@ data class DriverProfile(
 )
 
 @Serializable
-data class DriverMe(val driver: DriverProfile, val online: Boolean)
+data class DriverMe(val driver: DriverProfile, val online: Boolean = false) // the API no longer sends online
 
 @Serializable
 data class TripOffer(

@@ -61,7 +61,15 @@ class DriverPublishViewModel @Inject constructor(
         lat = savedState.get<String>("toLat")?.toDoubleOrNull() ?: 0.0,
         lng = savedState.get<String>("toLng")?.toDoubleOrNull() ?: 0.0,
     )
-    private val _state = MutableStateFlow(DriverPublishState(from = from, to = to))
+    private val _state = MutableStateFlow(
+        DriverPublishState(from = from, to = to).let { blank ->
+            // The home form already asked for the day and the seats.
+            blank.copy(
+                date = savedState.get<String>("date").orEmpty().ifBlank { blank.date },
+                seats = savedState.get<Int>("seats")?.takeIf { it > 0 }?.toString() ?: blank.seats,
+            )
+        },
+    )
     val state: StateFlow<DriverPublishState> = _state
 
     init { load() }

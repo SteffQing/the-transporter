@@ -48,6 +48,20 @@ class RealtimeParsingTest {
     }
 
     @Test
+    fun plannedTripEvents_onlySayWhichTripChanged() {
+        assertEquals(
+            ServerEvent.PlannedTripChanged("booking.requested", "t1"),
+            parseServerEvent("""{"type":"booking.requested","data":{"trip_id":"t1","booking_id":"b1"}}""", json),
+        )
+        assertEquals(
+            ServerEvent.PlannedTripChanged("trip.cancelled", "t1"),
+            parseServerEvent("""{"type":"trip.cancelled","data":{"trip_id":"t1","reason":"not started in time"}}""", json),
+        )
+        assertNull(parseServerEvent("""{"type":"booking.approved","data":{"booking_id":"b1"}}""", json))
+        assertNull(parseServerEvent("""{"type":"trip.location","data":{"trip_id":"t1","lat":7.8,"lng":6.7}}""", json))
+    }
+
+    @Test
     fun ignoresUnknownTypesMalformedJsonAndIncompleteEvents() {
         assertNull(parseServerEvent("""{"type":"heartbeat","data":{}}""", json))
         assertNull(parseServerEvent("not json", json))

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -123,8 +123,9 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
     val view = LocalView.current
     val backStackEntry by nav.currentBackStackEntryAsState()
     val onSplash = backStackEntry?.destination?.route == Routes.SPLASH || backStackEntry == null
-    SideEffect {
-        val window = view.context.findActivity()?.window ?: return@SideEffect
+    // Only when it changes: a screen with a dark top (night home, on the road) sets its own icons.
+    LaunchedEffect(onSplash) {
+        val window = view.context.findActivity()?.window ?: return@LaunchedEffect
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !onSplash
             isAppearanceLightNavigationBars = !onSplash
@@ -291,13 +292,31 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                     entry.savedStateHandle["pick_to_lng"] = null
                 }
             }
+            // The location service outlives the on-the-road screen; stop it once no trip is
+            // running (the system can end a trip while the driver is elsewhere).
+            val home by vm.state.collectAsState()
+            LaunchedEffect(home.driverTrips) {
+                if (home.driverTrips.isNotEmpty() && home.driverTrips.none { it.status == "in_progress" }) LocationService.stop(context)
+            }
             DashboardScreen(
                 onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
                 onSearch = { q ->
                     nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
                 },
                 onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
-                onPublishTrip = { nav.navigate(Routes.driverPublishLocation()) },
+                onPublishTrip = { q ->
+                    val (fromLat, fromLng) = q.fromLat to q.fromLng
+                    val (toLat, toLng) = q.toLat to q.toLng
+                    nav.navigate(
+                        if (fromLat != null && fromLng != null && toLat != null && toLng != null) {
+                            Routes.driverPublishRoute(q.from, q.to, fromLat, fromLng, toLat, toLng, q.date, q.seats)
+                        } else {
+                            // A place without a position: pick both on the map first.
+                            Routes.driverPublishLocation()
+                        },
+                    )
+                },
+                onOpenRoad = { id -> nav.navigate(Routes.driverTrip(id)) },
                 onOpenDriverRequests = { id -> nav.navigate(Routes.driverRequests(id)) },
                 vm = vm,
             )
@@ -342,6 +361,8 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 navArgument("fromLng") { type = NavType.StringType; defaultValue = "0" },
                 navArgument("toLat") { type = NavType.StringType; defaultValue = "0" },
                 navArgument("toLng") { type = NavType.StringType; defaultValue = "0" },
+                navArgument("date") { type = NavType.StringType; defaultValue = "" },
+                navArgument("seats") { type = NavType.IntType; defaultValue = 0 },
             ),
         ) {
             val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
@@ -398,7 +419,14 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             )
         }
         composable(Routes.DRIVER_TRIP_PATTERN) {
-            DriverTripScreen(onDone = { nav.popBackStack(Routes.DRIVER_HOME, inclusive = false) })
+            val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
+            val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)
+            val toHome: () -> Unit = {
+                dashboardVm.load()
+                nav.popBackStack(Routes.DRIVER_HOME, inclusive = false)
+            }
+            BackHandler(onBack = toHome)
+            DriverTripScreen(onDone = toHome)
         }
     }
 }

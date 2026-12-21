@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 import java.util.TimeZone
 
@@ -40,6 +41,32 @@ class PlannedTripsTest {
         assertEquals("Thu 24 Dec, 06:30", formatTripWhen("2026-12-24T07:30:00+01:00", today))
         assertEquals("", formatTripWhen("soon", today))
         assertEquals("Jabi Park", TripPlace(name = "Jabi Park").label)
+    }
+
+    @Test
+    fun departure_countsDownInWords() {
+        val now = Instant.parse("2026-12-21T06:00:00Z")
+        assertEquals("Leaves in 40 minutes, at 06:40", formatDeparture("2026-12-21T06:40:00Z", now))
+        assertEquals("Leaves in 1 minute, at 06:01", formatDeparture("2026-12-21T06:01:00Z", now))
+        assertEquals("Leaves in 1 hour 30 min, at 07:30", formatDeparture("2026-12-21T07:30:00Z", now))
+        assertEquals("Leaves in 2 hours, at 08:00", formatDeparture("2026-12-21T08:00:00Z", now))
+        assertEquals("Today at 14:00", formatDeparture("2026-12-21T14:00:00Z", now))
+        assertEquals("Tomorrow at 07:30", formatDeparture("2026-12-22T07:30:00Z", now))
+        assertEquals("Thursday at 07:30, in 3 days", formatDeparture("2026-12-24T07:30:00Z", now))
+        assertEquals("Mon 4 Jan at 07:30, in 14 days", formatDeparture("2027-01-04T07:30:00Z", now))
+        assertEquals("Was due to leave at 05:50", formatDeparture("2026-12-21T05:50:00Z", now))
+        assertEquals("", formatDeparture("soon", now))
+    }
+
+    @Test
+    fun driverBooking_knowsWhereItsRiderIs() {
+        val b = DriverBookingRequest(id = "b", status = "confirmed", passengerName = "Ada Musa Obi")
+        assertEquals("AM", b.initials)
+        assertEquals("Ada", b.firstName)
+        assertTrue(b.isWaiting)
+        assertTrue(b.copy(boardedAt = "x").onBoard)
+        assertFalse(b.copy(noShowAt = "x").isWaiting)
+        assertFalse(b.copy(status = "approved").isWaiting)
     }
 
     @Test

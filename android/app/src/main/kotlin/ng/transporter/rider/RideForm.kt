@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,21 +77,39 @@ fun RideForm(
     toPlaceholder: String,
     seatsTitle: String,
     seatsLabel: String,
+    seats: Int,
     maxSeats: Int,
     submit: String,
     submitIcon: AppIcon,
     actions: RideFormActions,
     seatsHint: Pair<Art, String>? = null,
+    /** Lies on top of the fields (the driver's note) and hides them from touch and TalkBack. */
+    cover: (@Composable () -> Unit)? = null,
+    onUncover: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
     var sheet by rememberSaveable { mutableStateOf(FormSheet.NONE) }
     Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-        PlacesPanel(s, toPlaceholder, actions)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            FieldTile(Art.Calendar, "Date", dateLabel(s.date, today), "date_field", Modifier.weight(1f)) { sheet = FormSheet.DATE }
-            FieldTile(Art.Seat, seatsLabel, seatLabel(s.seats), "seats_field", Modifier.weight(1f)) { sheet = FormSheet.SEATS }
+        Box {
+            Column(
+                if (cover != null) Modifier.clearAndSetSemantics {} else Modifier,
+                verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+            ) {
+                PlacesPanel(s, toPlaceholder, actions)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
+                    FieldTile(Art.Calendar, "Date", dateLabel(s.date, today), "date_field", Modifier.weight(1f)) { sheet = FormSheet.DATE }
+                    FieldTile(Art.Seat, seatsLabel, seatLabel(seats), "seats_field", Modifier.weight(1f)) { sheet = FormSheet.SEATS }
+                }
+            }
+            cover?.invoke()
         }
-        RaisedButton(submit, actions.onSubmit, icon = submitIcon, enabled = s.canSearch)
+        // Covered and not filled in yet: the button's job is to uncover the fields.
+        RaisedButton(
+            submit,
+            onClick = { if (s.canSearch) actions.onSubmit() else onUncover() },
+            icon = submitIcon,
+            enabled = s.canSearch || cover != null,
+        )
     }
     when (sheet) {
         FormSheet.DATE -> CalendarSheet(
@@ -101,8 +120,8 @@ fun RideForm(
         )
         FormSheet.SEATS -> {
             val done = { sheet = FormSheet.NONE }
-            if (seatsHint == null) SeatsSheet(seatsTitle, s.seats, maxSeats, actions.onSeats, done)
-            else SeatsSheet(seatsTitle, s.seats, maxSeats, actions.onSeats, done, seatsHint)
+            if (seatsHint == null) SeatsSheet(seatsTitle, seats, maxSeats, actions.onSeats, done)
+            else SeatsSheet(seatsTitle, seats, maxSeats, actions.onSeats, done, seatsHint)
         }
         FormSheet.NONE -> Unit
     }

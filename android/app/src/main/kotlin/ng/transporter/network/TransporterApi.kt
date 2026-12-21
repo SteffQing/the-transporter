@@ -93,6 +93,10 @@ interface TransporterApi {
     @GET("v1/trips/{id}/bookings") suspend fun driverTripBookings(@Path("id") id: String): DriverBookingRequestsResponse
     @POST("v1/bookings/{id}/approve") suspend fun approveBooking(@Path("id") id: String): JsonObject
     @POST("v1/bookings/{id}/decline") suspend fun declineBooking(@Path("id") id: String): JsonObject
+    @POST("v1/trips/{id}/start") suspend fun startTrip(@Path("id") id: String): DriverPublishedTrip
+    @POST("v1/trips/{id}/complete") suspend fun completeTrip(@Path("id") id: String): DriverPublishedTrip
+    @POST("v1/bookings/{id}/board") suspend fun boardPassenger(@Path("id") id: String, @Body body: BoardBody): JsonObject
+    @POST("v1/bookings/{id}/no-show") suspend fun reportNoShow(@Path("id") id: String): JsonObject
     @GET("v1/trips/search")
     suspend fun searchTrips(
         @Query("from_city") fromCity: String,
@@ -124,8 +128,6 @@ interface TransporterApi {
     @POST("v1/trips/{id}/accept") suspend fun acceptTrip(@Path("id") id: String): TripView
     @POST("v1/trips/{id}/decline") suspend fun declineTrip(@Path("id") id: String)
     @POST("v1/trips/{id}/arrived") suspend fun arrived(@Path("id") id: String): Trip
-    @POST("v1/trips/{id}/start") suspend fun startTrip(@Path("id") id: String): Trip
-    @POST("v1/trips/{id}/complete") suspend fun completeTrip(@Path("id") id: String): Trip
 
     // ---- driver ----
     @POST("v1/driver/apply") suspend fun applyAsDriver(@Body body: ApplyBody)
@@ -160,6 +162,7 @@ interface TransporterApi {
     @SerialName("route_index") val routeIndex: Int = 0,
     @SerialName("route_id") val routeId: String = "",
 )
+@Serializable data class BoardBody(val code: String)
 @Serializable data class CancelBody(val reason: String = "")
 @Serializable data class LatLngBody(val lat: Double, val lng: Double)
 

@@ -5,15 +5,21 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ng.transporter.model.DriverBookingRequest
 import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.LatLng
 import ng.transporter.model.NearbyTrip
 import ng.transporter.model.PassengerBooking
+import ng.transporter.model.ServerEvent
 import ng.transporter.model.parseStopTime
+import ng.transporter.network.RealtimeClient
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
@@ -46,6 +52,20 @@ data class NearbyState(
     val canLookFurther: Boolean get() = radiusKm < NEARBY_RADII_KM.last()
 }
 
+/** Riders asking to join, and everyone booked on the trip the note is about. */
+data class RequestsState(
+    val loading: Boolean = false,
+    val pending: List<DriverBookingRequest> = emptyList(),
+    val riders: List<DriverBookingRequest> = emptyList(),
+    val busyIds: Set<String> = emptySet(),
+    /** What the last answer did, or why it didn't work. */
+    val notice: String? = null,
+    val error: String? = null,
+)
+
+/** How many seats an ordinary car offers, until we know the driver's own. */
+private const val DEFAULT_OFFER_SEATS = 4
+
 /** Which Search card field the location screen is filling. */
 enum class LocationField { FROM, TO }
 
@@ -75,6 +95,13 @@ data class DashboardState(
     val driverTrips: List<DriverPublishedTrip> = emptyList(),
     val error: String? = null,
     val nearby: NearbyState = NearbyState(),
+    // Driver side.
+    val requests: RequestsState = RequestsState(),
+    val vehicleSeats: Int = 0,
+    val vehicleName: String = "",
+    val offeredSeats: Int? = null,
+    val startingId: String? = null,
+    val startError: String? = null,
     // Search card. All four must be set before Find my ride is enabled;
     // From and To are picked on the map + location search screen.
     val from: String = "",
@@ -89,6 +116,14 @@ data class DashboardState(
     /** The soonest seat that is still ahead (pending, approved or confirmed). */
     val nextTrip: PassengerBooking?
         get() = bookings.filter { it.isUpcoming }.minByOrNull { it.board.at.ifBlank { "9999" } }
+
+    /** The trip under way, or the driver's soonest one still to come. */
+    val upcomingTrip: DriverPublishedTrip?
+        get() = driverTrips.firstOrNull { it.status == "in_progress" }
+            ?: driverTrips.filter { it.status == "published" }.minByOrNull { it.departureAt }
+
+    val maxOffer: Int get() = if (vehicleSeats > 0) vehicleSeats else DEFAULT_OFFER_SEATS
+    val offer: Int get() = (offeredSeats ?: maxOffer).coerceIn(1, maxOffer)
 
     val isDriver: Boolean get() = role == "driver"
     val canSearch: Boolean get() = from.isNotBlank() && to.isNotBlank() && seats in 1..MAX_BOOKING_SEATS
@@ -115,20 +150,33 @@ data class TripSearch(
 class DashboardViewModel @Inject constructor(
     private val api: TransporterApi,
     private val sessions: SessionStore,
+    realtime: RealtimeClient,
 ) : ViewModel() {
     private val _state = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = _state
 
-    init { load() }
+    private val _openTrip = Channel<String>(Channel.BUFFERED)
+
+    /** A trip that has just started: time for the on-the-road screen. */
+    val openTrip: Flow<String> = _openTrip.receiveAsFlow()
+
+    init {
+        load()
+        viewModelScope.launch {
+            realtime.events.collect { e ->
+                // A new request, a rider who paid, or someone who cancelled.
+                if (e is ServerEvent.PlannedTripChanged && _state.value.isDriver) refreshDriver()
+            }
+        }
+    }
 
     fun load() = viewModelScope.launch {
         _state.update { it.copy(loading = true, error = null) }
         runCatching {
             val me = api.me()
             val bookings = api.bookings().bookings
-            val driverTrips = if (me.role == "driver") runCatching { api.driverTrips().trips }.getOrDefault(emptyList()) else emptyList()
-            Triple(me, bookings, driverTrips)
-        }.onSuccess { (me, bookings, driverTrips) ->
+            me to bookings
+        }.onSuccess { (me, bookings) ->
             _state.update {
                 it.copy(
                     loading = false,
@@ -137,13 +185,86 @@ class DashboardViewModel @Inject constructor(
                     userPhone = me.phone.orEmpty(),
                     role = me.role,
                     bookings = bookings,
-                    driverTrips = driverTrips,
                 )
+            }
+            if (me.role == "driver") {
+                loadVehicle()
+                refreshDriver()
             }
         }.onFailure { e ->
             _state.update { it.copy(loading = false, error = e.userMessage()) }
         }
     }
+
+    private suspend fun loadVehicle() {
+        if (_state.value.vehicleSeats > 0) return
+        // Only improves the seats field, so a failure is not worth a message.
+        runCatching { api.driverMe().driver }.onSuccess { d ->
+            _state.update { it.copy(vehicleSeats = d.seats, vehicleName = d.vehicleModel.ifBlank { d.vehicleMake }) }
+        }
+    }
+
+    private suspend fun refreshDriver() {
+        _state.update { it.copy(requests = it.requests.copy(loading = true, error = null)) }
+        try {
+            val trips = api.driverTrips().trips
+            _state.update { it.copy(driverTrips = trips) }
+            val upcoming = _state.value.upcomingTrip
+            val asked = trips.filter { it.status == "published" && it.pendingRequests > 0 && it.id != upcoming?.id }
+            val riders = upcoming?.let { api.driverTripBookings(it.id).bookings }.orEmpty()
+            val pending = (riders + asked.flatMap { api.driverTripBookings(it.id).bookings }).filter { it.status == "pending" }
+            _state.update { it.copy(requests = it.requests.copy(loading = false, pending = pending, riders = riders)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(requests = it.requests.copy(loading = false, error = e.userMessage())) }
+        }
+    }
+
+    fun retryRequests() = viewModelScope.launch { refreshDriver() }
+
+    fun accept(request: DriverBookingRequest) =
+        answer(request, "Seat held for ${request.firstName}. They can pay now.") { api.approveBooking(request.id) }
+
+    fun decline(request: DriverBookingRequest) =
+        answer(request, "${request.firstName}'s request was declined.") { api.declineBooking(request.id) }
+
+    private fun answer(request: DriverBookingRequest, done: String, call: suspend () -> Unit) {
+        if (request.id in _state.value.requests.busyIds) return
+        viewModelScope.launch {
+            _state.update { it.copy(requests = it.requests.copy(busyIds = it.requests.busyIds + request.id, notice = null)) }
+            val notice = try {
+                call()
+                done
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.userMessage()
+            }
+            // Fetched again either way: a refusal (409) usually means the list on screen is out of date.
+            refreshDriver()
+            _state.update { it.copy(requests = it.requests.copy(busyIds = it.requests.busyIds - request.id, notice = notice)) }
+        }
+    }
+
+    fun startTrip(id: String) {
+        if (_state.value.startingId != null) return
+        viewModelScope.launch {
+            _state.update { it.copy(startingId = id, startError = null) }
+            try {
+                api.startTrip(id)
+                _state.update { it.copy(startingId = null) }
+                _openTrip.send(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(startingId = null, startError = e.userMessage()) }
+                refreshDriver()
+            }
+        }
+    }
+
+    fun offerSeats(seats: Int) = _state.update { it.copy(offeredSeats = seats.coerceIn(1, it.maxOffer)) }
 
     /** Fills a Search card field with a place picked on the location screen. */
     fun chooseLocation(field: LocationField, label: String, lat: Double? = null, lng: Double? = null) {

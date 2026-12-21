@@ -17,6 +17,7 @@ import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.User
+import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testSession
@@ -41,7 +42,7 @@ class DashboardScreenTest {
     val compose = createComposeRule()
 
     private fun vm(api: FakeTransporterApi = FakeTransporterApi(), sessions: InMemorySessionStore = InMemorySessionStore(testSession())) =
-        DashboardViewModel(api, sessions)
+        DashboardViewModel(api, sessions, FakeRealtime(sessions))
 
     private fun render(
         vm: DashboardViewModel,
@@ -114,13 +115,12 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun driveSwitch_forNonDriver_switchesToDriverPreview() {
+    fun driveSwitch_forNonDriver_showsTheDriverHome() {
         render(vm())
         waitForText("Where to today?")
         compose.onNodeWithText("Drive").performClick()
-        waitForText("Your driver workspace")
-        waitForText("PREVIEW MODE")
-        waitForText("Preview publishing flow")
+        waitForText("Where are you driving?")
+        waitForText("Publish a ride")
     }
 
     @Test
@@ -128,7 +128,7 @@ class DashboardScreenTest {
         val api = FakeTransporterApi()
         api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
         render(vm(api))
-        waitForText("Your driver workspace")
+        waitForText("Publish a ride")
         compose.onNodeWithText("Ride").performClick()
         waitForText("Where to today?")
         compose.waitForIdle()
@@ -324,7 +324,7 @@ class DashboardScreenTest {
         val api = FakeTransporterApi()
         api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
         render(vm(api))
-        waitForText("Your driver workspace")
+        waitForText("Publish a ride")
         compose.onNodeWithText("Profile").performClick()
         waitForText("Sign out")
         compose.onNodeWithText("Become a driver").assertDoesNotExist()

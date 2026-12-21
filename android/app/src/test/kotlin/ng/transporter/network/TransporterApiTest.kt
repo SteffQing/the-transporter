@@ -97,6 +97,30 @@ class TransporterApiTest {
     }
 
     @Test
+    fun driverMe_parsesTheResponseWithoutAnOnlineFlag() = runBlocking {
+        server.enqueue(
+            jsonResponse(
+                """{"driver":{"user_id":"d1","status":"approved","vehicle_make":"Toyota","vehicle_model":"Sienna",
+                    "vehicle_color":"Blue","plate_number":"ABC123","seats":6}}"""
+            )
+        )
+        assertEquals(6, api.driverMe().driver.seats)
+    }
+
+    @Test
+    fun boardPassenger_sendsTheCode_andStartReturnsThePlannedTrip() = runBlocking {
+        server.enqueue(jsonResponse("""{"id":"b1","status":"confirmed","boarded_at":"2026-12-24T07:31:00+01:00"}"""))
+        api.boardPassenger("b1", BoardBody("0042"))
+        val board = server.takeRequest()
+        assertEquals("/v1/bookings/b1/board", board.path)
+        assertEquals("""{"code":"0042"}""", board.body.readUtf8())
+
+        server.enqueue(jsonResponse("""{"id":"t1","driver_id":"d1","status":"in_progress","departure_at":"2026-12-24T07:30:00+01:00","stops":[]}"""))
+        assertEquals("in_progress", api.startTrip("t1").status)
+        assertEquals("/v1/trips/t1/start", server.takeRequest().path)
+    }
+
+    @Test
     fun requestTrip_serializesSnakeCaseFields() = runBlocking {
         server.enqueue(jsonResponse("""{"id":"t9","rider_id":"u1","pickup_point_id":1,"dropoff_point_id":2,"seats":2,"status":"requested","fare_kobo":170000,"payment_method":"wallet"}"""))
 

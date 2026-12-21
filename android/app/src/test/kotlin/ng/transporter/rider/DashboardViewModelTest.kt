@@ -8,7 +8,12 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import ng.transporter.model.BookingsResponse
+import ng.transporter.model.DriverBookingRequest
+import ng.transporter.model.DriverBookingRequestsResponse
+import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.LatLng
+import ng.transporter.model.ServerEvent
 import ng.transporter.model.NearbyTrip
 import ng.transporter.model.NearbyTripsResponse
 import ng.transporter.model.PassengerBooking
@@ -16,6 +21,7 @@ import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.TripPlace
 import ng.transporter.model.User
+import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testSession
@@ -47,7 +53,62 @@ class DashboardViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm() = DashboardViewModel(api, sessions)
+    private val realtime by lazy { FakeRealtime(sessions) }
+    private fun vm() = DashboardViewModel(api, sessions, realtime)
+
+    private fun driverTrip(id: String, at: String, status: String = "published", pending: Int = 0) =
+        DriverPublishedTrip(id = id, status = status, departureAt = at, pendingRequests = pending)
+
+    @Test
+    fun driver_collectsRequestsFromEveryTrip_andRefreshesWhenOneArrives() = runTest(dispatcher) {
+        api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
+        api.onDriverTrips = {
+            DriverTripsResponse(
+                listOf(
+                    driverTrip("later", "2026-12-26T07:00:00+01:00", pending = 1),
+                    driverTrip("soon", "2026-12-24T07:00:00+01:00"),
+                    driverTrip("done", "2026-12-20T07:00:00+01:00", status = "completed", pending = 1),
+                ),
+            )
+        }
+        val asked = mutableListOf<String>()
+        api.onDriverTripBookings = { id ->
+            asked += id
+            DriverBookingRequestsResponse(listOf(DriverBookingRequest(id = "b-$id", status = if (id == "soon") "confirmed" else "pending")))
+        }
+        val vm = vm()
+        runCurrent()
+        val s = vm.state.value
+        assertEquals("soon", s.upcomingTrip?.id)
+        assertEquals(listOf("soon", "later"), asked)
+        assertEquals(listOf("b-later"), s.requests.pending.map { it.id })
+        assertEquals(listOf("b-soon"), s.requests.riders.map { it.id })
+        // The API sends no "online" flag any more; the seats must still load.
+        assertEquals(4, s.vehicleSeats)
+
+        realtime.emit(ServerEvent.PlannedTripChanged("booking.requested", "later"))
+        runCurrent()
+        assertEquals(4, asked.size)
+    }
+
+    @Test
+    fun tripUnderWay_comesBeforeSoonerOnes() {
+        val s = DashboardState(
+            driverTrips = listOf(driverTrip("soon", "2026-12-24"), driverTrip("live", "2026-12-25", status = "in_progress")),
+        )
+        assertEquals("live", s.upcomingTrip?.id)
+    }
+
+    @Test
+    fun offerSeats_staysWithinTheCar() = runTest(dispatcher) {
+        api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
+        val vm = vm()
+        runCurrent()
+        vm.offerSeats(9)
+        assertEquals(4, vm.state.value.offer)
+        vm.offerSeats(0)
+        assertEquals(1, vm.state.value.offer)
+    }
 
     private fun stop(city: String, at: String) = PlannedStop(name = "$city park", city = city, at = at)
 

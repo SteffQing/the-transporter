@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,8 +66,8 @@ import ng.transporter.ui.Badge
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
-import ng.transporter.ui.PrimaryButton
 import ng.transporter.ui.SecondaryButton
+import ng.transporter.ui.StatusBarIcons
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TMotion
 import ng.transporter.ui.TRadius
@@ -96,8 +97,9 @@ fun DashboardScreen(
     onDrive: () -> Unit,
     onSearch: (TripSearch) -> Unit = {},
     onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
-    onPublishTrip: () -> Unit = {},
+    onPublishTrip: (TripSearch) -> Unit = {},
     onOpenDriverRequests: (String) -> Unit = {},
+    onOpenRoad: (String) -> Unit = {},
     hour: Int = LocalTime.now().hour,
     // A slot, so tests can put the phone in any location state.
     locationAccess: @Composable () -> LocationAccess = { rememberLocationAccess() },
@@ -108,6 +110,8 @@ fun DashboardScreen(
     val tab = DashboardTab.valueOf(tabName)
     var driverMode by rememberSaveable(s.role) { mutableStateOf(s.isDriver) }
     val reduced = LocalReducedMotion.current
+    val openRoad by rememberUpdatedState(onOpenRoad)
+    LaunchedEffect(vm) { vm.openTrip.collect { openRoad(it) } }
 
     Box(Modifier.fillMaxSize().background(TColor.background)) {
         AnimatedContent(
@@ -133,6 +137,8 @@ fun DashboardScreen(
                     onPickLocation = onPickLocation,
                     onPublishTrip = onPublishTrip,
                     onOpenDriverRequests = onOpenDriverRequests,
+                    onOpenRoad = onOpenRoad,
+                    onDrive = onDrive,
                     driverMode = driverMode,
                     onDriverMode = { driverMode = it },
                 )
@@ -170,8 +176,10 @@ private fun HomeTab(
     onOpenTrips: () -> Unit,
     onSearch: (TripSearch) -> Unit,
     onPickLocation: (LocationField, String) -> Unit,
-    onPublishTrip: () -> Unit,
+    onPublishTrip: (TripSearch) -> Unit,
     onOpenDriverRequests: (String) -> Unit,
+    onOpenRoad: (String) -> Unit,
+    onDrive: () -> Unit,
     driverMode: Boolean,
     onDriverMode: (Boolean) -> Unit,
 ) {
@@ -183,6 +191,7 @@ private fun HomeTab(
     LaunchedEffect(access.fix, driverMode) {
         if (!driverMode) access.fix?.let(vm::showNearby)
     }
+    StatusBarIcons(light = isNight(hour) && !pastHeader)
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll),
@@ -202,13 +211,14 @@ private fun HomeTab(
             ) {
                 if (s.error != null) ErrorText(s.error)
                 if (driverMode) {
-                    DriverWorkspaceSection(s, onPublishTrip, onOpenDriverRequests)
+                    DriverHome(s, vm, access, onPickLocation, onPublishTrip, onOpenDriverRequests, onOpenRoad, onDrive)
                 } else {
                     RideForm(
                         s = s,
                         toPlaceholder = "Where are you going?",
                         seatsTitle = "How many of you?",
                         seatsLabel = "Seats",
+                        seats = s.seats,
                         maxSeats = MAX_BOOKING_SEATS,
                         submit = "Find my ride",
                         submitIcon = AppIcon.Search,
@@ -240,54 +250,6 @@ private fun HomeTab(
         if (pastHeader) {
             Box(Modifier.fillMaxWidth().background(TColor.background).windowInsetsPadding(WindowInsets.statusBars))
         }
-    }
-}
-
-@Composable
-private fun DriverWorkspaceSection(s: DashboardState, onPublishTrip: () -> Unit, onOpenDriverRequests: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(TSpace.md)) {
-        Text("Your driver workspace", style = TText.heading)
-        if (!s.isDriver) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(TRadius.card))
-                    .background(TColor.primaryTint)
-                    .padding(TSpace.md),
-                verticalArrangement = Arrangement.spacedBy(TSpace.xs),
-            ) {
-                Text("PREVIEW MODE", style = TText.caption.copy(color = TColor.primary))
-                Text("You're viewing the driver home.", style = TText.bodyStrong)
-                Text(
-                    "You can explore this side of Transporter. Driver verification is still required before you can publish a journey or manage passengers.",
-                    style = TText.body.copy(color = TColor.textMuted),
-                )
-            }
-        }
-
-        val published = s.driverTrips.firstOrNull { it.status == "published" || it.status == "in_progress" }
-        if (published == null) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(TRadius.card))
-                    .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
-                    .padding(TSpace.md),
-                verticalArrangement = Arrangement.spacedBy(TSpace.xs),
-            ) {
-                Text("No published journey yet", style = TText.bodyStrong)
-                Text(
-                    if (s.isDriver) "Your next planned journey will appear here."
-                    else "A driver's published journey will appear here once one is available.",
-                    style = TText.body.copy(color = TColor.textMuted),
-                )
-            }
-        } else {
-            PublishedJourneyCard(published, onClick = { onOpenDriverRequests(published.id) })
-        }
-
-        PrimaryButton(
-            if (s.isDriver) "Publish a journey" else "Preview publishing flow",
-            onClick = onPublishTrip,
-        )
     }
 }
 

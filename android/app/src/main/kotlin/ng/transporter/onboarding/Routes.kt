@@ -47,13 +47,17 @@ object Routes {
     const val DRIVER_PUBLISH_LOCATION_PATTERN = "driver/publish/location/{field}?origin={origin}"
     fun driverPublishLocation() = "driver/publish/location/FROM?origin="
     const val DRIVER_PUBLISH_ROUTE_PATTERN =
-        "driver/publish/route?from={from}&to={to}&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}"
+        "driver/publish/route?from={from}&to={to}&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}&date={date}&seats={seats}"
     const val DRIVER_REQUESTS_PATTERN = "driver/trips/{id}/requests"
     fun driverRequests(id: String) = "driver/trips/${enc(id)}/requests"
-    fun driverPublishRoute(from: String, to: String, fromLat: Double, fromLng: Double, toLat: Double, toLng: Double) =
-        "driver/publish/route?from=${enc(from)}&to=${enc(to)}&fromLat=$fromLat&fromLng=$fromLng&toLat=$toLat&toLng=$toLng"
+    fun driverPublishRoute(
+        from: String, to: String, fromLat: Double, fromLng: Double, toLat: Double, toLng: Double,
+        date: String = "", seats: Int = 0,
+    ) = "driver/publish/route?from=${enc(from)}&to=${enc(to)}&fromLat=$fromLat&fromLng=$fromLng&toLat=$toLat&toLng=$toLng" +
+        "&date=$date&seats=$seats"
     const val DRIVER_HOME = RIDER_HOME
     const val DRIVER_TRIP_PATTERN = "driver/trip/{id}"
+    fun driverTrip(id: String) = "driver/trip/${enc(id)}"
 
     // What comes after email verification (and after the optional passkey offer).
     const val NEXT_DONE_RIDER = "done_rider"

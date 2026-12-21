@@ -4,24 +4,29 @@ import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import ng.transporter.model.DriverBookingRequest
+import ng.transporter.model.DriverBookingRequestsResponse
+import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.model.DriverTripsResponse
+import ng.transporter.model.LatLng
+import ng.transporter.model.PlannedStop
+import ng.transporter.model.RoutePoint
+import ng.transporter.model.RouteResponse
 import ng.transporter.model.ServerEvent
-import ng.transporter.model.TripStatus
-import ng.transporter.network.CancelBody
-import ng.transporter.network.PointsResponse
 import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
-import ng.transporter.testing.testPoint
-import ng.transporter.testing.testTrip
-import ng.transporter.testing.testTripView
+import ng.transporter.testing.apiError
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
@@ -32,10 +37,22 @@ class DriverTripViewModelTest {
     private lateinit var api: FakeTransporterApi
     private lateinit var realtime: FakeRealtime
 
+    private val abuja = PlannedStop(seq = 1, name = "Jabi Park", city = "Abuja", lat = 9.07, lng = 7.42, at = "2026-12-24T07:30:00+01:00")
+    private val abaji = PlannedStop(seq = 1, name = "Abaji", city = "Abaji", lat = 8.47, lng = 6.94, at = "2026-12-24T08:40:00+01:00")
+    private val lokoja = PlannedStop(seq = 2, name = "Lokoja", city = "Lokoja", lat = 7.8, lng = 6.74, at = "2026-12-24T10:10:00+01:00")
+    private var trip = DriverPublishedTrip(id = "t1", status = "in_progress", seatsTotal = 4, stops = listOf(abuja, lokoja))
+    private var bookings = listOf(
+        DriverBookingRequest(id = "b2", passengerName = "Chi Obi", status = "confirmed", board = abaji),
+        DriverBookingRequest(id = "b1", passengerName = "Ada Musa", status = "confirmed", board = abuja),
+        DriverBookingRequest(id = "b3", passengerName = "Unpaid Person", status = "approved", board = abuja),
+    )
+
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         api = FakeTransporterApi()
+        api.onDriverTrips = { DriverTripsResponse(listOf(trip)) }
+        api.onDriverTripBookings = { DriverBookingRequestsResponse(bookings) }
         realtime = FakeRealtime(InMemorySessionStore())
     }
 
@@ -44,117 +61,166 @@ class DriverTripViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm() = DriverTripViewModel(SavedStateHandle(mapOf("id" to "t1")), api, realtime)
+    private fun TestScope.vm() =
+        DriverTripViewModel(SavedStateHandle(mapOf("id" to "t1")), api, realtime).also { runCurrent() }
+
+    private fun change(id: String, block: (DriverBookingRequest) -> DriverBookingRequest) {
+        bookings = bookings.map { if (it.id == id) block(it) else it }
+    }
+
+    private fun DriverTripViewModel.enter(code: String) = code.forEach { type(it.digitToInt()) }
 
     @Test
-    fun load_resolvesPickupAndDropoff() = runTest(dispatcher) {
-        api.onTrip = { testTripView(id = "t1", pickupPointId = 1, dropoffPointId = 2) }
-        api.onPickupPoints = { PointsResponse(listOf(testPoint(1, "Ganaja"), testPoint(2, "Felele"))) }
-
-        val vm = vm()
-        advanceUntilIdle()
-
-        assertEquals("Ganaja", vm.state.value.pickup?.name)
-        assertEquals("Felele", vm.state.value.dropoff?.name)
-        assertNull(vm.state.value.error)
+    fun load_putsTheEarliestPaidPickupNext() = runTest(dispatcher) {
+        val s = vm().state.value
+        assertFalse(s.loading)
+        assertEquals("b1", s.next?.id)
+        assertEquals("Jabi Park", s.nextStop?.name)
+        // Someone who hasn't paid isn't picked up.
+        assertEquals(listOf("b1", "b2"), s.waiting.map { it.id })
+        assertTrue(s.onBoard.isEmpty())
     }
 
     @Test
-    fun next_whenMatched_reportsArrived() = runTest(dispatcher) {
-        api.onTrip = { testTripView(status = TripStatus.MATCHED) }
-        var arrivedFor: String? = null
-        api.onArrived = { arrivedFor = it; testTrip(id = it, status = TripStatus.DRIVER_ARRIVED) }
+    fun load_failure_andUnknownTrip_showWhy() = runTest(dispatcher) {
+        api.onDriverTrips = { throw IOException("offline") }
         val vm = vm()
-        advanceUntilIdle()
-
-        vm.next()
-        advanceUntilIdle()
-
-        assertEquals("t1", arrivedFor)
-        assertFalse(vm.state.value.loading)
-    }
-
-    @Test
-    fun next_whenDriverArrived_startsTrip() = runTest(dispatcher) {
-        api.onTrip = { testTripView(status = TripStatus.DRIVER_ARRIVED) }
-        var startedFor: String? = null
-        api.onStartTrip = { startedFor = it; testTrip(id = it, status = TripStatus.IN_PROGRESS) }
-        val vm = vm()
-        advanceUntilIdle()
-
-        vm.next()
-        advanceUntilIdle()
-
-        assertEquals("t1", startedFor)
-    }
-
-    @Test
-    fun next_whenInProgress_completesTrip() = runTest(dispatcher) {
-        api.onTrip = { testTripView(status = TripStatus.IN_PROGRESS) }
-        var completedFor: String? = null
-        api.onCompleteTrip = { completedFor = it; testTrip(id = it, status = TripStatus.COMPLETED) }
-        val vm = vm()
-        advanceUntilIdle()
-
-        vm.next()
-        advanceUntilIdle()
-
-        assertEquals("t1", completedFor)
-    }
-
-    @Test
-    fun next_whenAlreadyFinished_doesNothing() = runTest(dispatcher) {
-        var called = false
-        api.onTrip = { testTripView(status = TripStatus.COMPLETED) }
-        api.onArrived = { called = true; testTrip() }
-        api.onStartTrip = { called = true; testTrip() }
-        api.onCompleteTrip = { called = true; testTrip() }
-        val vm = vm()
-        advanceUntilIdle()
-
-        vm.next()
-        advanceUntilIdle()
-
-        assertFalse(called)
-    }
-
-    @Test
-    fun cancel_sendsTheReason() = runTest(dispatcher) {
-        var cancelArgs: Pair<String, CancelBody>? = null
-        api.onCancelTrip = { id, body -> cancelArgs = id to body; testTrip(id = id, status = TripStatus.CANCELLED) }
-        val vm = vm()
-        advanceUntilIdle()
-
-        vm.cancel("rider no-show")
-        advanceUntilIdle()
-
-        assertEquals("t1" to CancelBody("rider no-show"), cancelArgs)
-    }
-
-    @Test
-    fun actionFailure_showsMessage() = runTest(dispatcher) {
-        api.onTrip = { testTripView(status = TripStatus.MATCHED) }
-        api.onArrived = { throw IOException("offline") }
-        val vm = vm()
-        advanceUntilIdle()
-
-        vm.next()
-        advanceUntilIdle()
-
         assertEquals("No connection. Check your internet and try again.", vm.state.value.error)
-        assertFalse(vm.state.value.loading)
+        api.onDriverTrips = { DriverTripsResponse() }
+        vm.load()
+        runCurrent()
+        assertEquals("We couldn't find this trip.", vm.state.value.error)
     }
 
     @Test
-    fun tripUpdatedEvent_forThisTrip_reloads() = runTest(dispatcher) {
-        var tripCalls = 0
-        api.onTrip = { tripCalls++; testTripView(id = "t1") }
+    fun rightCode_boardsTheRider_andMovesOn() = runTest(dispatcher) {
+        val sent = mutableListOf<Pair<String, String>>()
+        api.onBoardPassenger = { id, code -> sent += id to code; change(id) { it.copy(boardedAt = "2026-12-24T07:31:00+01:00") } }
         val vm = vm()
-        advanceUntilIdle()
+        vm.arrive()
+        vm.enter("48")
+        vm.erase()
+        vm.enter("821")
+        assertTrue(vm.state.value.busy)
+        runCurrent()
+        val s = vm.state.value
+        assertEquals(listOf("b1" to "4821"), sent)
+        assertEquals("Ada is on board.", s.notice)
+        assertEquals(listOf("b1"), s.onBoard.map { it.id })
+        assertEquals("b2", s.next?.id)
+        assertFalse(s.atPickup)
+        assertFalse(s.busy)
+    }
 
-        realtime.emit(ServerEvent.TripUpdated("trip.cancelled", testTripView(id = "t1", status = TripStatus.CANCELLED)))
-        advanceUntilIdle()
+    @Test
+    fun wrongCode_clearsTheBoxes_withoutInventingTriesLeft() = runTest(dispatcher) {
+        api.onBoardPassenger = { _, _ -> throw apiError(400, "that code doesn't match; ask the passenger to check it") }
+        val vm = vm()
+        vm.arrive()
+        vm.enter("0000")
+        runCurrent()
+        val s = vm.state.value
+        assertEquals("That code doesn't match.", s.codeError)
+        assertEquals("", s.code)
+        assertTrue(s.atPickup)
+        assertFalse(s.isLocked)
+        vm.type(1)
+        assertNull(vm.state.value.codeError)
+    }
 
-        assertEquals(2, tripCalls)
+    @Test
+    fun tooManyWrongCodes_locksOnlyThatRider() = runTest(dispatcher) {
+        api.onBoardPassenger = { _, _ -> throw apiError(429, "too many wrong codes for this passenger") }
+        val vm = vm()
+        vm.arrive()
+        vm.enter("0000")
+        runCurrent()
+        assertTrue(vm.state.value.isLocked)
+        assertEquals("too many wrong codes for this passenger", vm.state.value.codeError)
+        vm.type(1)
+        assertEquals("", vm.state.value.code)
+        vm.choose(vm.state.value.waiting.last())
+        assertFalse(vm.state.value.isLocked)
+    }
+
+    @Test
+    fun noShow_refused_givesTheServersReason() = runTest(dispatcher) {
+        api.onReportNoShow = { throw apiError(409, "you need to be at Jabi Park to report a no-show") }
+        val vm = vm()
+        vm.arrive()
+        vm.noShow()
+        runCurrent()
+        assertEquals("you need to be at Jabi Park to report a no-show", vm.state.value.notice)
+        assertEquals("b1", vm.state.value.next?.id)
+    }
+
+    @Test
+    fun noShow_accepted_movesOn_andTheRiderCanStillTurnUp() = runTest(dispatcher) {
+        api.onReportNoShow = { id -> change(id) { it.copy(noShowAt = "2026-12-24T07:41:00+01:00") } }
+        val vm = vm()
+        vm.arrive()
+        vm.noShow()
+        runCurrent()
+        assertEquals("b2", vm.state.value.next?.id)
+        assertEquals(listOf("b1"), vm.state.value.missing.map { it.id })
+        vm.turnedUp(vm.state.value.missing.single())
+        assertEquals("b1", vm.state.value.next?.id)
+        assertTrue(vm.state.value.atPickup)
+    }
+
+    @Test
+    fun complete_endsTheTrip() = runTest(dispatcher) {
+        api.onCompleteTrip = {
+            trip = trip.copy(status = "completed")
+            change("b1") { it.copy(status = "completed", boardedAt = "2026-12-24T07:31:00+01:00") }
+            trip
+        }
+        val vm = vm()
+        vm.complete()
+        runCurrent()
+        assertTrue(vm.state.value.isOver)
+        assertEquals(1, vm.state.value.onBoard.size)
+    }
+
+    @Test
+    fun start_refused_saysWhy() = runTest(dispatcher) {
+        trip = trip.copy(status = "published")
+        api.onStartTrip = { throw apiError(409, "you can start a trip up to 2 hours before departure") }
+        val vm = vm()
+        assertFalse(vm.state.value.isLive)
+        vm.start()
+        runCurrent()
+        assertEquals("you can start a trip up to 2 hours before departure", vm.state.value.notice)
+    }
+
+    @Test
+    fun theRoad_isDrawnFromTheDriver_onceForEachStop() = runTest(dispatcher) {
+        val asked = mutableListOf<LatLng>()
+        api.onRoute = { fromLat, fromLng, _, _ -> asked += LatLng(fromLat, fromLng); RouteResponse(geometry = listOf(RoutePoint(1.0, 2.0))) }
+        val vm = vm()
+        vm.driverMoved(LatLng(9.0, 7.0))
+        runCurrent()
+        vm.driverMoved(LatLng(9.01, 7.0))
+        vm.load()
+        runCurrent()
+        assertEquals(listOf(LatLng(9.0, 7.0)), asked)
+        assertEquals(listOf(LatLng(1.0, 2.0)), vm.state.value.leg)
+        api.onRoute = { _, _, _, _ -> throw IOException("offline") }
+        vm.choose(vm.state.value.waiting.last())
+        runCurrent()
+        assertTrue(vm.state.value.leg.isEmpty())
+        assertNull(vm.state.value.notice)
+    }
+
+    @Test
+    fun realtime_onlyThisTripRefreshes() = runTest(dispatcher) {
+        val vm = vm()
+        change("b3") { it.copy(status = "confirmed") }
+        realtime.emit(ServerEvent.PlannedTripChanged("booking.confirmed", "other"))
+        runCurrent()
+        assertEquals(2, vm.state.value.waiting.size)
+        realtime.emit(ServerEvent.PlannedTripChanged("booking.confirmed", "t1"))
+        runCurrent()
+        assertEquals(3, vm.state.value.waiting.size)
     }
 }

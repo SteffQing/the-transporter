@@ -8,8 +8,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.location.Location
 import android.os.Build
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -21,11 +23,14 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import dagger.hilt.android.AndroidEntryPoint
 import ng.transporter.network.RealtimeClient
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import ng.transporter.app.MainActivity
+import ng.transporter.model.LatLng
 import javax.inject.Inject
 
 /**
- * Runs while the driver is online. A foreground service (with its permanent
+ * Runs while the driver has a trip in progress. A foreground service (with its permanent
  * notification) is what keeps Android from killing location updates when the
  * screen is off. This was the reason for going native.
  *
@@ -39,9 +44,21 @@ class LocationService : LifecycleService() {
 
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
 
+    private var lastSent: Location? = null
+    private var lastSentAt = 0L
+
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            result.lastLocation?.let { realtime.sendLocation(it.latitude, it.longitude) }
+            val at = result.lastLocation ?: return
+            _position.value = LatLng(at.latitude, at.longitude)
+            // Moving: report it. Parked: still say so twice a minute, because the server
+            // ignores a position older than two minutes when a driver reports a no-show.
+            val moved = lastSent?.distanceTo(at)?.let { it >= MIN_MOVE_M } ?: true
+            if (moved || SystemClock.elapsedRealtime() - lastSentAt >= PARKED_INTERVAL_MS) {
+                realtime.sendLocation(at.latitude, at.longitude)
+                lastSent = at
+                lastSentAt = SystemClock.elapsedRealtime()
+            }
         }
     }
 
@@ -56,7 +73,6 @@ class LocationService : LifecycleService() {
         realtime.start()
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MS)
             .setMinUpdateIntervalMillis(INTERVAL_MS / 2)
-            .setMinUpdateDistanceMeters(10f) // parked drivers don't spam the server
             .build()
         fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
         return START_STICKY
@@ -65,6 +81,7 @@ class LocationService : LifecycleService() {
     override fun onDestroy() {
         fused.removeLocationUpdates(callback)
         running = false
+        _position.value = null
         super.onDestroy()
     }
 
@@ -73,8 +90,8 @@ class LocationService : LifecycleService() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("You're online")
-            .setContentText("Sharing your location so riders can find you")
+            .setContentTitle("You're on the road")
+            .setContentText("Your riders can see where you are")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
             .setContentIntent(open)
@@ -85,6 +102,14 @@ class LocationService : LifecycleService() {
         private const val CHANNEL_ID = "online"
         private const val NOTIFICATION_ID = 1
         private const val INTERVAL_MS = 5_000L
+
+        private const val MIN_MOVE_M = 10f
+        private const val PARKED_INTERVAL_MS = 30_000L
+
+        private val _position = MutableStateFlow<LatLng?>(null)
+
+        /** Where the driver is while the service runs; null otherwise. */
+        val position: StateFlow<LatLng?> = _position
 
         /** True while online; the activity keeps the socket open if so. */
         @Volatile var running = false

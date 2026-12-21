@@ -2,6 +2,7 @@ package ng.transporter.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -22,6 +23,8 @@ data class PlannedStop(
     val lng: Double = 0.0,
     val at: String = "",
 ) {
+    val place: String get() = city.ifBlank { name }
+
     /** True when the stop came with coordinates (so it can be put on the map). */
     val hasCoords: Boolean get() = lat != 0.0 || lng != 0.0
 }
@@ -94,6 +97,7 @@ data class DriverPublishedTrip(
     @SerialName("pending_requests") val pendingRequests: Int = 0,
     @SerialName("seats_confirmed") val seatsConfirmed: Int = 0,
 ) {
+    val title: String get() = "${origin?.place.orEmpty()} to ${destination?.place.orEmpty()}"
     val origin: PlannedStop? get() = stops.minByOrNull { it.seq }
     val destination: PlannedStop? get() = stops.maxByOrNull { it.seq }
 }
@@ -114,7 +118,20 @@ data class DriverBookingRequest(
     @SerialName("passenger_verified") val passengerVerified: Boolean = false,
     val board: PlannedStop = PlannedStop(),
     val alight: PlannedStop = PlannedStop(),
-)
+    @SerialName("boarded_at") val boardedAt: String? = null,
+    @SerialName("no_show_at") val noShowAt: String? = null,
+) {
+    val firstName: String get() = passengerName.trim().substringBefore(' ').ifBlank { "This rider" }
+
+    val initials: String
+        get() = passengerName.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
+
+    /** Paid and in the car. */
+    val onBoard: Boolean get() = status == "confirmed" && boardedAt != null
+
+    /** Paid, but neither picked up nor reported missing. */
+    val isWaiting: Boolean get() = status == "confirmed" && boardedAt == null && noShowAt == null
+}
 
 @Serializable
 data class DriverBookingRequestsResponse(val bookings: List<DriverBookingRequest> = emptyList())
@@ -195,6 +212,35 @@ fun formatTripWhen(iso: String, today: LocalDate = LocalDate.now()): String {
         else -> at.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
     }
     return "$day, " + at.format(DateTimeFormatter.ofPattern("HH:mm"))
+}
+
+/** A driver can start a trip from this long before it leaves (docs/api.md). */
+const val START_WINDOW_MINUTES = 120L
+
+/** Minutes until [iso]; negative once it has passed, null when it can't be read. */
+fun minutesUntil(iso: String, now: Instant): Long? =
+    parseStopTime(iso)?.let { ChronoUnit.MINUTES.between(now, it.toInstant()) }
+
+/** "Leaves in 40 minutes, at 07:30", "Tomorrow at 07:30" or "Thursday at 07:30, in 3 days", in the device's time zone. */
+fun formatDeparture(iso: String, now: Instant): String {
+    val at = parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault()) ?: return ""
+    val time = at.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val minutes = ChronoUnit.MINUTES.between(now, at.toInstant())
+    val days = ChronoUnit.DAYS.between(now.atZone(ZoneId.systemDefault()).toLocalDate(), at.toLocalDate())
+    return when {
+        minutes < 0 -> "Was due to leave at $time"
+        minutes == 0L -> "Leaves now, at $time"
+        minutes < 60 -> "Leaves in $minutes ${if (minutes == 1L) "minute" else "minutes"}, at $time"
+        minutes <= START_WINDOW_MINUTES -> {
+            val rest = minutes % 60
+            val hours = if (minutes / 60 == 1L) "1 hour" else "${minutes / 60} hours"
+            "Leaves in $hours" + (if (rest == 0L) "" else " $rest min") + ", at $time"
+        }
+        days == 0L -> "Today at $time"
+        days == 1L -> "Tomorrow at $time"
+        days < 7 -> at.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)) + " at $time, in $days days"
+        else -> at.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)) + " at $time, in $days days"
+    }
 }
 
 /** "December 2026" month heading for a ride row, in the device's time zone. */

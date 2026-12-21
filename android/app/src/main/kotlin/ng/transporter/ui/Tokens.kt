@@ -145,6 +145,15 @@ object TSize {
     val hintArtWidth = 76.dp
     val hintArtHeight = 56.dp
     val dayHeight = 72.dp
+    val noteHeight = 208.dp
+    val noteLift = 10.dp
+    val noteTapeWidth = 104.dp
+    val noteTapeHeight = 26.dp
+    val codeBoxWidth = 58.dp
+    val codeBoxHeight = 62.dp
+    val keyHeight = 54.dp
+    val roadSeatWidth = 44.dp
+    val roadSeatHeight = 56.dp
     val dayRowPitch = 86.dp
     val bottomBarHeight = 68.dp
     val bottomBarClearance = 104.dp
@@ -173,6 +182,7 @@ object TArt {
     const val nightBrightness = 0.6f
     const val nightSaturation = 0.8f
     const val restingAlpha = 0.35f
+    const val noteTilt = -1.6f
 }
 
 object TMotion {
@@ -244,6 +254,10 @@ object TMotion {
         val float = 6.dp
         /** Vertical shift when switching between Ride and Drive */
         val roleShift = 8.dp
+        /** How far the sticky note is dragged before it comes off */
+        val peel = 80.dp
+        /** Sideways shake of a wrong boarding code */
+        val shake = 8.dp
     }
 
     object Lift {

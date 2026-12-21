@@ -37,6 +37,7 @@ import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.network.ApiConfig
 import ng.transporter.network.ApplyBody
+import ng.transporter.network.BoardBody
 import ng.transporter.network.CancelBody
 import ng.transporter.network.ConsentBody
 import ng.transporter.network.EmailBody
@@ -175,6 +176,11 @@ fun testCheck(
     note: String = "",
 ): VerificationCheck = VerificationCheck(kind = kind, status = status, note = note)
 
+/** An API refusal with the server's own words, as Retrofit throws it. */
+fun apiError(code: Int, message: String): retrofit2.HttpException = retrofit2.HttpException(
+    retrofit2.Response.error<Any>(code, okhttp3.ResponseBody.create(null, """{"error":{"code":"x","message":"$message"}}""")),
+)
+
 // ---- fakes -------------------------------------------------------------------
 
 /** In-memory SessionStore: no Android, no disk, instant. */
@@ -281,8 +287,12 @@ class FakeTransporterApi : TransporterApi {
     var onAcceptTrip: suspend (String) -> TripView = { testTripView(status = TripStatus.IN_PROGRESS) }
     var onDeclineTrip: suspend (String) -> Unit = {}
     var onArrived: suspend (String) -> Trip = { id -> testTrip(id = id, status = TripStatus.DRIVER_ARRIVED) }
-    var onStartTrip: suspend (String) -> Trip = { id -> testTrip(id = id, status = TripStatus.IN_PROGRESS) }
-    var onCompleteTrip: suspend (String) -> Trip = { id -> testTrip(id = id, status = TripStatus.COMPLETED) }
+    var onStartTrip: suspend (String) -> DriverPublishedTrip = { id -> DriverPublishedTrip(id = id, status = "in_progress") }
+    var onCompleteTrip: suspend (String) -> DriverPublishedTrip = { id -> DriverPublishedTrip(id = id, status = "completed") }
+    var onApproveBooking: suspend (String) -> Unit = {}
+    var onDeclineBooking: suspend (String) -> Unit = {}
+    var onBoardPassenger: suspend (String, String) -> Unit = { _, _ -> }
+    var onReportNoShow: suspend (String) -> Unit = {}
     var onApplyAsDriver: suspend (ApplyBody) -> Unit = {}
     var onDriverMe: suspend () -> DriverMe = { testDriverMe() }
     var onGoOnline: suspend (LatLngBody) -> Unit = {}
@@ -318,8 +328,13 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun publishTrip(body: PublishTripBody): DriverPublishedTrip = onPublishTrip(body)
     override suspend fun driverTrips(): DriverTripsResponse = onDriverTrips()
     override suspend fun driverTripBookings(id: String): DriverBookingRequestsResponse = onDriverTripBookings(id)
-    override suspend fun approveBooking(id: String): JsonObject = JsonObject(emptyMap())
-    override suspend fun declineBooking(id: String): JsonObject = JsonObject(emptyMap())
+    override suspend fun approveBooking(id: String): JsonObject { onApproveBooking(id); return JsonObject(emptyMap()) }
+    override suspend fun declineBooking(id: String): JsonObject { onDeclineBooking(id); return JsonObject(emptyMap()) }
+    override suspend fun boardPassenger(id: String, body: BoardBody): JsonObject {
+        onBoardPassenger(id, body.code)
+        return JsonObject(emptyMap())
+    }
+    override suspend fun reportNoShow(id: String): JsonObject { onReportNoShow(id); return JsonObject(emptyMap()) }
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,
@@ -336,8 +351,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun acceptTrip(id: String): TripView = onAcceptTrip(id)
     override suspend fun declineTrip(id: String) = onDeclineTrip(id)
     override suspend fun arrived(id: String): Trip = onArrived(id)
-    override suspend fun startTrip(id: String): Trip = onStartTrip(id)
-    override suspend fun completeTrip(id: String): Trip = onCompleteTrip(id)
+    override suspend fun startTrip(id: String): DriverPublishedTrip = onStartTrip(id)
+    override suspend fun completeTrip(id: String): DriverPublishedTrip = onCompleteTrip(id)
     override suspend fun applyAsDriver(body: ApplyBody) = onApplyAsDriver(body)
     override suspend fun driverMe(): DriverMe = onDriverMe()
     override suspend fun goOnline(body: LatLngBody) = onGoOnline(body)
