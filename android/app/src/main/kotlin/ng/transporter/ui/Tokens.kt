@@ -173,6 +173,9 @@ object TSize {
     val mapPadding = 28.dp
     val mapVehicleWidth = 56.dp
     val mapTopInset = 72.dp
+    val roadBarHeight = 26.dp
+    val roadCarWidth = 96.dp
+    val roadCarHeight = 56.dp
     val shadowSmall = 4.dp
     val shadowLarge = 12.dp
 }

@@ -8,5 +8,7 @@ sealed interface ServerEvent {
     data class TripUpdated(val type: String, val trip: TripView) : ServerEvent
     /** Something changed on a planned trip; fetch it again over REST for the details. */
     data class PlannedTripChanged(val type: String, val tripId: String) : ServerEvent
+    /** A booking answer (approved, declined, released, expired, ...) that names the booking but not its trip. */
+    data class BookingChanged(val type: String, val bookingId: String) : ServerEvent
     data class DriverLocation(val location: LatLng) : ServerEvent
 }

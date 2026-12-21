@@ -22,6 +22,8 @@ data class PlannedStop(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     val at: String = "",
+    /** Metres along the trip's road from its start; 0 when the server doesn't say. */
+    @SerialName("distance_from_start_m") val distanceFromStartM: Int = 0,
 ) {
     val place: String get() = city.ifBlank { name }
 
@@ -42,6 +44,8 @@ data class PlannedDriverCard(
     @SerialName("vehicle_model") val vehicleModel: String = "",
     @SerialName("vehicle_color") val vehicleColor: String = "",
     @SerialName("plate_number") val plateNumber: String = "",
+    /** "car", "suv", "minibus" or "bus"; null from a server that doesn't send it yet. */
+    @SerialName("vehicle_type") val vehicleType: String? = null,
 ) {
     /** "Silver Camry" for the boarding pass. */
     val vehicle: String
@@ -64,6 +68,20 @@ data class PassengerBooking(
     @SerialName("pay_by") val payBy: String? = null,
     /** What was kept after a no-show; the rest went back. */
     @SerialName("no_show_fee_kobo") val noShowFeeKobo: Long? = null,
+    /** Metres along the trip's road where the rider gets in and out. */
+    @SerialName("board_m") val boardM: Int = 0,
+    @SerialName("alight_m") val alightM: Int = 0,
+    /** Set once the driver has entered the boarding code. */
+    @SerialName("boarded_at") val boardedAt: String? = null,
+    /** Set when the driver reported the rider missing at the stop. */
+    @SerialName("no_show_at") val noShowAt: String? = null,
+    @SerialName("cancel_reason") val cancelReason: String? = null,
+    /** What is going back to the rider, or null when nothing is (or the server is older). */
+    @SerialName("refund_kobo") val refundKobo: Long? = null,
+    /** null, "queued", "sent", "needs_account" or "failed". */
+    @SerialName("refund_status") val refundStatus: String? = null,
+    /** Stars the rider gave the driver, if any. */
+    @SerialName("my_rating") val myRating: Int? = null,
 ) {
     /**
      * What came back to the rider, or null when the API doesn't say. It only does

@@ -16,9 +16,13 @@ enum class Art(@DrawableRes val res: Int) {
     Suitcase(R.drawable.art_suitcase), Car(R.drawable.art_car), Bus(R.drawable.art_bus),
     Quiet(R.drawable.art_quiet), Wait(R.drawable.art_wait), Away(R.drawable.art_away),
     Abuja(R.drawable.art_abuja), Lokoja(R.drawable.art_lokoja), Lagos(R.drawable.art_lagos), Town(R.drawable.art_town),
+    SideCar(R.drawable.art_side_car),
     ;
 
     companion object {
+        /** The car or the bus for the vehicle type the server names; a car when it names none (an older server). */
+        fun vehicle(type: String?): Art = if (type == "bus" || type == "minibus") Bus else Car
+
         /** The landmark for a city we have drawn, or a small town for everywhere else. */
         fun place(city: String): Art = when {
             city.contains("abuja", ignoreCase = true) -> Abuja

@@ -57,8 +57,25 @@ class RealtimeParsingTest {
             ServerEvent.PlannedTripChanged("trip.cancelled", "t1"),
             parseServerEvent("""{"type":"trip.cancelled","data":{"trip_id":"t1","reason":"not started in time"}}""", json),
         )
-        assertNull(parseServerEvent("""{"type":"booking.approved","data":{"booking_id":"b1"}}""", json))
+        assertNull(parseServerEvent("""{"type":"booking.approved","data":{"pay_by":"2026-12-24T07:00:00Z"}}""", json))
         assertNull(parseServerEvent("""{"type":"trip.location","data":{"trip_id":"t1","lat":7.8,"lng":6.7}}""", json))
+    }
+
+    @Test
+    fun bookingAnswers_nameTheBookingBecauseTheServerSendsNoTrip() {
+        // booking.approved carries pay_by; declined, released and expired only the booking id (docs/api.md).
+        assertEquals(
+            ServerEvent.BookingChanged("booking.approved", "b1"),
+            parseServerEvent("""{"type":"booking.approved","data":{"booking_id":"b1","pay_by":"2026-12-24T07:00:00Z"}}""", json),
+        )
+        for (type in listOf("booking.declined", "booking.released", "booking.expired")) {
+            assertEquals(ServerEvent.BookingChanged(type, "b2"), parseServerEvent("""{"type":"$type","data":{"booking_id":"b2"}}""", json))
+        }
+        // With a trip as well, the trip event stays as it was.
+        assertEquals(
+            ServerEvent.PlannedTripChanged("booking.confirmed", "t1"),
+            parseServerEvent("""{"type":"booking.confirmed","data":{"trip_id":"t1","booking_id":"b1"}}""", json),
+        )
     }
 
     @Test

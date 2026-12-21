@@ -99,6 +99,9 @@ internal fun parseServerEvent(text: String, json: Json): ServerEvent? = runCatch
         // Planned trips only say which trip changed: booking.requested, trip.cancelled, ...
         (type.startsWith("booking.") || type.startsWith("trip.")) && type != "trip.location" && "trip_id" in data.jsonObject ->
             ServerEvent.PlannedTripChanged(type, data.jsonObject["trip_id"]!!.jsonPrimitive.content)
+        // booking.approved, declined, released and expired name the booking, not the trip.
+        type.startsWith("booking.") && "booking_id" in data.jsonObject ->
+            ServerEvent.BookingChanged(type, data.jsonObject["booking_id"]!!.jsonPrimitive.content)
         type.startsWith("trip.") -> ServerEvent.TripUpdated(type, json.decodeFromJsonElement(TripView.serializer(), data))
         else -> null
     }
