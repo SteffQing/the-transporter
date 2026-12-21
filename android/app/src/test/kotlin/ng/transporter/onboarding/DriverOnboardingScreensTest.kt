@@ -52,7 +52,7 @@ class DriverOnboardingScreensTest {
         }
 
         compose.onNodeWithText("Let's check your ID").assertExists()
-        compose.onNodeWithText("We check every driver before their first trip. Have your NIN ready. You will also take a quick selfie.").assertExists()
+        compose.onNodeWithText("Others only see that it was checked. Have your NIN ready. You will also take a quick selfie.").assertExists()
         compose.onNodeWithText("Verify my ID").assertExists()
         compose.onNodeWithText("Do it later").performClick()
         assertTrue(later)

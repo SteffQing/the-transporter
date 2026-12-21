@@ -27,7 +27,6 @@ import ng.transporter.testing.testSession
 import ng.transporter.ui.TransporterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -317,7 +316,7 @@ class DashboardScreenTest {
         compose.onNodeWithText("Lokoja").assertExists()
 
         compose.onNodeWithText("Profile").performClick()
-        waitForText("Sign out")
+        waitForText("Settings")
         compose.onNodeWithText("tunde@example.com").assertExists()
         compose.onNodeWithText("+2348030000000").assertExists()
         compose.onNodeWithText("TA").assertExists()
@@ -336,7 +335,7 @@ class DashboardScreenTest {
         render(vm(api))
         waitForText("Publish a ride")
         compose.onNodeWithText("Profile").performClick()
-        waitForText("Sign out")
+        waitForText("Settings")
         compose.onNodeWithText("Become a driver").assertDoesNotExist()
     }
 
@@ -349,21 +348,6 @@ class DashboardScreenTest {
         waitForText("Your first trip is waiting")
         compose.onNodeWithText("Find my ride").performClick()
         waitForText("Where to today?")
-    }
-
-    @Test
-    fun profile_signOut_clearsTheSession() {
-        val sessions = InMemorySessionStore(testSession())
-        val vm = vm(FakeTransporterApi(), sessions)
-        render(vm)
-        waitForText("Where to today?")
-        compose.onNodeWithText("Profile").performClick()
-        waitForText("Sign out")
-        compose.onNodeWithText("Sign out").performClick()
-        compose.waitUntil(timeoutMillis = 3_000) {
-            kotlinx.coroutines.runBlocking { sessions.current() } == null
-        }
-        assertNull(kotlinx.coroutines.runBlocking { sessions.current() })
     }
 
     @Test

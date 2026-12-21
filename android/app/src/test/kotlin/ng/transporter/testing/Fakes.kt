@@ -43,6 +43,9 @@ import ng.transporter.model.User
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.model.WithdrawResponse
+import ng.transporter.network.Impact
+import ng.transporter.network.NotificationsResponse
+import ng.transporter.network.SupportContacts
 import ng.transporter.network.ApiConfig
 import ng.transporter.network.ApplyBody
 import ng.transporter.network.BankAccountBody
@@ -343,6 +346,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun passkeyRegisterFinish(name: String, credential: RequestBody): PasskeyInfo =
         onPasskeyRegisterFinish(name, credential)
     override suspend fun passkeys(): PasskeysResponse = onPasskeys()
+    var onRemovePasskey: suspend (Long) -> Unit = {}
+    override suspend fun removePasskey(id: Long): Response<Unit> { onRemovePasskey(id); return Response.success(Unit) }
     override suspend fun legalDocument(document: String): LegalDocument = onLegalDocument(document)
     override suspend fun acceptConsent(body: ConsentBody) = onAcceptConsent(body)
     override suspend fun me(): User = onMe()
@@ -376,6 +381,16 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun rate(bookingId: String, body: RateBody): JsonObject { onRate(bookingId, body.stars); return JsonObject(emptyMap()) }
     override suspend fun addDevice(body: DeviceBody): Response<Unit> { devices += body.token; return Response.success(Unit) }
     override suspend fun removeDevice(token: String): Response<Unit> { devices -= token; return Response.success(Unit) }
+    var onNotifications: suspend () -> NotificationsResponse = { NotificationsResponse() }
+    var readCalls = 0
+    var onTestNotification: suspend () -> Response<Unit> = { Response.success(Unit) }
+    var onImpact: suspend () -> Impact = { Impact() }
+    var onSupport: suspend () -> SupportContacts = { SupportContacts() }
+    override suspend fun notifications(): NotificationsResponse = onNotifications()
+    override suspend fun readNotifications(): Response<Unit> { readCalls++; return Response.success(Unit) }
+    override suspend fun testNotification(): Response<Unit> = onTestNotification()
+    override suspend fun impact(): Impact = onImpact()
+    override suspend fun support(): SupportContacts = onSupport()
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,

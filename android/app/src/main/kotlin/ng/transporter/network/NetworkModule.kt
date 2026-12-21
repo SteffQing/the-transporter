@@ -78,3 +78,6 @@ fun Throwable.userMessage(): String = when (this) {
     is java.io.IOException -> "No connection. Check your internet and try again."
     else -> "Something went wrong"
 }
+
+/** For calls that answer with no body: Retrofit doesn't throw for those by itself. */
+internal fun retrofit2.Response<Unit>.orThrow() { if (!isSuccessful) throw HttpException(this) }

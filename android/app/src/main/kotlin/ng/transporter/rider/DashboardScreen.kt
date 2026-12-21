@@ -105,6 +105,7 @@ fun DashboardScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.refreshPapers()
         vm.refreshMoney()
+        vm.refreshUnread()
     }
     LaunchedEffect(vm) { vm.openTrip.collect { openRoad(it) } }
 
@@ -158,7 +159,7 @@ fun DashboardScreen(
                         onRetry = { vm.load() },
                     )
                 }
-                DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive, onOpenRoute = onOpenRoute)
+                DashboardTab.PROFILE -> ProfileTab(s, onBecomeDriver = onDrive, onOpenRoute = onOpenRoute)
             }
         }
         DashboardBottomBar(
@@ -217,7 +218,7 @@ private fun HomeTab(
             verticalArrangement = Arrangement.spacedBy(-TSize.homeSheetOverlap),
         ) {
             Box(Modifier.onSizeChanged { headerHeight = it.height }) {
-                HomeHeader(if (first.isBlank()) greeting else "$greeting, $first", isNight(hour), driverMode, onDriverMode, if (joined) "Where to first?" else "Where to today?", canDrive = s.isDriver)
+                HomeHeader(if (first.isBlank()) greeting else "$greeting, $first", isNight(hour), driverMode, onDriverMode, if (joined) "Where to first?" else "Where to today?", canDrive = s.isDriver, unread = s.unread, onBell = { onOpenRoute(Routes.NOTIFICATIONS) })
             }
             Column(
                 Modifier.fillMaxWidth()

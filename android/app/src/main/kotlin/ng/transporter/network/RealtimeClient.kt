@@ -95,6 +95,7 @@ internal fun parseServerEvent(text: String, json: Json): ServerEvent? = runCatch
     when {
         type == "trip.offer" -> ServerEvent.Offer(json.decodeFromJsonElement(TripOffer.serializer(), data))
         type == "trip.offer_expired" -> ServerEvent.OfferExpired(data.jsonObject["trip_id"]!!.jsonPrimitive.content)
+        type == "notification.new" -> ServerEvent.NotificationArrived
         type == "driver.location" -> ServerEvent.DriverLocation(json.decodeFromJsonElement(LatLng.serializer(), data))
         // Planned trips only say which trip changed: booking.requested, trip.cancelled, ...
         (type.startsWith("booking.") || type.startsWith("trip.")) && type != "trip.location" && "trip_id" in data.jsonObject ->

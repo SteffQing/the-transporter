@@ -30,6 +30,7 @@ func NewHandler(pool *pgxpool.Pool) *Handler { return &Handler{pool} }
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/me", g.User(httpx.Handler(h.me)))
 	mux.Handle("PATCH /v1/me", g.User(httpx.Handler(h.update)))
+	mux.Handle("GET /v1/me/impact", g.User(httpx.Handler(h.impact)))
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) error {
@@ -38,6 +39,26 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, u)
+}
+
+// An average petrol car, from the UK government's 2024 conversion factors. There
+// is no Nigerian figure we trust, and older cars here likely emit more.
+const co2GramsPerKm = 165
+
+// impact estimates the CO2 kept out of the air by sharing. Each booking counts
+// as one car left at home for the distance ridden, however many seats it had.
+func (h *Handler) impact(w http.ResponseWriter, r *http.Request) error {
+	var rides int
+	var metres int64
+	if err := h.pool.QueryRow(r.Context(), `SELECT count(*), COALESCE(SUM(b.alight_m - b.board_m), 0)
+		FROM bookings b JOIN trips t ON t.id = b.trip_id
+		WHERE b.status = 'completed' AND (b.passenger_id = $1 OR t.driver_id = $1)`,
+		httpx.Caller(r.Context()).UserID).Scan(&rides, &metres); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{
+		"shared_rides": rides, "shared_km": metres / 1000, "co2_saved_grams": metres * co2GramsPerKm / 1000,
+	})
 }
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request) error {
@@ -59,6 +80,16 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) error {
 		return httpx.BadRequest("phone must look like +2348012345678")
 	}
 	id := httpx.Caller(r.Context()).UserID
+	if in.FullName != nil {
+		// The name was matched to an ID, and payouts only go to an account in it.
+		var locked bool
+		if err := h.pool.QueryRow(r.Context(), `SELECT id_verified_at IS NOT NULL AND full_name <> $2 FROM users WHERE id = $1`, id, *in.FullName).Scan(&locked); err != nil {
+			return err
+		}
+		if locked {
+			return httpx.Conflict("your name was checked against your ID, so it can't be changed here")
+		}
+	}
 	_, err := h.pool.Exec(r.Context(), `
 		UPDATE users SET
 			full_name = COALESCE($2, full_name),

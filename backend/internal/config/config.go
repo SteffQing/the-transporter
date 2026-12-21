@@ -39,6 +39,8 @@ type Config struct {
 
 	// Push notifications: a Firebase service account as JSON, base64 or a file path. Blank: off.
 	FirebaseAccount string
+	// Shown on Support in the app. Blank ones are left out.
+	SupportEmail, SupportWhatsApp string
 
 	// Trips and money
 	PayWindow time.Duration // how long a passenger has to pay after approval
@@ -124,6 +126,8 @@ func Load() (Config, error) {
 		KudaEmail:        get("KUDA_EMAIL", ""),
 		KudaAPIKey:       get("KUDA_API_KEY", ""),
 		FirebaseAccount:  get("FIREBASE_SERVICE_ACCOUNT_JSON", ""),
+		SupportEmail:     get("SUPPORT_EMAIL", ""),
+		SupportWhatsApp:  get("SUPPORT_WHATSAPP", ""),
 		PayWindow:        dur("PAY_WINDOW", 30*time.Minute),
 		NoShowRefundPct:  int64(num("NO_SHOW_REFUND_PCT", 50)),
 		LateCancelRefund: get("LATE_CANCEL_REFUND", ""),

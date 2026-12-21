@@ -201,6 +201,9 @@ func run() error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		_ = httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	mux.HandleFunc("GET /v1/support", func(w http.ResponseWriter, r *http.Request) {
+		_ = httpx.JSON(w, http.StatusOK, map[string]string{"email": cfg.SupportEmail, "whatsapp": cfg.SupportWhatsApp})
+	})
 	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool).Routes(mux, guards)

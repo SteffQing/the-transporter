@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -42,6 +43,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
+import ng.transporter.account.AccountDetailsScreen
+import ng.transporter.account.EmergencyNumbersScreen
+import ng.transporter.account.NotificationsScreen
+import ng.transporter.account.PaymentScreen
+import ng.transporter.account.SafetyScreen
+import ng.transporter.account.SettingsScreen
+import ng.transporter.account.SupportScreen
 import ng.transporter.booking.BookingScreen
 import ng.transporter.booking.RideDetailsScreen
 import ng.transporter.driver.DriverTripScreen
@@ -487,6 +495,46 @@ private fun AppNavHost(
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
                 onUpload = { nav.navigate(Routes.DRIVER_NIN) },
+            )
+        }
+        composable(Routes.ACCOUNT_DETAILS) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val back: () -> Unit = {
+                dashboardVm.load() // the name and phone may have changed
+                nav.popBackStack()
+            }
+            BackHandler(onBack = back)
+            AccountDetailsScreen(onBack = back)
+        }
+        composable(Routes.ACCOUNT_PAYMENT) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val home by dashboardVm.state.collectAsState()
+            LaunchedEffect(Unit) { dashboardVm.refreshMoney() }
+            PaymentScreen(home.readyKobo, onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
+        }
+        composable(Routes.NOTIFICATIONS) {
+            NotificationsScreen(onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
+        }
+        composable(Routes.ACCOUNT_SUPPORT) { SupportScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.ACCOUNT_SAFETY) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val home by dashboardVm.state.collectAsState()
+            SafetyScreen(home.nextTrip, onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
+        }
+        composable(Routes.EMERGENCY_NUMBERS) { EmergencyNumbersScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.ACCOUNT_SETTINGS) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            SettingsScreen(
+                onBack = { nav.popBackStack() },
+                onNotifications = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                        )
+                    }
+                },
+                onPrivacy = { nav.navigate(Routes.PRIVACY) },
+                onSignOut = { dashboardVm.signOut() },
             )
         }
         composable(Routes.DRIVER_NIN) { NinScreen(onBack = { nav.popBackStack() }) }

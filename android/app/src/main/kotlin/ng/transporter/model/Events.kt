@@ -10,5 +10,7 @@ sealed interface ServerEvent {
     data class PlannedTripChanged(val type: String, val tripId: String) : ServerEvent
     /** A booking answer (approved, declined, released, expired, ...) that names the booking but not its trip. */
     data class BookingChanged(val type: String, val bookingId: String) : ServerEvent
+    /** There is something new behind the bell. */
+    data object NotificationArrived : ServerEvent
     data class DriverLocation(val location: LatLng) : ServerEvent
 }

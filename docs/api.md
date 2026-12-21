@@ -144,6 +144,11 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | PUT | `/v1/me/bank-account` | user | `{bank_code, account_number}`. Runs name enquiry; 422 `name_mismatch` if it isn't in your name |
 | POST | `/v1/me/devices` | user | `{token, platform: "android"}`: this phone gets push notifications for you. Call after signing in and when Firebase changes the token. 204 |
 | DELETE | `/v1/me/devices/{token}` | user | Call when signing out. 204 |
+| GET | `/v1/me/notifications` | user | The last 50: `{notifications: [{id, type, title, body, booking_id, trip_id, read, created_at}], unread}`. Saved even when push is off; kept 90 days. The socket sends `notification.new` when there is one |
+| POST | `/v1/me/notifications/read` | user | Marks them all read. 204 |
+| POST | `/v1/me/notifications/test` | user | Pushes a test to your own phones after 5 seconds. 409 says what is missing |
+| GET | `/v1/me/impact` | user | `{shared_rides, shared_km, co2_saved_grams}`: an estimate, one average petrol car (165 g/km) per completed booking you rode or drove |
+| GET | `/v1/support` | anyone | `{email, whatsapp}` from `SUPPORT_EMAIL` and `SUPPORT_WHATSAPP`; blank when unset |
 | GET | `/v1/me/transfers` | user | Your refunds and payouts with status: `ready` (waiting for you to withdraw it), `requested` (an admin is checking it), `queued` (on its way) or `sent`. `note` says why a withdrawal was sent back |
 | POST | `/v1/me/transfers/withdraw` | user | Riders and drivers. Asks for everything `ready` to go to your saved bank account; an admin approves it first -> `{withdrawn_kobo, transfers}`. 409 `bank_account_required` or `nothing_to_withdraw`. Safe to repeat: money leaves `ready` once. Nothing is ever sent without this call |
 | POST | `/v1/webhooks/payments` | provider | Bank calls this when a transfer lands |

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,7 +43,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.min
+import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
 import ng.transporter.ui.ArtImage
 import ng.transporter.ui.LocalReducedMotion
@@ -55,6 +59,7 @@ import ng.transporter.ui.TRadius
 import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
+import ng.transporter.ui.TTouch
 import ng.transporter.ui.verticalGradientBrush
 
 /** It is dark by about seven and light again by about six across Nigeria, all year. */
@@ -62,7 +67,7 @@ fun isNight(hour: Int): Boolean = hour < 6 || hour >= 19
 
 /** The scene behind the greeting: still artwork under a sky that follows the time of day. */
 @Composable
-fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMode: (Boolean) -> Unit, question: String = "Where to today?", canDrive: Boolean = true) {
+fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMode: (Boolean) -> Unit, question: String = "Where to today?", canDrive: Boolean = true, unread: Int = 0, onBell: () -> Unit = {}) {
     val reduced = LocalReducedMotion.current
     val ink = if (night) TColor.onPrimary else TColor.text
     BoxWithConstraints(
@@ -87,25 +92,53 @@ fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMo
             Spacer(Modifier.height(TSpace.md))
             // Only for someone who does both. Riders become drivers from Profile.
             if (canDrive) {
-                RoleSwitch(driverMode, night, onDriverMode)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    RoleSwitch(driverMode, night, onDriverMode)
+                    Bell(unread, onBell)
+                }
                 Spacer(Modifier.height(TSpace.sm))
             }
-            AnimatedContent(
-                targetState = driverMode,
-                transitionSpec = {
-                    val shift = if (reduced) 0 else 1
-                    val spec = if (reduced) TMotion.Duration.fast else TMotion.Duration.base
-                    (fadeIn(tween(spec, easing = Motion.standard)) + slideInVertically(tween(spec, easing = Motion.standard)) { shift * it / HEADLINE_SHIFT }) togetherWith
-                        fadeOut(tween(spec, easing = Motion.exit)) using SizeTransform(clip = false)
-                },
-                label = "homeHeadline",
-            ) { driving ->
-                Column {
-                    Text(greeting, style = TText.body.copy(color = ink))
-                    Text(if (driving) "Where are you driving?" else question, style = TText.heading.copy(color = ink))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
+                AnimatedContent(
+                    modifier = Modifier.weight(1f),
+                    targetState = driverMode,
+                    transitionSpec = {
+                        val shift = if (reduced) 0 else 1
+                        val spec = if (reduced) TMotion.Duration.fast else TMotion.Duration.base
+                        (fadeIn(tween(spec, easing = Motion.standard)) + slideInVertically(tween(spec, easing = Motion.standard)) { shift * it / HEADLINE_SHIFT }) togetherWith
+                            fadeOut(tween(spec, easing = Motion.exit)) using SizeTransform(clip = false)
+                    },
+                    label = "homeHeadline",
+                ) { driving ->
+                    Column {
+                        Text(greeting, style = TText.body.copy(color = ink))
+                        Text(if (driving) "Where are you driving?" else question, style = TText.heading.copy(color = ink))
+                    }
                 }
+                if (!canDrive) Bell(unread, onBell)
             }
             Spacer(Modifier.height(artHeight * TArt.sceneSolid + TSize.sceneBottom))
+        }
+    }
+}
+
+@Composable
+private fun Bell(unread: Int, onClick: () -> Unit) {
+    Box(
+        Modifier.size(TTouch.min).clip(CircleShape).background(TColor.background)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = when (unread) {
+                    0 -> "Notifications"
+                    1 -> "Notifications, 1 new"
+                    else -> "Notifications, $unread new"
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIcon(AppIcon.Bell, tint = TColor.text, modifier = Modifier.size(TSize.iconMedium))
+        if (unread > 0) {
+            Box(Modifier.align(Alignment.TopEnd).padding(TSpace.xs).size(TSpace.xs).background(TColor.coral, CircleShape))
         }
     }
 }

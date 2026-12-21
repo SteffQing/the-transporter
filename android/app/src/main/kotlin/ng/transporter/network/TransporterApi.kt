@@ -59,6 +59,7 @@ interface TransporterApi {
     @POST("v1/auth/passkeys/register/finish")
     suspend fun passkeyRegisterFinish(@Query("name") name: String, @Body credential: RequestBody): PasskeyInfo
     @GET("v1/auth/passkeys") suspend fun passkeys(): PasskeysResponse
+    @DELETE("v1/auth/passkeys/{id}") suspend fun removePasskey(@Path("id") id: Long): Response<Unit>
 
     // ---- profile ----
     @GET("v1/me") suspend fun me(): User
@@ -108,6 +109,11 @@ interface TransporterApi {
     // 204s: Retrofit needs Response<Unit> to accept an empty body.
     @POST("v1/me/devices") suspend fun addDevice(@Body body: DeviceBody): Response<Unit>
     @DELETE("v1/me/devices/{token}") suspend fun removeDevice(@Path("token") token: String): Response<Unit>
+    @GET("v1/me/notifications") suspend fun notifications(): NotificationsResponse
+    @POST("v1/me/notifications/read") suspend fun readNotifications(): Response<Unit>
+    @POST("v1/me/notifications/test") suspend fun testNotification(): Response<Unit>
+    @GET("v1/me/impact") suspend fun impact(): Impact
+    @GET("v1/support") suspend fun support(): SupportContacts
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
     @GET("v1/bookings/{id}") suspend fun booking(@Path("id") id: String): PassengerBooking
     @POST("v1/bookings/{id}/pay") suspend fun payBooking(@Path("id") id: String): PayResponse
@@ -203,6 +209,19 @@ interface TransporterApi {
     @SerialName("route_id") val routeId: String = "",
 )
 @Serializable data class RateBody(val stars: Int)
+@Serializable data class AppNotification(
+    val id: Long,
+    val type: String = "",
+    val title: String = "",
+    val body: String = "",
+    @SerialName("booking_id") val bookingId: String? = null,
+    @SerialName("trip_id") val tripId: String? = null,
+    val read: Boolean = false,
+    @SerialName("created_at") val createdAt: String = "",
+)
+@Serializable data class NotificationsResponse(val notifications: List<AppNotification> = emptyList(), val unread: Int = 0)
+@Serializable data class Impact(@SerialName("shared_rides") val sharedRides: Int = 0, @SerialName("co2_saved_grams") val co2SavedGrams: Long = 0)
+@Serializable data class SupportContacts(val email: String = "", val whatsapp: String = "")
 @Serializable data class DeviceBody(val token: String, val platform: String)
 @Serializable data class BookBody(
     @SerialName("board_m") val boardM: Int,

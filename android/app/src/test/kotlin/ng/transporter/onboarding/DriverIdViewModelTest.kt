@@ -142,8 +142,8 @@ class DriverIdViewModelTest {
 
     @Test
     fun checkStatus_failure_showsMessage_andStaysWaiting() = runTest(dispatcher) {
-        api.onVerification = { throw IOException("offline") }
         val vm = submittedVm()
+        api.onVerification = { throw IOException("offline") }
         vm.checkStatus()
         runCurrent()
         assertEquals(IdCheckStep.WAITING, vm.state.value.step)

@@ -84,7 +84,7 @@ func channelFor(event string) string {
 func (s *Service) Send(userID, eventType string, data any) {
 	s.live.Send(userID, eventType, data)
 	w, ok := copyFor[eventType]
-	if s.fcm == nil || !ok {
+	if !ok || (s.pool == nil && s.fcm == nil) {
 		return
 	}
 	m := Message{Title: w.title, Body: w.body, Channel: channelFor(eventType), Data: map[string]string{"type": eventType}}
@@ -113,9 +113,6 @@ func field(data any, key string) string {
 
 // Run sends until ctx ends. Start it once.
 func (s *Service) Run(ctx context.Context) {
-	if s.fcm == nil {
-		return
-	}
 	for range workers {
 		go func() {
 			for {
@@ -133,6 +130,14 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) deliver(ctx context.Context, j job) {
 	ctx, cancel := context.WithTimeout(ctx, sendTime)
 	defer cancel()
+	if err := s.save(ctx, j); err != nil {
+		slog.Error("push: not saved", "event", j.msg.Data["type"], "err", err)
+	} else {
+		s.live.Send(j.userID, "notification.new", map[string]string{})
+	}
+	if s.fcm == nil {
+		return
+	}
 	rows, err := s.pool.Query(ctx, `SELECT token FROM device_tokens WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 10`, j.userID)
 	if err != nil {
 		slog.Error("push: devices", "err", err)
@@ -148,6 +153,9 @@ func (s *Service) deliver(ctx context.Context, j job) {
 		if errors.Is(err, errDeadToken) {
 			_, err = s.pool.Exec(ctx, `DELETE FROM device_tokens WHERE token = $1`, t)
 		}
+		if err == nil && j.msg.Data["type"] == testEvent {
+			slog.Info("push: Firebase took the test")
+		}
 		if err != nil {
 			slog.Warn("push: not sent", "event", j.msg.Data["type"], "err", err)
 		}
@@ -159,6 +167,9 @@ func (s *Service) deliver(ctx context.Context, j job) {
 func (s *Service) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("POST /v1/me/devices", g.User(httpx.Handler(s.addDevice)))
 	mux.Handle("DELETE /v1/me/devices/{token}", g.User(httpx.Handler(s.removeDevice)))
+	mux.Handle("GET /v1/me/notifications", g.User(httpx.Handler(s.inbox)))
+	mux.Handle("POST /v1/me/notifications/read", g.User(httpx.Handler(s.read)))
+	mux.Handle("POST /v1/me/notifications/test", g.User(httpx.Handler(s.test)))
 }
 
 func (s *Service) addDevice(w http.ResponseWriter, r *http.Request) error {

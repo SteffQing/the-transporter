@@ -196,7 +196,21 @@ func TestDeliversToEveryPhone_andForgetsDeadOnes(t *testing.T) {
 		t.Fatalf("%d sent, dead phone kept: %d; want 2 sent and it gone", g.count(), left())
 	}
 	data := g.sent[0]["data"].(map[string]any)
+	if kept := dbtest.One[int](t, pool, `SELECT count(*) FROM notifications WHERE type = 'booking.approved' AND booking_id = 'b1' AND trip_id IS NULL AND read_at IS NULL`); kept != 1 {
+		t.Fatalf("%d saved for the bell, want 1", kept)
+	}
 	if data["type"] != "booking.approved" || data["booking_id"] != "b1" || data["pay_by"] != nil {
 		t.Fatalf("data = %v", data)
+	}
+}
+
+// The bell must work on a server with no Firebase key.
+func TestSavedForTheBellWithPushOff(t *testing.T) {
+	pool := dbtest.New(t)
+	s := New(pool, &live{}, nil)
+	user := dbtest.User(t, pool, "Pat Passenger")
+	s.deliver(context.Background(), job{user, Message{Title: "T", Body: "B", Data: map[string]string{"type": "trip.started", "trip_id": "t1"}}})
+	if n := dbtest.One[int](t, pool, `SELECT count(*) FROM notifications WHERE trip_id = 't1'`); n != 1 {
+		t.Fatalf("%d saved, want 1", n)
 	}
 }

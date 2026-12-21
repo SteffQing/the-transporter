@@ -89,7 +89,7 @@ fun DriverIdScreen(
         IdCheckStep.WAITING ->
             "Finish in your browser" to "We opened a secure page for your NIN and selfie. Come back here when you're done."
         else -> "Let's check your ID" to
-            "We check every driver before their first trip. Have your NIN ready. You will also take a quick selfie."
+            "Others only see that it was checked. Have your NIN ready. You will also take a quick selfie."
     }
     RoadScreen(
         centred = true,

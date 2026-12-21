@@ -21,6 +21,7 @@ import ng.transporter.model.PassengerBooking
 import ng.transporter.model.ServerEvent
 import ng.transporter.model.parseStopTime
 import ng.transporter.model.readyKobo
+import ng.transporter.network.Impact
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
@@ -135,6 +136,12 @@ data class DashboardState(
     val offeredSeats: Int? = null,
     /** Null until we know; a driver who has everything never sees the list. */
     val papers: List<Paper>? = null,
+    /** Where a rider's own ID check stands; a driver's is in [papers]. Null until known. */
+    val riderId: PaperStatus? = null,
+    /** Notifications not opened yet. */
+    val unread: Int = 0,
+    /** Null until known. */
+    val impact: Impact? = null,
     /** Refunds and payouts waiting for them to withdraw. */
     val readyKobo: Long = 0,
     val startingId: String? = null,
@@ -165,6 +172,7 @@ data class DashboardState(
     val offer: Int get() = (offeredSeats ?: maxOffer).coerceIn(1, maxOffer)
 
     val isDriver: Boolean get() = role == "driver"
+    val idStatus: PaperStatus? get() = if (isDriver) papers?.firstOrNull { it.kind == Paper.Kind.ID }?.status else riderId
     val papersMissing: Boolean get() = papers.orEmpty().any { it.status != PaperStatus.DONE }
     val canSearch: Boolean get() = from.isNotBlank() && to.isNotBlank() && seats in 1..MAX_BOOKING_SEATS
     val canSwap: Boolean get() = to.isNotBlank()
@@ -222,6 +230,7 @@ class DashboardViewModel @Inject constructor(
             realtime.events.collect { e ->
                 // A new request, a rider who paid, or someone who cancelled.
                 if (e is ServerEvent.PlannedTripChanged && _state.value.isDriver) refreshDriver()
+                if (e is ServerEvent.NotificationArrived) refreshUnread()
             }
         }
     }
@@ -246,12 +255,50 @@ class DashboardViewModel @Inject constructor(
                 )
             }
             loadMoney()
+            refreshUnread()
+            quietly { api.impact().let { i -> _state.update { it.copy(impact = i) } } }
             if (me.role == "driver") {
                 loadDriver()
                 refreshDriver()
+            } else {
+                loadRiderId()
             }
         }.onFailure { e ->
             _state.update { it.copy(loading = false, error = e.userMessage()) }
+        }
+    }
+
+    /** The dot on the bell. */
+    fun refreshUnread() {
+        if (_state.value.role.isEmpty()) return
+        quietly { api.notifications().unread.let { n -> _state.update { it.copy(unread = n) } } }
+    }
+
+    /** For extras on the screen that are not worth an error message. */
+    private fun quietly(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun loadRiderId() = viewModelScope.launch {
+        // Only a card on Profile, so a failure just leaves it out.
+        try {
+            val status = when (api.verification().checks.firstOrNull { it.kind == "nin" }?.status) {
+                "approved" -> PaperStatus.DONE
+                "submitted" -> PaperStatus.CHECKING
+                "rejected" -> PaperStatus.FIX
+                else -> PaperStatus.ADD
+            }
+            _state.update { it.copy(riderId = status) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
     }
 
@@ -268,7 +315,10 @@ class DashboardViewModel @Inject constructor(
 
     /** They may have withdrawn since: Profile must not offer the same money again. */
     fun refreshMoney() {
-        if (_state.value.role.isNotEmpty()) loadMoney()
+        val s = _state.value
+        if (s.role.isEmpty()) return
+        loadMoney()
+        if (!s.isDriver && s.riderId != PaperStatus.DONE) loadRiderId()
     }
 
     /** The driver's car, and what is still missing before a first trip. */
