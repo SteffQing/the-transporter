@@ -15,14 +15,29 @@ deploy/      server setup
 
 ## Run it
 
+You need Go 1.24 or newer, and Docker for the database.
+
+First time only (`cp` would overwrite a `.env` you already have):
+
 ```bash
 cd backend
-make db && cp .env.example .env
-make run       # http://localhost:8080/healthz
+cp .env.example .env
 ```
 
-No `make` (e.g. on Windows)? `go run ./cmd/api` from `backend/` does the same:
-the server reads `backend/.env` itself, and variables already set in the real
+Every time:
+
+```bash
+cd backend
+make db        # starts Postgres in Docker
+make run       # stop it with Ctrl+C
+```
+
+It is up when http://localhost:8080/healthz answers. Database changes are
+applied by themselves when it starts, so after a `git pull` just run it again.
+
+No `make` (e.g. on Windows)? Use
+`docker compose -f ../deploy/docker-compose.dev.yml up -d`, then
+`go run ./cmd/api`, both from `backend/`. The server reads `backend/.env` itself, and variables already set in the real
 environment win.
 
 `make test` runs the fast tests; `make test-db` also runs the money and trip
@@ -41,7 +56,20 @@ The signed test APK is published to the rolling [android-latest release](https:/
 
 1. Run the API on your PC (above), then expose it with a tunnel:
    `outray 8080` or `cloudflared tunnel --url http://localhost:8080` — copy the
-   `https://...` URL it prints.
+   `https://...` URL it prints. That URL changes on every restart. For one
+   that stays, with a domain on Cloudflare (free), set it up once:
+
+   ```bash
+   cloudflared tunnel login
+   cloudflared tunnel create transporter
+   cloudflared tunnel route dns transporter transporter-api.robin-syndicate.xyz
+   ```
+
+   and from then on start it with:
+
+   ```bash
+   cloudflared tunnel run --url http://localhost:8080 transporter
+   ```
 2. Point the app at that URL through the repository variable
    `TRANSPORTER_API_BASE_URL` (Settings -> Secrets and variables -> Actions ->
    Variables), then run the release workflow:
@@ -81,6 +109,8 @@ npm run deploy                  # build + wrangler deploy (Worker + custom domai
 |---|---|
 | `MAIL_DRIVER` | `log` (codes print in the console), `resend` (Resend HTTP API, needs `RESEND_API_KEY`), or `smtp` (any SMTP relay) |
 | `PAYMENT_PROVIDER` | `mock` or `kuda` |
+| `LATE_CANCEL_REFUND` | What a rider who cancels a paid booking late gets back. `24h:75,2h:50` is 75% under 24 hours before pickup and 50% under 2 hours. Blank: always the full fare |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Path of the Firebase service account key, for push notifications. `../firebase-service-account.json` when it sits in the repo's root folder (ignored by git). Blank: push is off |
 | `IDENTITY_PROVIDER` | `manual` (NIN slip reviewed in admin) or `ninja` (hosted NIN + selfie + liveness) |
 | `PLACES_PROVIDER` | `pelias` (default; uses `ORS_API_KEY` plus optional Overpass) or `google` (requires `GOOGLE_PLACES_API_KEY`; enable Places API and Geocoding API) |
 | `ROUTING_PROVIDER` | `ors` (default), `osrm` (uses `ROUTING_BASE_URL`), or `google` (requires `GOOGLE_ROUTES_API_KEY`; enable Routes API) |
