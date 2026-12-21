@@ -8,7 +8,7 @@ import ng.transporter.ui.TransporterMap
 import ng.transporter.ui.TransporterTheme
 
 /**
- * Debug-only host for the MapLibre instrumentation smoke test.
+ * Debug-only host for the map-renderer instrumentation smoke test.
  * This class must live in the target APK, not the separate androidTest APK,
  * so Android launches it in the application process.
  */

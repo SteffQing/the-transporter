@@ -21,6 +21,8 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'emulator')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      TRANSPORTER_MAP_PROVIDER: openmap
     defaults:
       run:
         working-directory: android
@@ -45,10 +47,23 @@ jobs:
         with:
           api-level: 30
           arch: x86_64
+          # OpenStreetMap/MapLibre does not require Google Play services.
           target: default
           profile: pixel_4
           disable-animations: true
-          script: cd android && ./gradlew :app:connectedDebugAndroidTest --stacktrace
+          # The emulator action executes script lines in separate shells. Keep
+          # the entire sequence in one shell block so cwd and TEST_EXIT persist.
+          script: >-
+            cd android && { TEST_EXIT=0; ./gradlew :app:connectedDebugAndroidTest --stacktrace || TEST_EXIT=$?; mkdir -p app/build/outputs/emulator-screenshots; adb pull /sdcard/Android/data/ng.transporter.app/files/open-source-map-emulator.png app/build/outputs/emulator-screenshots/open-source-map-emulator.png || true; adb logcat -d -v time > app/build/outputs/emulator-screenshots/open-source-map-logcat.txt || true; adb shell pm list packages | grep -E "com\\.android\\.vending|com\\.google\\.android\\.gms" > app/build/outputs/emulator-screenshots/emulator-packages.txt || true; exit "$TEST_EXIT"; }
+
+      - name: Upload map renderer emulator screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-source-map-emulator-screenshot
+          path: android/app/build/outputs/emulator-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload emulator test reports
         if: always()
