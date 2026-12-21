@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Transporter home design lab</title>
+<meta name="claude:search" content="Interactive phone mock-ups of the refined Transporter ride-sharing app: rider home, a map screen for choosing a ride, and driver home, with 3D illustrations and a moving or still road scene. Tap through the full flow, scroll the two-row calendar, pick up to 14 seats, and click any part to leave feedback. A design prototype page.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/bold/style.css">
+<link rel="stylesheet" href="lab.css"><link rel="stylesheet" href="lab2.css">
+</head>
+<body>
+<header class="top">
+<h1>The open road, round two</h1>
+<p>Tap through it like the real app. Use the switches to compare the moving scene with the still one and to see the empty states. Press Add feedback to comment on anything. Trips, names and prices are samples.</p>
+</header>
+<div class="ctl"><div>
+<div class="seg" role="group" aria-label="Header scene"><button data-g="scene" data-x="move">Moving scene</button><button data-g="scene" data-x="still">Still scene</button></div>
+<div class="seg" role="group" aria-label="Time of day"><button data-g="time" data-x="day">Morning</button><button data-g="time" data-x="nt">Evening</button></div>
+</div></div>
+<main id="lab"></main>
+<div id="fb"><button id="fbl" hidden></button><button id="fba" class="p">Add feedback</button></div>
+<div class="fp" id="fp" hidden></div>
+<script src="lab2.js"></script>
+</body>
+</html>

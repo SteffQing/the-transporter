@@ -1,0 +1,8 @@
+# Test output and throwaway screenshots
+art/*.png
+art/*.log
+art/r*_*.txt
+art/t1320.txt
+art/t500.txt
+art/pv/
+lab/_t*

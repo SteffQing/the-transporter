@@ -1,0 +1,4 @@
+{"scope":"page","isRedesign":true,"targetPath":"android/app/src/main/kotlin/ng/transporter/rider/DashboardScreen.kt","targetName":"DashboardScreen Home",
+"painPoints":["no illustrations","weak hand-drawn icons","feels lifeless","DESIGN.md forbids decorative motion"],"inspiration":["docs/design/iphone-booking-mock.webp"],
+"decisions":{"art":"soft 3D, rendered in Blender from .claude-design/art/kit.py","colour":"brand blue plus warm accents","motion":"playful loops and springy taps allowed, reduced motion still honoured","layout":"open, new sections allowed"},
+"framework":"android-compose","lab":"standalone HTML, feedback overlay built in"}

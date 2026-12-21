@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Transporter home design lab</title>
+<meta name="claude:search" content="Five interactive phone mock-ups of the Transporter ride-sharing home screen, shown side by side with 3D illustrations, animated scenes and working search controls. Switch between trip booked, no trip and driver states, or morning and evening, then click any part of a screen to leave feedback. A design comparison or UI prototype page.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Nunito:wght@500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/bold/style.css">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header class="top">
+<h1>Five ways home could feel</h1>
+<p>Every phone works: pick places, swap them, choose seats, tap search, turn the steering wheel to drive. Press Add feedback and click anything you like or dislike. Trips, names and prices are samples.</p>
+</header>
+<div class="ctl"><div>
+<div class="seg" id="mode" role="group" aria-label="Screen state"><button data-m="trip">Trip booked</button><button data-m="none">No trip yet</button><button data-m="driver">Driver</button></div>
+<div class="seg" id="time" role="group" aria-label="Time of day"><button data-t="day">Morning</button><button data-t="nt">Evening</button></div>
+</div></div>
+<main id="lab"></main>
+<div id="fb"><button id="fbl" hidden></button><button id="fba" class="p">Add feedback</button></div>
+<div class="fp" id="fp" hidden></div>
+<script src="lab.js"></script>
+</body>
+</html>

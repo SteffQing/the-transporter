@@ -1,0 +1,22 @@
+/* round two */
+.hom{position:absolute;inset:0;z-index:2;background:#fff;visibility:hidden}.s-home .hom{visibility:visible;animation:hm .45s .25s both}@keyframes hm{from{opacity:0}}
+.s-home .ctr{transform:translateX(330px)}
+.rise .up1{animation:up .7s .3s cubic-bezier(.2,1,.4,1) both}.rise .say{animation:sw .5s .7s both}
+.ga .shA .ar{width:200px;height:190px}.s-back .shA .ar{height:150px}
+.ec.s-i0 .shA{top:428px}.ec.s-i0 .wld{height:456px}.ec .b5{margin-top:6px}
+.shA .pcs{margin:12px -20px 4px;padding:4px 20px 8px}.shA .pcs button{flex-basis:108px}.shA .pcs img{width:90px;height:72px}
+.s-first .ft4,.s-look .ft4{position:sticky;bottom:-18px;background:linear-gradient(#fff0,#fff 14px);padding:20px 0 18px;margin-bottom:-18px}
+.shA .strip{margin-top:14px}
+/* asked: a little road with three stops */
+.rq{position:relative;list-style:none;display:grid;grid-template-columns:repeat(3,1fr);margin:18px 0 6px;padding:76px 0 0;text-align:center}
+.rq::before{content:"";position:absolute;inset:58px 0 auto;height:26px;border-radius:99px;background:#5C6980}.rq::after{content:"";position:absolute;inset:70px 14px auto;height:3px;background:repeating-linear-gradient(90deg,#fff 0 12px,#fff0 12px 22px)}
+.rq img{position:absolute;z-index:2;left:calc(16.6% - 48px);top:4px;width:96px;animation:arr .9s .15s cubic-bezier(.2,.9,.3,1) both}@keyframes arr{from{transform:translateX(-170px)}}
+.rq li{padding-top:18px}.rq b{display:block;font-size:17px;color:var(--mut)}.rq .on b{color:var(--blue)}.s-asked .okb{display:flex;justify-content:center}
+/* driver checklist */
+.ppr{list-style:none;margin:12px 0 0!important;padding:0!important;display:grid;gap:8px;color:var(--ink)!important}
+.ppr li{display:flex;align-items:center;gap:12px;background:var(--surf);border-radius:20px;padding:9px 10px;min-height:66px}.ppr li>i{width:46px;height:46px;border-radius:15px;background:#fff;color:var(--blue);display:grid;place-items:center;font-size:24px;flex:none}
+.ppr b{display:block;font-size:16px}.ppr em{width:34px;height:34px;border-radius:50%;background:#1C8A4E;color:#fff;display:grid;place-items:center;font-size:17px;margin-right:6px}.ppr em .ph-clock{color:#5E4300}.ppr em:has(.ph-clock){background:#FFE9A8}
+.ppr button{min-height:44px;padding:0 18px;border-radius:14px;background:var(--skyT);color:#1450C4;font-weight:700}
+/* home in this lab */
+.hom .road .tx,.fd4 .road .tx{color:var(--ink)}.f-home{background:#fff}.ph .stp button{width:54px;height:54px}
+.hop .pk{animation:hp .7s .25s var(--spring) both}.hop .pk+.pk{animation-delay:.4s}@keyframes hp{0%,100%{transform:none}40%{transform:translateY(-10px) scale(1.03);background:var(--skyT)}}
