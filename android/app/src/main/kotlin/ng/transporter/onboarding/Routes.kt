@@ -54,6 +54,12 @@ object Routes {
     ): String =
         "rider/search?from=${enc(from)}&to=${enc(to)}&date=$date&seats=$seats" +
             "&fromLat=${fromLat ?: ""}&fromLng=${fromLng ?: ""}&toLat=${toLat ?: ""}&toLng=${toLng ?: ""}"
+    // One ride before asking for it, then the booking it becomes.
+    const val RIDE_PATTERN = "rider/ride/{id}?boardM={boardM}&alightM={alightM}&board={board}&alight={alight}&seats={seats}"
+    fun ride(id: String, boardM: Int, alightM: Int, board: String, alight: String, seats: Int) =
+        "rider/ride/${enc(id)}?boardM=$boardM&alightM=$alightM&board=${enc(board)}&alight=${enc(alight)}&seats=$seats"
+    const val BOOKING_PATTERN = "rider/booking/{id}"
+    fun booking(id: String) = "rider/booking/${enc(id)}"
     const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
     const val DRIVER_PUBLISH_ROUTE_PATTERN =
         "driver/publish/route?from={from}&to={to}&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}&date={date}&seats={seats}"

@@ -21,6 +21,9 @@ import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
 import ng.transporter.model.NearbyTripsResponse
+import ng.transporter.model.PassengerBooking
+import ng.transporter.model.PayResponse
+import ng.transporter.model.PayTo
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceResult
 import ng.transporter.model.PlaceSearchResponse
@@ -34,6 +37,7 @@ import ng.transporter.model.Trip
 import ng.transporter.model.TransfersResponse
 import ng.transporter.model.TripOffer
 import ng.transporter.model.TripStatus
+import ng.transporter.model.TripDetail
 import ng.transporter.model.TripView
 import ng.transporter.model.User
 import ng.transporter.model.VirtualAccount
@@ -43,6 +47,7 @@ import ng.transporter.network.ApiConfig
 import ng.transporter.network.ApplyBody
 import ng.transporter.network.BankAccountBody
 import ng.transporter.network.BoardBody
+import ng.transporter.network.BookBody
 import ng.transporter.network.CancelBody
 import ng.transporter.network.ConsentBody
 import ng.transporter.network.EmailBody
@@ -277,6 +282,11 @@ class FakeTransporterApi : TransporterApi {
     var onPublishTrip: suspend (PublishTripBody) -> DriverPublishedTrip = { DriverPublishedTrip(id = "published-1") }
     var onDriverTrips: suspend () -> DriverTripsResponse = { DriverTripsResponse() }
     var onDriverTripBookings: suspend (String) -> DriverBookingRequestsResponse = { DriverBookingRequestsResponse() }
+    var onTripDetail: suspend (String, Int, Int) -> TripDetail = { id, _, _ -> TripDetail(id = id) }
+    var onBook: suspend (String, BookBody) -> PassengerBooking = { trip, _ -> PassengerBooking(id = "b1", tripId = trip, status = "pending") }
+    var onBooking: suspend (String) -> PassengerBooking = { PassengerBooking(id = it, status = "pending", tripStatus = "published") }
+    var onPayBooking: suspend (String) -> PayResponse = { PayResponse(PayTo("0123456789", "Transporter", "Kuda Bank", 1_500_000)) }
+    var onCancelBooking: suspend (String) -> Unit = {}
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
     var onSearchTrips: suspend (String, String, String, Int, Double?, Double?, Double?, Double?, Int) -> SearchResultsResponse = { _, _, _, _, _, _, _, _, _ ->
         SearchResultsResponse()
@@ -350,6 +360,11 @@ class FakeTransporterApi : TransporterApi {
         return JsonObject(emptyMap())
     }
     override suspend fun reportNoShow(id: String): JsonObject { onReportNoShow(id); return JsonObject(emptyMap()) }
+    override suspend fun tripDetail(id: String, boardM: Int, alightM: Int): TripDetail = onTripDetail(id, boardM, alightM)
+    override suspend fun book(tripId: String, body: BookBody): PassengerBooking = onBook(tripId, body)
+    override suspend fun booking(id: String): PassengerBooking = onBooking(id)
+    override suspend fun payBooking(id: String): PayResponse = onPayBooking(id)
+    override suspend fun cancelBooking(id: String, body: CancelBody): JsonObject { onCancelBooking(id); return JsonObject(emptyMap()) }
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,

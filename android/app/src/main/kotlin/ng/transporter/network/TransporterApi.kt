@@ -10,6 +10,8 @@ import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.DriverBookingRequestsResponse
 import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.NearbyTripsResponse
+import ng.transporter.model.PassengerBooking
+import ng.transporter.model.PayResponse
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceSearchResponse
 import ng.transporter.model.Quote
@@ -20,6 +22,7 @@ import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.Session
 import ng.transporter.model.Trip
 import ng.transporter.model.TransfersResponse
+import ng.transporter.model.TripDetail
 import ng.transporter.model.TripView
 import ng.transporter.model.User
 import ng.transporter.model.VirtualAccount
@@ -95,7 +98,14 @@ interface TransporterApi {
         @Query("to_lng") toLng: Double,
     ): RouteResponse
 
+    // One stretch of a published trip: metres along its road, from a search result.
+    @GET("v1/trips/{id}")
+    suspend fun tripDetail(@Path("id") id: String, @Query("board_m") boardM: Int, @Query("alight_m") alightM: Int): TripDetail
+    @POST("v1/trips/{id}/bookings") suspend fun book(@Path("id") tripId: String, @Body body: BookBody): PassengerBooking
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
+    @GET("v1/bookings/{id}") suspend fun booking(@Path("id") id: String): PassengerBooking
+    @POST("v1/bookings/{id}/pay") suspend fun payBooking(@Path("id") id: String): PayResponse
+    @POST("v1/bookings/{id}/cancel") suspend fun cancelBooking(@Path("id") id: String, @Body body: CancelBody): JsonObject
     @POST("v1/trips") suspend fun publishTrip(@Body body: PublishTripBody): DriverPublishedTrip
     @GET("v1/driver/trips") suspend fun driverTrips(): DriverTripsResponse
     @GET("v1/trips/{id}/bookings") suspend fun driverTripBookings(@Path("id") id: String): DriverBookingRequestsResponse
@@ -183,6 +193,13 @@ interface TransporterApi {
     val approval: String = "manual",
     @SerialName("route_index") val routeIndex: Int = 0,
     @SerialName("route_id") val routeId: String = "",
+)
+@Serializable data class BookBody(
+    @SerialName("board_m") val boardM: Int,
+    @SerialName("alight_m") val alightM: Int,
+    @SerialName("board_name") val boardName: String,
+    @SerialName("alight_name") val alightName: String,
+    val seats: Int,
 )
 @Serializable data class BoardBody(val code: String)
 @Serializable data class CancelBody(val reason: String = "")

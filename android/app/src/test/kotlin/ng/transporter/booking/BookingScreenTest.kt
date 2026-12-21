@@ -1,0 +1,134 @@
+package ng.transporter.booking
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import ng.transporter.ui.TransporterTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class BookingScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private var cancelled = 0
+    private var money = 0
+
+    private fun show(s: BookingState, now: Instant = NOW) = compose.setContent {
+        TransporterTheme { BookingContent(s, now, BookingActions(onCancel = { cancelled++ }, onOpenMoney = { money++ })) }
+    }
+
+    private fun state(status: String, seats: Int = 2) = BookingState(loading = false, booking = booking(status, seats))
+
+    @Test
+    fun waiting_showsWhereTheyAre_andThatNothingIsPaid() {
+        show(state("pending"))
+        compose.onNodeWithText("Adebayo has your request").assertExists()
+        compose.onNodeWithText("You pay nothing until it's approved.").assertExists()
+        compose.onNodeWithContentDescription("Step 1 of 3: Asked. Next: approved by the driver.").assertExists()
+    }
+
+    @Test
+    fun paying_showsTheExactAmount_theAccount_andTheTimeLeft() {
+        show(state("approved").copy(payTo = account()))
+        compose.onNodeWithText("Your seats are approved").assertExists()
+        compose.onNodeWithText("₦15,000", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("0123 456 789", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("28 minutes left").assertExists()
+        compose.onNodeWithText("0123 456 789", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Copied", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun oneSeat_isOneSeat() {
+        show(state("approved", seats = 1).copy(payTo = account()))
+        compose.onNodeWithText("Your seat is approved").assertExists()
+        compose.onNodeWithText("Pay by bank transfer to keep it.").assertExists()
+    }
+
+    @Test
+    fun tooLittle_asksForExactlyTheRest() {
+        show(state("approved").copy(payTo = account(received = 1_000_000)))
+        compose.onNodeWithText("We received ₦10,000. ₦5,000 is missing.", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("I've sent the ₦5,000").assertExists()
+    }
+
+    @Test
+    fun checking_doesNotSayItIsPaid() {
+        show(state("approved").copy(payTo = account(), saidSent = true))
+        compose.onNodeWithText("Looking for your transfer", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("See the bank details again").assertExists()
+        compose.onNodeWithText("Paid").assertDoesNotExist()
+    }
+
+    @Test
+    fun afterTheDeadline_theAccountIsGone() {
+        show(state("approved").copy(payTo = account()), now = Instant.parse(PAY_BY))
+        compose.onNodeWithText("Time is up").assertExists()
+        compose.onNodeWithText("0123 456 789", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("I've sent the money").assertDoesNotExist()
+    }
+
+    @Test
+    fun paid_stampsTheTicket_andShowsTheCodeAndTheMeetingPoint() {
+        show(state("confirmed"))
+        compose.onNodeWithText("You're going to Lokoja").assertExists()
+        compose.onNodeWithText("Paid").assertExists()
+        compose.onNodeWithText("4 7 2 9", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Look for a Silver Corolla, ABC 123 XY", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun cancelling_saysWhatHappensToTheMoneyFirst() {
+        show(state("confirmed"))
+        compose.onNodeWithText("Cancel booking").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Give up your seats?").assertExists()
+        compose.onNodeWithText("You get the full ₦15,000 back", substring = true).assertExists()
+        assertEquals(0, cancelled)
+        compose.onNodeWithText("Yes, cancel").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, cancelled)
+    }
+
+    @Test
+    fun aRefund_saysWhereItReallyIs() {
+        val b = booking("cancelled").copy(refundKobo = 1_500_000, refundStatus = "ready")
+        show(BookingState(loading = false, booking = b))
+        compose.onNodeWithText("₦15,000 is yours again. You can withdraw it.").assertExists()
+        compose.onNodeWithText("Open Refunds and payouts").performScrollTo().performClick()
+        assertEquals(1, money)
+        assertEquals("₦15,000 was sent to your bank.", refundWords(b.copy(refundStatus = "sent")))
+        assertNull(refundWords(booking("cancelled")))
+    }
+
+    @Test
+    fun theEnds_offerAnotherRide_andNoCancel() {
+        show(state("declined"))
+        compose.onNodeWithText("Adebayo can't take you this time").assertExists()
+        compose.onNodeWithText("Find another ride").assertExists()
+        compose.onAllNodesWithText("Cancel booking").assertCountEquals(0)
+    }
+
+    @Test
+    fun moneyIsWrittenToTheLastKobo_andTimeIsReadable() {
+        assertEquals("₦15,000", nairaExact(1_500_000))
+        assertEquals("₦15,000.50", nairaExact(1_500_050))
+        assertEquals("15000.50", plainNaira(1_500_050))
+        assertEquals("28:14", clockText(1694))
+        assertEquals("1:02:03", clockText(3723))
+        assertTrue("12345".chunkedAccount() == "12345")
+    }
+}

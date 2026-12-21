@@ -93,10 +93,11 @@ class MoneyHistoryScreenTest {
         compose.onAllNodesWithText("Trip payout").assertCountEquals(1)
         compose.onNodeWithText("Sent").assertExists()
         compose.onNodeWithText("On its way").assertExists()
-        compose.onNodeWithText("Ready to withdraw").assertExists()
+        // On the row, and on the card with the button.
+        compose.onAllNodesWithText("Ready to withdraw").assertCountEquals(2)
         compose.onNodeWithText("₦7,500").assertExists()
         compose.onNodeWithText("₦1,200").assertExists()
-        compose.onNodeWithText("₦500").assertExists()
+        compose.onAllNodesWithText("₦500").assertCountEquals(2)
         compose.onAllNodesWithText(formatTripDay(created)).assertCountEquals(3)
     }
 
@@ -118,7 +119,7 @@ class MoneyHistoryScreenTest {
         api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 150000))) }
         api.onBankAccount = { BankAccountResponse(BankAccount("057", "Zenith Bank", "4321", "TUNDE ADEYEMI")) }
         render()
-        waitForText("Ready to withdraw")
+        waitForText("Withdraw")
         compose.onNodeWithText("Add your bank details").assertDoesNotExist()
     }
 

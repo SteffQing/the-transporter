@@ -40,6 +40,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
+import ng.transporter.booking.BookingScreen
+import ng.transporter.booking.RideDetailsScreen
 import ng.transporter.driver.DriverTripScreen
 import ng.transporter.driver.DriverPublishRouteScreen
 import ng.transporter.driver.DriverRequestsScreen
@@ -384,7 +386,54 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 navArgument("toLng") { type = NavType.StringType; defaultValue = "" },
             ),
         ) {
-            SearchResultsScreen(onBack = { nav.popBackStack() })
+            SearchResultsScreen(
+                onBack = { nav.popBackStack() },
+                onChoose = { ride, seats ->
+                    nav.navigate(
+                        Routes.ride(
+                            ride.tripId, ride.board.distanceFromStartM, ride.alight.distanceFromStartM,
+                            ride.board.name.ifBlank { ride.board.city }, ride.alight.name.ifBlank { ride.alight.city }, seats,
+                        ),
+                    )
+                },
+            )
+        }
+        // ---- booking ----
+        composable(
+            Routes.RIDE_PATTERN,
+            arguments = listOf(
+                navArgument("id") { type = NavType.StringType },
+                navArgument("boardM") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("alightM") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("board") { type = NavType.StringType; defaultValue = "" },
+                navArgument("alight") { type = NavType.StringType; defaultValue = "" },
+                navArgument("seats") { type = NavType.IntType; defaultValue = 1 },
+            ),
+        ) {
+            RideDetailsScreen(
+                onBack = { nav.popBackStack() },
+                // Back from the booking goes home, never to a ride that is already asked for.
+                onBooked = { id -> nav.navigate(Routes.booking(id)) { popUpTo(Routes.RIDER_HOME) } },
+            )
+        }
+        composable(Routes.BOOKING_PATTERN, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+            val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
+            val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)
+            val toHome: () -> Unit = {
+                dashboardVm.load()
+                nav.popBackStack(Routes.RIDER_HOME, inclusive = false)
+            }
+            BackHandler(onBack = toHome)
+            BookingScreen(
+                onBack = toHome,
+                onHome = toHome,
+                onOpenMoney = { nav.navigate(Routes.MONEY_HISTORY) },
+                onAskAgain = { b ->
+                    nav.navigate(Routes.ride(b.tripId, b.boardM, b.alightM, b.board.name, b.alight.name, b.seats)) {
+                        popUpTo(Routes.RIDER_HOME)
+                    }
+                },
+            )
         }
         // ---- papers and money ----
         composable(Routes.DRIVER_IDENTITY) {

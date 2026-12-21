@@ -19,6 +19,7 @@ import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.User
+import ng.transporter.onboarding.Routes
 import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
@@ -53,6 +54,7 @@ class MyTripsTest {
         stops = listOf(abuja, PlannedStop(seq = 2, name = "$to Park", city = to, lat = 7.8, lng = 6.74)),
     )
 
+    private val opened = mutableListOf<String>()
     private var bookings = emptyList<PassengerBooking>()
     private var trips = emptyList<DriverPublishedTrip>()
     private val api = FakeTransporterApi().apply {
@@ -75,6 +77,7 @@ class MyTripsTest {
                     onPublishTrip = { published = it },
                     onOpenDriverRequests = { managed = it },
                     onOpenRoad = { road = it },
+                    onOpenRoute = { opened += it },
                     hour = 9,
                     locationAccess = { LocationAccess(LocationStatus.READY) },
                     vm = vm,
@@ -154,13 +157,29 @@ class MyTripsTest {
     }
 
     @Test
-    fun rideToPay_saysHowLongTheSeatIsHeld_withoutAPayButton() {
+    fun rideToPay_saysHowLongTheSeatIsHeld_andLeadsToPaying() {
         bookings = listOf(ride("a", "Lokoja", "2027-01-02T07:30:00+01:00", "approved", trip = "published").copy(payBy = "2020-01-01T14:20:00+01:00"))
         openTrips()
         openDetails("Lokoja")
         compose.onNodeWithText("Your seat is held. Pay by 1 Jan", substring = true).assertExists()
         compose.onNodeWithText("To pay", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Paid", useUnmergedTree = true).assertDoesNotExist()
+        tapInDetails("Pay ₦7,500")
+        compose.waitForIdle()
+        assertEquals(listOf(Routes.booking("a")), opened)
+    }
+
+    @Test
+    fun cancelledRide_saysWhereTheRefundIs() {
+        bookings = listOf(
+            ride("a", "Lokoja", "2026-10-10T09:30:00+01:00", "cancelled").copy(refundKobo = 750000, refundStatus = "ready"),
+        )
+        openTrips()
+        openDetails("Lokoja")
+        compose.onNodeWithText("₦7,500 is yours again. You can withdraw it.").assertExists()
+        tapInDetails("See refund")
+        compose.waitForIdle()
+        assertEquals(listOf(Routes.booking("a")), opened)
     }
 
     @Test
@@ -168,7 +187,7 @@ class MyTripsTest {
         bookings = listOf(ride("a", "Lokoja", "2026-10-10T09:30:00+01:00", "no_show").copy(noShowFeeKobo = 300000))
         openTrips()
         openDetails("Lokoja")
-        compose.onNodeWithText("Refunded", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Refund", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("₦4,500", useUnmergedTree = true).assertExists()
     }
 
@@ -178,7 +197,7 @@ class MyTripsTest {
         openTrips()
         openDetails("Lokoja")
         compose.onNodeWithText("Price", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("Refunded", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Refund", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Paid", useUnmergedTree = true).assertDoesNotExist()
     }
 

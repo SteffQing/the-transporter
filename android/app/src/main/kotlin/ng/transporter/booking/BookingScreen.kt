@@ -1,0 +1,269 @@
+package ng.transporter.booking
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import ng.transporter.model.PassengerBooking
+import ng.transporter.model.formatNaira
+import ng.transporter.model.formatTripWhen
+import ng.transporter.model.parseStopTime
+import ng.transporter.rider.SoftPanel
+import ng.transporter.rider.routeText
+import ng.transporter.ui.Art
+import ng.transporter.ui.ArtImage
+import ng.transporter.ui.BackButton
+import ng.transporter.ui.ErrorText
+import ng.transporter.ui.RaisedButton
+import ng.transporter.ui.ScreenColumn
+import ng.transporter.ui.SkeletonBlock
+import ng.transporter.ui.TColor
+import ng.transporter.ui.TRadius
+import ng.transporter.ui.TSize
+import ng.transporter.ui.TSpace
+import ng.transporter.ui.TText
+import ng.transporter.ui.TextAction
+import java.time.Instant
+
+private const val LOOK_AGAIN_MS = 30_000L
+private const val LOOK_FOR_MONEY_MS = 8_000L
+private const val SECOND_MS = 1_000L
+
+class BookingActions(
+    val onBack: () -> Unit = {},
+    val onHome: () -> Unit = {},
+    val onOpenMoney: () -> Unit = {},
+    val onAskAgain: (PassengerBooking) -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onSent: () -> Unit = {},
+    val onShowAccount: () -> Unit = {},
+    val onCancel: () -> Unit = {},
+)
+
+/** One booking from the request to the boarding code. */
+@Composable
+fun BookingScreen(
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onOpenMoney: () -> Unit,
+    onAskAgain: (PassengerBooking) -> Unit,
+    vm: BookingViewModel = hiltViewModel(),
+) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Looks again on every return to the app, and keeps looking while an answer is due.
+    LaunchedEffect(lifecycle, s.step) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.refresh()
+            while (s.step.isLive) {
+                delay(if (s.step == BookingStep.CHECKING) LOOK_FOR_MONEY_MS else LOOK_AGAIN_MS)
+                vm.refresh()
+            }
+        }
+    }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val due = parseStopTime(s.payBy)?.toInstant()?.toEpochMilli()
+    LaunchedEffect(due, s.step) {
+        if (due == null || !s.step.isPaying) return@LaunchedEffect
+        now = System.currentTimeMillis()
+        while (now < due) {
+            delay(SECOND_MS)
+            now = System.currentTimeMillis()
+        }
+        vm.refresh()
+    }
+    BookingContent(
+        s, Instant.ofEpochMilli(now),
+        BookingActions(onBack, onHome, onOpenMoney, onAskAgain, { vm.refresh() }, vm::sent, vm::showAccountAgain, vm::cancel),
+    )
+}
+
+internal val BookingStep.isPaying: Boolean
+    get() = this == BookingStep.PAY || this == BookingStep.CHECKING || this == BookingStep.PART_PAID
+private val BookingStep.isLive: Boolean get() = this == BookingStep.WAITING || isPaying
+
+/** The whole screen from its state alone, so every step can be drawn and tested. */
+@Composable
+fun BookingContent(s: BookingState, now: Instant, actions: BookingActions) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val b = s.booking
+    // After the deadline the account must not be shown: money sent now would only come back.
+    val secondsLeft = parseStopTime(s.payBy)?.let { (it.toInstant().epochSecond - now.epochSecond).coerceAtLeast(0) }
+    val outOfTime = s.step.isPaying && secondsLeft == 0L
+
+    ScreenColumn {
+        BackButton(actions.onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(TSpace.md),
+        ) {
+            when {
+                b == null && s.loading -> repeat(3) {
+                    SkeletonBlock(Modifier.fillMaxWidth().height(TSize.rowMinHeight), RoundedCornerShape(TRadius.tile))
+                }
+                b == null -> SoftPanel(Art.Quiet, "We couldn't open your booking", s.loadError.orEmpty(), "Try again", actions.onRetry)
+                else -> Step(s, b, secondsLeft, outOfTime, actions)
+            }
+        }
+        if (b != null) {
+            ErrorText(s.cancelError)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Footer(s, b, outOfTime, actions)
+                if (s.canCancel) TextAction("Cancel booking", { asking = true }, enabled = !s.cancelling)
+            }
+        }
+    }
+    if (asking && b != null && s.canCancel) {
+        CancelSheet(b, onKeep = { asking = false }, onCancel = { asking = false; actions.onCancel() })
+    }
+}
+
+@Composable
+private fun Step(s: BookingState, b: PassengerBooking, secondsLeft: Long?, outOfTime: Boolean, actions: BookingActions) {
+    val driver = b.driver.name.substringBefore(' ').ifBlank { "Your driver" }
+    val seats = if (b.seats == 1) "Your seat" else "Your seats"
+    val open = if (b.seats == 1) "Your seat is open" else "Your seats are open"
+    when (s.step) {
+        BookingStep.WAITING -> {
+            Title("$driver has your request", "We'll tell you as soon as there's an answer.")
+            LittleRoad(at = 0)
+            Text("You pay nothing until it's approved.", style = TText.bodyStrong.copy(color = TColor.leafInk), textAlign = TextAlign.Center)
+            Ticket(b)
+        }
+        BookingStep.PAY, BookingStep.PART_PAID, BookingStep.CHECKING -> {
+            when {
+                outOfTime -> Title("Time is up", "We're checking if your money came in time. Please don't send it now.")
+                s.step == BookingStep.PAY ->
+                    Title("$seats ${if (b.seats == 1) "is" else "are"} approved", "Pay by bank transfer to keep ${if (b.seats == 1) "it" else "them"}.")
+                s.step == BookingStep.PART_PAID -> Title("Almost there", null)
+                else -> Title("Checking with the bank", null)
+            }
+            Ticket(b) { PayStub(s, secondsLeft, outOfTime, actions.onRetry) }
+            if (s.step == BookingStep.PAY && !outOfTime && s.payTo != null) {
+                Text("Send it in one go, from any bank app.", style = TText.caption, textAlign = TextAlign.Center)
+            }
+        }
+        BookingStep.PAID -> {
+            Title("You're going to ${b.alight.place}", "$seats ${if (b.seats == 1) "is" else "are"} confirmed.")
+            Ticket(b, stamped = true) { CodeStub(b) }
+            MeetAt(b)
+        }
+        BookingStep.DECLINED -> Ended("$driver can't take you this time", "You haven't paid anything. There may be another car going your way.")
+        BookingStep.EXPIRED -> Ended("$driver didn't answer in time", "You haven't paid anything. There may be another car going your way.")
+        BookingStep.TIME_UP -> Ended("Your time ran out", "$open to others again. If you sent any money, you get all of it back.")
+        BookingStep.CANCELLED -> Ended("This booking is cancelled", listOf(routeText(b.board.place, b.alight.place), formatTripWhen(b.board.at)).filter { it.isNotBlank() }.joinToString(", "))
+        BookingStep.OVER -> {
+            if (b.status == "no_show") {
+                Title("You missed this ride", "The driver waited at ${b.board.name} and reported it.")
+            } else {
+                Title("You've arrived", null)
+            }
+            Ticket(b)
+        }
+    }
+    RefundNote(b, actions.onOpenMoney)
+}
+
+@Composable
+private fun Title(title: String, detail: String?) {
+    Column(
+        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TSpace.xxs),
+    ) {
+        Text(title, style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        if (!detail.isNullOrBlank()) Text(detail, style = TText.body.copy(color = TColor.textMuted), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun Ended(title: String, detail: String) {
+    ArtImage(Art.Quiet, Modifier.fillMaxWidth().padding(top = TSpace.lg).height(TSize.sheetArtHeight))
+    Title(title, detail)
+}
+
+@Composable
+private fun Footer(s: BookingState, b: PassengerBooking, outOfTime: Boolean, actions: BookingActions) {
+    val payTo = s.payTo
+    when (s.step) {
+        BookingStep.WAITING, BookingStep.PAID, BookingStep.OVER -> RaisedButton("Go to Home", actions.onHome)
+        BookingStep.PAY -> if (payTo != null && !outOfTime) RaisedButton("I've sent the money", actions.onSent)
+        BookingStep.PART_PAID ->
+            if (payTo != null && !outOfTime) RaisedButton("I've sent the ${nairaExact(payTo.missingKobo)}", actions.onSent)
+        BookingStep.CHECKING -> if (!outOfTime) TextAction("See the bank details again", actions.onShowAccount)
+        BookingStep.DECLINED, BookingStep.EXPIRED, BookingStep.CANCELLED -> RaisedButton("Find another ride", actions.onHome)
+        BookingStep.TIME_UP -> {
+            RaisedButton("Find another ride", actions.onHome)
+            if (b.tripStatus == "published") {
+                TextAction(if (b.seats == 1) "Ask for this seat again" else "Ask for these seats again", { actions.onAskAgain(b) })
+            }
+        }
+    }
+}
+
+/** What happens to the money is said before they choose, not after. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CancelSheet(b: PassengerBooking, onKeep: () -> Unit, onCancel: () -> Unit) {
+    val driver = b.driver.name.substringBefore(' ').ifBlank { "Your driver" }
+    val one = b.seats == 1
+    ModalBottomSheet(
+        onDismissRequest = onKeep,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = TColor.background,
+        shape = RoundedCornerShape(topStart = TRadius.sheet, topEnd = TRadius.sheet),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = TSpace.screen).padding(bottom = TSpace.lg),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+        ) {
+            Text(
+                when {
+                    b.status == "pending" -> "Take back your request?"
+                    one -> "Give up your seat?"
+                    else -> "Give up your seats?"
+                },
+                style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
+            )
+            Text(cancelWords(b, driver), style = TText.body.copy(color = TColor.textMuted), textAlign = TextAlign.Center)
+            RaisedButton(if (b.status == "pending") "Keep my request" else if (one) "Keep my seat" else "Keep my seats", onKeep)
+            TextAction("Yes, cancel", onCancel)
+        }
+    }
+}
+
+internal fun cancelWords(b: PassengerBooking, driver: String): String = when (b.status) {
+    "pending" -> "$driver will be told. You haven't paid anything."
+    "confirmed" -> "$driver will be told. You get the full ${formatNaira(b.amountKobo)} back, and can withdraw it from Refunds and payouts."
+    else -> "$driver will be told. If you've sent any money, you get all of it back and can withdraw it from Refunds and payouts."
+}

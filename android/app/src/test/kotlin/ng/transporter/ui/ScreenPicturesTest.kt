@@ -13,6 +13,15 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
+import ng.transporter.booking.BookingActions
+import ng.transporter.booking.BookingContent
+import ng.transporter.booking.BookingState
+import ng.transporter.booking.NOW
+import ng.transporter.booking.RideDetailsScreen
+import ng.transporter.booking.RideDetailsViewModel
+import ng.transporter.booking.account
+import ng.transporter.booking.booking
+import ng.transporter.booking.trip
 import ng.transporter.model.Bank
 import ng.transporter.model.BankAccount
 import ng.transporter.model.BankAccountResponse
@@ -262,6 +271,29 @@ class ScreenPicturesTest {
         val vm = search()
         compose.runOnIdle { vm.choose(PlaceResult("Lokoja", lat = 7.8, lng = 6.74)) }
         picture("search-route")
+    }
+
+    private fun bookingPicture(name: String, s: BookingState) {
+        show { BookingContent(s, NOW, BookingActions()) }
+        picture("booking-$name")
+    }
+
+    private fun booked(status: String) = BookingState(loading = false, booking = booking(status))
+
+    @Test fun bookingWaiting() = bookingPicture("waiting", booked("pending"))
+    @Test fun bookingPay() = bookingPicture("pay", booked("approved").copy(payTo = account()))
+    @Test fun bookingPart() = bookingPicture("part", booked("approved").copy(payTo = account(received = 1_000_000)))
+    @Test fun bookingChecking() = bookingPicture("checking", booked("approved").copy(payTo = account(), saidSent = true))
+    @Test fun bookingPaid() = bookingPicture("paid", booked("confirmed"))
+    @Test fun bookingTimeUp() = bookingPicture("time-up", booked("released"))
+
+    @Test
+    fun rideDetails() {
+        api.onTripDetail = { _, _, _ -> trip() }
+        val handle = SavedStateHandle(mapOf("id" to "t1", "boardM" to 50_000, "alightM" to 200_000, "board" to "Jabi Park", "alight" to "Lokoja Market", "seats" to 2))
+        val vm = RideDetailsViewModel(handle, api, InMemorySessionStore(testSession()))
+        show { RideDetailsScreen({}, {}, vm) }
+        picture("ride-details")
     }
 
     private companion object {

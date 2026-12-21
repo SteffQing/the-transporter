@@ -1,5 +1,6 @@
 package ng.transporter.rider
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,8 +57,11 @@ fun SectionTitle(text: String, link: String? = null, onLink: () -> Unit = {}) {
 
 /** The rider's next seat as a paper ticket. Drivers never see this design. */
 @Composable
-fun NextTripTicket(b: PassengerBooking) {
-    Column(Modifier.fillMaxWidth().background(TColor.skyTint, RoundedCornerShape(TRadius.panel))) {
+fun NextTripTicket(b: PassengerBooking, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.panel)).background(TColor.skyTint)
+            .clickable(role = Role.Button, onClickLabel = "Open your booking", onClick = onOpen),
+    ) {
         Row(Modifier.fillMaxWidth().padding(start = TSpace.md, top = TSpace.sm), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.hair)) {
                 Text(formatTripWhen(b.board.at), style = TText.caption)
@@ -85,7 +89,14 @@ fun NextTripTicket(b: PassengerBooking) {
             if (b.status == "confirmed") {
                 SoftBadge(b.statusLabel, AppIcon.CheckCircle, TColor.leafTint, TColor.leafInk)
             } else {
-                SoftBadge(b.statusLabel, null, TColor.background, TColor.primaryDeep)
+                SoftBadge(
+                    when (b.status) {
+                        "approved" -> "Pay now"
+                        "pending" -> "Waiting"
+                        else -> b.statusLabel
+                    },
+                    null, TColor.background, TColor.primaryDeep,
+                )
             }
         }
     }

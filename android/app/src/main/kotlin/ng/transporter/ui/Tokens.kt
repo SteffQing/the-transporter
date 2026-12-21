@@ -48,6 +48,7 @@ object TColor {
     val noteText = Color(0xFF5B430A)
     val noteLine = Color(0xFFB98F1D)
     val noteTape = Color(0xFF9CC4FF)
+    val road = Color(0xFF5C6980)
     val roadMuted = Color(0xFFC9D6EE)
     val primaryTint = Color(0xFFE8EFFC)
     val successTint = Color(0xFFE7F2EC)
@@ -194,6 +195,9 @@ object TSize {
     val mapVehicleWidth = 56.dp
     val mapTopInset = 72.dp
     val roadBarHeight = 26.dp
+    val roadLine = 3.dp
+    val stampBorder = 4.dp
+    val waitDot = 11.dp
     val roadCarWidth = 96.dp
     val roadCarHeight = 56.dp
     val shadowSmall = 4.dp
@@ -224,6 +228,8 @@ object TArt {
     const val restingAlpha = 0.35f
     const val pastAlpha = 0.7f
     const val pastSaturation = 0.15f
+    const val stampTilt = -12f
+    const val stampFrom = 2.6f
     const val noteTilt = -1.6f
 }
 

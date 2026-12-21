@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalTime
 import ng.transporter.onboarding.OnboardingValidation
+import ng.transporter.onboarding.Routes
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LocalReducedMotion
@@ -153,6 +154,7 @@ fun DashboardScreen(
                         s,
                         onFindRide = { tabName = DashboardTab.HOME.name },
                         onBookAgain = { vm.bookAgain(it); tabName = DashboardTab.HOME.name },
+                        onOpenBooking = { onOpenRoute(Routes.booking(it)) },
                         onRetry = { vm.load() },
                     )
                 }
@@ -251,7 +253,7 @@ private fun HomeTab(
                     s.nextTrip?.let { trip ->
                         Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
                             SectionTitle("Your next trip", link = "All trips", onLink = onOpenTrips)
-                            NextTripTicket(trip)
+                            NextTripTicket(trip) { onOpenRoute(Routes.booking(trip.id)) }
                         }
                     }
                     NearbySection(

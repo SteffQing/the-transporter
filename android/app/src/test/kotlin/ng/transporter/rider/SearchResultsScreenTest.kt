@@ -38,6 +38,7 @@ class SearchResultsScreenTest {
     val compose = createComposeRule()
 
     private var scene: MapScene? = null
+    private var chosen: Pair<String, Int>? = null
 
     private fun vm(api: FakeTransporterApi, seats: Int = 1, date: String = LocalDate.now().plusDays(1).toString(), located: Boolean = false) =
         SearchResultsViewModel(
@@ -50,7 +51,7 @@ class SearchResultsScreenTest {
 
     private fun render(vm: SearchResultsViewModel, onBack: () -> Unit = {}) {
         compose.setContent {
-            TransporterTheme { SearchResultsScreen(onBack = onBack, vm = vm, map = { s, modifier -> scene = s; Box(modifier) }) }
+            TransporterTheme { SearchResultsScreen(onBack = onBack, onChoose = { ride, seats -> chosen = ride.tripId to seats }, vm = vm, map = { s, modifier -> scene = s; Box(modifier) }) }
         }
     }
 
@@ -141,6 +142,8 @@ class SearchResultsScreenTest {
         compose.onNodeWithText("₦6,000").performClick()
         waitForText("₦6,000 for 1 seat")
         assertEquals("t2", vm.state.value.selectedTrip?.tripId)
+        compose.onNodeWithText("Choose this ride").performClick()
+        assertEquals("t2" to 1, chosen)
     }
 
     @Test

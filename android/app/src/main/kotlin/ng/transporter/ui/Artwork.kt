@@ -24,7 +24,7 @@ enum class Art(@DrawableRes val res: Int) {
     ;
 
     companion object {
-        /** The car or the bus for the vehicle type the server names; a car when it names none (an older server). */
+        /** The car or the bus for the vehicle type the server names, or a car when it names none. */
         fun vehicle(type: String?): Art = if (type == "bus" || type == "minibus") Bus else Car
 
         /** What kind of place it is, from the API's `kind`; a landmark for cities and for places without one. */

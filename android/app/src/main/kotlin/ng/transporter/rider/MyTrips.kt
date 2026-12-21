@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.booking.refundWords
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.formatNaira
@@ -108,7 +109,13 @@ fun driveTag(t: DriverPublishedTrip): TripTag? = when {
 
 /** Every trip the rider has booked. */
 @Composable
-fun MyRides(s: DashboardState, onFindRide: () -> Unit, onBookAgain: (PassengerBooking) -> Unit, onRetry: () -> Unit) {
+fun MyRides(
+    s: DashboardState,
+    onFindRide: () -> Unit,
+    onBookAgain: (PassengerBooking) -> Unit,
+    onOpenBooking: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     TripList(
         title = "My rides",
@@ -129,7 +136,12 @@ fun MyRides(s: DashboardState, onFindRide: () -> Unit, onBookAgain: (PassengerBo
         )
     }
     s.bookings.firstOrNull { it.id == open }?.let { b ->
-        RideDetails(b, onClose = { open = null }, onBookAgain = { open = null; onBookAgain(b) })
+        RideDetails(
+            b,
+            onClose = { open = null },
+            onBookAgain = { open = null; onBookAgain(b) },
+            onOpenBooking = { open = null; onOpenBooking(b.id) },
+        )
     }
 }
 
@@ -280,7 +292,7 @@ private fun TripSkeleton() {
 }
 
 @Composable
-private fun RideDetails(b: PassengerBooking, onClose: () -> Unit, onBookAgain: () -> Unit) {
+private fun RideDetails(b: PassengerBooking, onClose: () -> Unit, onBookAgain: () -> Unit, onOpenBooking: () -> Unit) {
     val paid = b.status in setOf("confirmed", "completed", "no_show")
     TripSheet(
         b.board, b.alight, b.board.at, faded = !b.isUpcoming && b.status != "completed", tag = rideTag(b), onClose = onClose,
@@ -290,7 +302,7 @@ private fun RideDetails(b: PassengerBooking, onClose: () -> Unit, onBookAgain: (
             "Car" to listOf(b.driver.vehicle, b.driver.plateNumber).filter { it.isNotBlank() }.joinToString(", "),
             "Seats" to "${b.seats}",
             (if (paid) "Paid" else if (b.status == "approved") "To pay" else "Price") to formatNaira(b.amountKobo),
-            "Refunded" to (b.refundedKobo?.takeIf { it > 0 }?.let { formatNaira(it) }.orEmpty()),
+            "Refund" to (b.refundedKobo?.takeIf { it > 0 }?.let { formatNaira(it) }.orEmpty()),
         ),
     ) {
         if (b.isUpcoming) {
@@ -308,7 +320,13 @@ private fun RideDetails(b: PassengerBooking, onClose: () -> Unit, onBookAgain: (
                     "Your driver hasn't answered yet.", style = TText.body.copy(color = TColor.textMuted), textAlign = TextAlign.Center,
                 )
             }
+            // Paying and cancelling both live there, next to what happens to the money.
+            RaisedButton(if (b.status == "approved") "Pay ${formatNaira(b.amountKobo)}" else "Open booking", onOpenBooking)
         } else {
+            refundWords(b)?.let { words ->
+                Text(words, style = TText.body.copy(color = TColor.leafInk), textAlign = TextAlign.Center)
+                SheetLink("See refund", onOpenBooking)
+            }
             RaisedButton("Book again", onBookAgain)
         }
     }

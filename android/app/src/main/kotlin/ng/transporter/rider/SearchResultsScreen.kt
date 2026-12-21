@@ -70,6 +70,7 @@ import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.MapLook
 import ng.transporter.ui.MapScene
 import ng.transporter.ui.Motion
+import ng.transporter.ui.RaisedButton
 import ng.transporter.ui.SkeletonBlock
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TGradient
@@ -93,6 +94,7 @@ private enum class ResultsMode { Loading, Error, Empty, Results }
 @Composable
 fun SearchResultsScreen(
     onBack: () -> Unit,
+    onChoose: (SearchResult, Int) -> Unit,
     vm: SearchResultsViewModel = hiltViewModel(),
     // A slot, so tests never load a real map.
     map: @Composable (MapScene, Modifier) -> Unit = { scene, modifier -> LivingMap(scene, modifier) },
@@ -163,7 +165,7 @@ fun SearchResultsScreen(
                 }
             }
             val chosen = s.selectedTrip
-            if (mode == ResultsMode.Results && chosen != null) ChosenRideBar(chosen, s.seats)
+            if (mode == ResultsMode.Results && chosen != null) ChosenRideBar(chosen, s.seats) { onChoose(chosen, s.seats) }
         }
         BackButton(
             onClick = onBack,
@@ -252,8 +254,7 @@ private fun RideCard(ride: SearchResult, s: SearchResultsState, chosen: Boolean,
         verticalArrangement = Arrangement.spacedBy(TSpace.xs),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            // The API doesn't say what kind of vehicle it is, so every ride shows a car.
-            ArtImage(Art.Car, Modifier.width(TSize.rideArtWidth).height(TSize.rideArtHeight))
+            ArtImage(Art.vehicle(ride.driver.vehicleType), Modifier.width(TSize.rideArtWidth).height(TSize.rideArtHeight))
             Column(Modifier.weight(1f)) {
                 val times = listOf(formatStopTime(ride.board.at), formatStopTime(ride.alight.at)).filter { it.isNotBlank() }
                 if (times.isNotEmpty()) Text(times.joinToString(" to "), style = TText.lead.copy(fontWeight = TType.price.weight))
@@ -308,12 +309,9 @@ private fun MeetingRow(art: Art, label: String, place: String, distance: String?
     }
 }
 
-/**
- * What the chosen ride costs altogether and how it is confirmed. There is no
- * button: the app can't take a booking yet, and a dead button would lie.
- */
+/** What the chosen ride costs altogether, how it is confirmed, and the way in. */
 @Composable
-private fun ChosenRideBar(ride: SearchResult, seats: Int) {
+private fun ChosenRideBar(ride: SearchResult, seats: Int, onChoose: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(TColor.background)
             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -322,8 +320,9 @@ private fun ChosenRideBar(ride: SearchResult, seats: Int) {
         Text("${formatNaira(ride.priceKobo * seats)} for ${seatLabel(seats)}", style = TText.price)
         Text(
             if (ride.instantApproval) "${ride.driver.name} accepts riders instantly" else "${ride.driver.name} answers each rider first",
-            style = TText.caption,
+            style = TText.caption, modifier = Modifier.padding(bottom = TSpace.xs),
         )
+        RaisedButton("Choose this ride", onChoose)
     }
 }
 

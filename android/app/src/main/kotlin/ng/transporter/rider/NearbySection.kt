@@ -98,8 +98,7 @@ private fun NearbyRow(trip: NearbyTrip, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(TSpace.sm),
     ) {
-        // The API doesn't say what kind of vehicle it is, so every row shows a car.
-        ArtImage(Art.Car, Modifier.width(TSize.rowArtWidth).height(TSize.rowArtHeight))
+        ArtImage(Art.vehicle(trip.driver.vehicleType), Modifier.width(TSize.rowArtWidth).height(TSize.rowArtHeight))
         Column(Modifier.weight(1f)) {
             Text(routeText(trip.from.label, trip.to.label), style = TText.bodyStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(formatTripWhen(trip.departureAt), style = TText.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
