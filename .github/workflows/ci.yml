@@ -73,6 +73,8 @@ jobs:
       - run: npm run build
 
   android:
+    env:
+      TRANSPORTER_MAP_PROVIDER: ${{ vars.TRANSPORTER_MAP_PROVIDER || 'openmap' }}
     # GitHub-hosted runner: the Android SDK and Java 17 are preinstalled.
     # (Emulator tests live in android-emulator.yml and only run on the `emulator` label.)
     runs-on: ubuntu-latest
@@ -87,13 +89,13 @@ jobs:
           java-version: "17"
           cache: gradle
       - name: JVM tests (unit, network, ViewModel, Compose UI via Robolectric)
-        run: ./gradlew -Ptransporter.mapProvider=openmap :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
       - name: Compile instrumented (emulator) tests
-        run: ./gradlew -Ptransporter.mapProvider=openmap :app:assembleDebugAndroidTest --stacktrace
+        run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
       - name: Build debug APK
-        run: ./gradlew -Ptransporter.mapProvider=openmap :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug --stacktrace
       - name: Build release AAB (Play) and APK
-        run: ./gradlew -Ptransporter.mapProvider=openmap :app:bundleRelease :app:assembleRelease --stacktrace
+        run: ./gradlew :app:bundleRelease :app:assembleRelease --stacktrace
       - name: Report artifact sizes
         if: always()
         run: |
