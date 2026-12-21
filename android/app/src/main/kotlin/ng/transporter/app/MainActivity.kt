@@ -42,6 +42,8 @@ import ng.transporter.driver.DriverTripScreen
 import ng.transporter.driver.DriverPublishRouteScreen
 import ng.transporter.driver.DriverRequestsScreen
 import ng.transporter.driver.LocationService
+import ng.transporter.money.BankAccountScreen
+import ng.transporter.money.MoneyHistoryScreen
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.SessionState
 import ng.transporter.network.SessionStore
@@ -59,6 +61,8 @@ import ng.transporter.onboarding.PrivacyScreen
 import ng.transporter.onboarding.Routes
 import ng.transporter.onboarding.SplashScreen
 import ng.transporter.onboarding.YourCarScreen
+import ng.transporter.papers.LicenceScreen
+import ng.transporter.papers.VehiclePapersScreen
 import ng.transporter.rider.DashboardViewModel
 import ng.transporter.rider.LocationField
 import ng.transporter.rider.LocationSearchScreen
@@ -135,7 +139,7 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
     // Session cleared while in the signed-in area (refresh failed / signed out): back to Login.
     LaunchedEffect(ready?.session) {
         val route = nav.currentDestination?.route ?: return@LaunchedEffect
-        val inSignedInArea = route.startsWith("rider/") || route == Routes.DRIVER_HOME || route == Routes.DRIVER_TRIP_PATTERN
+        val inSignedInArea = route.startsWith("rider/") || route.startsWith("account/") || route == Routes.DRIVER_HOME || route == Routes.DRIVER_TRIP_PATTERN
         if (ready != null && ready.session == null && inSignedInArea) {
             nav.navigate(Routes.LOGIN) { popUpTo(0) }
         }
@@ -318,6 +322,7 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 },
                 onOpenRoad = { id -> nav.navigate(Routes.driverTrip(id)) },
                 onOpenDriverRequests = { id -> nav.navigate(Routes.driverRequests(id)) },
+                onOpenRoute = { nav.navigate(it) },
                 vm = vm,
             )
         }
@@ -412,6 +417,14 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         ) {
             SearchResultsScreen(onBack = { nav.popBackStack() })
         }
+        // ---- papers and money ----
+        composable(Routes.DRIVER_LICENCE) { LicenceScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.DRIVER_VEHICLE_PAPERS) { VehiclePapersScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.BANK_ACCOUNT) { BankAccountScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.MONEY_HISTORY) {
+            MoneyHistoryScreen(onBack = { nav.popBackStack() }, onAddBank = { nav.navigate(Routes.BANK_ACCOUNT) })
+        }
+
         composable(Routes.RIDER_TRIP_PATTERN) { entry ->
             TripScreen(
                 tripId = entry.arguments?.getString("id").orEmpty(),

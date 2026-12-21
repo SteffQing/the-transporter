@@ -17,6 +17,10 @@ enum class Art(@DrawableRes val res: Int) {
     Quiet(R.drawable.art_quiet), Wait(R.drawable.art_wait), Away(R.drawable.art_away),
     Abuja(R.drawable.art_abuja), Lokoja(R.drawable.art_lokoja), Lagos(R.drawable.art_lagos), Town(R.drawable.art_town),
     SideCar(R.drawable.art_side_car),
+    Station(R.drawable.art_station), Market(R.drawable.art_market), Junction(R.drawable.art_junction),
+    IdCard(R.drawable.art_idcard), Passkey(R.drawable.art_passkey), Mail(R.drawable.art_mail), Driver(R.drawable.art_driver),
+    /** One still road, three screens wide, and the car that drives along it. */
+    Trip(R.drawable.art_trip), TripCar(R.drawable.art_trip_car),
     ;
 
     companion object {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -54,7 +52,6 @@ import ng.transporter.ui.AppIcon
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
-import ng.transporter.ui.SecondaryButton
 import ng.transporter.ui.StatusBarIcons
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TMotion
@@ -87,6 +84,8 @@ fun DashboardScreen(
     onPublishTrip: (TripSearch) -> Unit = {},
     onOpenDriverRequests: (String) -> Unit = {},
     onOpenRoad: (String) -> Unit = {},
+    // Screens that belong to the account: papers, bank details, money history.
+    onOpenRoute: (String) -> Unit = {},
     hour: Int = LocalTime.now().hour,
     // A slot, so tests can put the phone in any location state.
     locationAccess: @Composable () -> LocationAccess = { rememberLocationAccess() },
@@ -147,7 +146,7 @@ fun DashboardScreen(
                         onRetry = { vm.load() },
                     )
                 }
-                DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
+                DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive, onOpenRoute = onOpenRoute)
             }
         }
         DashboardBottomBar(
@@ -164,7 +163,7 @@ fun DashboardScreen(
 
 /** Room under scrolling content so the floating bar never covers the last item. */
 @Composable
-private fun Modifier.clearOfBottomBar(): Modifier =
+internal fun Modifier.clearOfBottomBar(): Modifier =
     windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = TSize.bottomBarClearance)
 
 private fun greetingFor(hour: Int): String = when (hour) {
@@ -256,38 +255,6 @@ private fun HomeTab(
         if (pastHeader) {
             Box(Modifier.fillMaxWidth().background(TColor.background).windowInsetsPadding(WindowInsets.statusBars))
         }
-    }
-}
-
-@Composable
-private fun ProfileTab(s: DashboardState, onSignOut: () -> Unit, onBecomeDriver: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = TSpace.screen)
-            .padding(top = TSpace.md)
-            .clearOfBottomBar(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-    ) {
-        Text("Profile", style = TText.heading, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(TSpace.md))
-        val initials = s.userName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            .take(2).joinToString("") { it.first().uppercase() }
-        Box(
-            Modifier.size(TSpace.xl * 2.5f).background(TColor.primaryTint, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(initials.ifBlank { "?" }, style = TText.heading.copy(color = TColor.primary))
-        }
-        Text(s.userName.ifBlank { "Rider" }, style = TText.heading)
-        if (s.userEmail.isNotBlank()) Text(s.userEmail, style = TText.body.copy(color = TColor.textMuted))
-        if (s.userPhone.isNotBlank()) Text(s.userPhone, style = TText.body.copy(color = TColor.textMuted))
-        Spacer(Modifier.height(TSpace.lg))
-        if (!s.isDriver) {
-            SecondaryButton("Become a driver", onBecomeDriver)
-        }
-        SecondaryButton("Sign out", onSignOut)
     }
 }
 

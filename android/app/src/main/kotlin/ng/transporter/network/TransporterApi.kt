@@ -2,6 +2,8 @@ package ng.transporter.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import ng.transporter.model.BankAccountResponse
+import ng.transporter.model.BanksResponse
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverPublishedTrip
@@ -17,16 +19,21 @@ import ng.transporter.model.RouteAlternativesResponse
 import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.Session
 import ng.transporter.model.Trip
+import ng.transporter.model.TransfersResponse
 import ng.transporter.model.TripView
 import ng.transporter.model.User
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import kotlinx.serialization.json.JsonObject
+import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -139,6 +146,18 @@ interface TransporterApi {
     @GET("v1/verification") suspend fun verification(): VerificationStatus
     @POST("v1/verification/nin/start") suspend fun startNin(): NinLink
 
+    // One part per file, plus text fields. Files are JPG, PNG, WebP or PDF, at most 5 MB each.
+    @Multipart @POST("v1/verification/licence")
+    suspend fun submitLicence(@Part parts: List<MultipartBody.Part>): VerificationCheck
+    @Multipart @POST("v1/verification/vehicle")
+    suspend fun submitVehiclePapers(@Part parts: List<MultipartBody.Part>): VerificationCheck
+
+    // ---- bank account, refunds and payouts ----
+    @GET("v1/banks") suspend fun banks(): BanksResponse
+    @GET("v1/me/bank-account") suspend fun bankAccount(): BankAccountResponse
+    @PUT("v1/me/bank-account") suspend fun saveBankAccount(@Body body: BankAccountBody): BankAccountResponse
+    @GET("v1/me/transfers") suspend fun transfers(): TransfersResponse
+
     // ---- wallet ----
     @GET("v1/wallet") suspend fun wallet(): Wallet
     @POST("v1/wallet/virtual-account") suspend fun virtualAccount(): VirtualAccount
@@ -181,6 +200,12 @@ data class ApplyBody(
     @SerialName("vehicle_color") val vehicleColor: String,
     @SerialName("plate_number") val plateNumber: String,
     val seats: Int,
+    @SerialName("vehicle_type") val vehicleType: String? = null, // car | suv | minibus | bus; the server picks one if absent
+)
+
+@Serializable data class BankAccountBody(
+    @SerialName("bank_code") val bankCode: String,
+    @SerialName("account_number") val accountNumber: String,
 )
 
 @Serializable data class PasskeyLoginBegin(@SerialName("ceremony_id") val ceremonyId: String, val options: JsonObject)

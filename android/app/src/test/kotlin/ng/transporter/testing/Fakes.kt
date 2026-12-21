@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import ng.transporter.auth.Passkeys
+import ng.transporter.model.BankAccountResponse
+import ng.transporter.model.BanksResponse
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.DriverInfo
 import ng.transporter.model.DriverPublishedTrip
@@ -29,6 +31,7 @@ import ng.transporter.model.SearchResultsResponse
 import ng.transporter.model.ServerEvent
 import ng.transporter.model.Session
 import ng.transporter.model.Trip
+import ng.transporter.model.TransfersResponse
 import ng.transporter.model.TripOffer
 import ng.transporter.model.TripStatus
 import ng.transporter.model.TripView
@@ -37,6 +40,7 @@ import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.network.ApiConfig
 import ng.transporter.network.ApplyBody
+import ng.transporter.network.BankAccountBody
 import ng.transporter.network.BoardBody
 import ng.transporter.network.CancelBody
 import ng.transporter.network.ConsentBody
@@ -62,6 +66,7 @@ import ng.transporter.network.VerificationCheck
 import ng.transporter.network.VerificationStatus
 import ng.transporter.network.VerifyBody
 import ng.transporter.rider.CurrentPlaceCache
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 
@@ -177,8 +182,8 @@ fun testCheck(
 ): VerificationCheck = VerificationCheck(kind = kind, status = status, note = note)
 
 /** An API refusal with the server's own words, as Retrofit throws it. */
-fun apiError(code: Int, message: String): retrofit2.HttpException = retrofit2.HttpException(
-    retrofit2.Response.error<Any>(code, okhttp3.ResponseBody.create(null, """{"error":{"code":"x","message":"$message"}}""")),
+fun apiError(code: Int, message: String, errorCode: String = "x"): retrofit2.HttpException = retrofit2.HttpException(
+    retrofit2.Response.error<Any>(code, okhttp3.ResponseBody.create(null, """{"error":{"code":"$errorCode","message":"$message"}}""")),
 )
 
 // ---- fakes -------------------------------------------------------------------
@@ -297,6 +302,12 @@ class FakeTransporterApi : TransporterApi {
     var onDriverMe: suspend () -> DriverMe = { testDriverMe() }
     var onGoOnline: suspend (LatLngBody) -> Unit = {}
     var onGoOffline: suspend () -> Unit = {}
+    var onSubmitLicence: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "licence") }
+    var onSubmitVehiclePapers: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "vehicle") }
+    var onBanks: suspend () -> BanksResponse = { BanksResponse() }
+    var onBankAccount: suspend () -> BankAccountResponse = { BankAccountResponse() }
+    var onSaveBankAccount: suspend (BankAccountBody) -> BankAccountResponse = { BankAccountResponse() }
+    var onTransfers: suspend () -> TransfersResponse = { TransfersResponse() }
     var onWallet: suspend () -> Wallet = { Wallet(0) }
     var onVirtualAccount: suspend () -> VirtualAccount = {
         VirtualAccount("kuda", "0123456789", "Transporter/Ada Obi", "Kuda MFB")
@@ -359,6 +370,12 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun goOffline() = onGoOffline()
     override suspend fun verification(): VerificationStatus = onVerification()
     override suspend fun startNin(): NinLink = onStartNin()
+    override suspend fun submitLicence(parts: List<MultipartBody.Part>): VerificationCheck = onSubmitLicence(parts)
+    override suspend fun submitVehiclePapers(parts: List<MultipartBody.Part>): VerificationCheck = onSubmitVehiclePapers(parts)
+    override suspend fun banks(): BanksResponse = onBanks()
+    override suspend fun bankAccount(): BankAccountResponse = onBankAccount()
+    override suspend fun saveBankAccount(body: BankAccountBody): BankAccountResponse = onSaveBankAccount(body)
+    override suspend fun transfers(): TransfersResponse = onTransfers()
     override suspend fun wallet(): Wallet = onWallet()
     override suspend fun virtualAccount(): VirtualAccount = onVirtualAccount()
 }

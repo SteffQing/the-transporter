@@ -4,11 +4,14 @@ import kotlinx.coroutines.runBlocking
 import ng.transporter.model.TripStatus
 import ng.transporter.testing.testJson
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
@@ -118,6 +121,36 @@ class TransporterApiTest {
         server.enqueue(jsonResponse("""{"id":"t1","driver_id":"d1","status":"in_progress","departure_at":"2026-12-24T07:30:00+01:00","stops":[]}"""))
         assertEquals("in_progress", api.startTrip("t1").status)
         assertEquals("/v1/trips/t1/start", server.takeRequest().path)
+    }
+
+    @Test
+    fun papers_goAsOnePartPerFile_andMoneyCallsMatchTheServer() = runBlocking {
+        server.enqueue(jsonResponse("""{"id":4,"user_id":"u1","kind":"licence","status":"submitted","details":{},"files":["licence_photo.jpg"],"note":""}"""))
+        val check = api.submitLicence(
+            listOf(
+                MultipartBody.Part.createFormData("licence_number", "AAA00000AA00"),
+                MultipartBody.Part.createFormData("licence_photo", "licence.jpg", ByteArray(3).toRequestBody("image/jpeg".toMediaType())),
+            ),
+        )
+        assertEquals("submitted", check.status)
+        val sent = server.takeRequest()
+        assertEquals("/v1/verification/licence", sent.path)
+        val body = sent.body.readUtf8()
+        assertTrue(body.contains("name=\"licence_number\""))
+        assertTrue(body.contains("name=\"licence_photo\"; filename=\"licence.jpg\""))
+
+        server.enqueue(jsonResponse("""{"bank_account":null}"""))
+        assertNull(api.bankAccount().bankAccount)
+        server.takeRequest()
+
+        server.enqueue(jsonResponse("""{"bank_account":{"bank_code":"090267","bank_name":"Kuda","last4":"4321","account_name":"ADA OBI"}}"""))
+        assertEquals("4321", api.saveBankAccount(BankAccountBody("090267", "0123454321")).bankAccount?.last4)
+        val put = server.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("""{"bank_code":"090267","account_number":"0123454321"}""", put.body.readUtf8())
+
+        server.enqueue(jsonResponse("""{"transfers":[{"id":1,"kind":"payout","booking_id":null,"trip_id":"t1","amount_kobo":950000,"status":"needs_account","created_at":"2026-12-21T09:00:00Z","sent_at":null}]}"""))
+        assertEquals(950000L, api.transfers().transfers.single().amountKobo)
     }
 
     @Test

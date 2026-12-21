@@ -57,6 +57,19 @@ object NetworkModule {
             .create(TransporterApi::class.java)
 }
 
+/** What the server refused and why. [code] is for the app ("name_mismatch"), [message] is for the person. */
+data class ApiProblem(val code: String, val message: String)
+
+/**
+ * The server's own error, or null when the failure never reached it. The body
+ * can be read only once, so call this or [userMessage] on a failure, not both.
+ */
+fun Throwable.apiProblem(): ApiProblem? {
+    val body = (this as? HttpException)?.response()?.errorBody()?.string() ?: return null
+    fun field(name: String) = Regex("\"$name\":\\s*\"([^\"]+)\"").find(body)?.groupValues?.get(1)
+    return ApiProblem(field("code").orEmpty(), field("message") ?: "Something went wrong (${(this as HttpException).code()})")
+}
+
 /** Turns API failures into a message fit to show the user. */
 fun Throwable.userMessage(): String = when (this) {
     is HttpException -> response()?.errorBody()?.string()

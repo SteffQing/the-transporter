@@ -55,6 +55,13 @@ object Routes {
         date: String = "", seats: Int = 0,
     ) = "driver/publish/route?from=${enc(from)}&to=${enc(to)}&fromLat=$fromLat&fromLng=$fromLng&toLat=$toLat&toLng=$toLng" +
         "&date=$date&seats=$seats"
+
+    // Opened from Profile and from the driver's checklist on Home.
+    const val DRIVER_LICENCE = "account/licence"
+    const val DRIVER_VEHICLE_PAPERS = "account/vehicle-papers"
+    const val BANK_ACCOUNT = "account/bank"
+    const val MONEY_HISTORY = "account/money"
+
     const val DRIVER_HOME = RIDER_HOME
     const val DRIVER_TRIP_PATTERN = "driver/trip/{id}"
     fun driverTrip(id: String) = "driver/trip/${enc(id)}"
