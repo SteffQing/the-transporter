@@ -26,9 +26,11 @@ data class Transfer(
     @SerialName("booking_id") val bookingId: String? = null,
     @SerialName("trip_id") val tripId: String? = null,
     @SerialName("amount_kobo") val amountKobo: Long,
-    val status: String, // ready | queued | sent
+    val status: String, // ready | requested (an admin is checking) | queued | sent
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("sent_at") val sentAt: String? = null,
+    /** Why a withdrawal came back, while it can be asked for again. */
+    val note: String? = null,
 )
 
 @Serializable data class TransfersResponse(val transfers: List<Transfer> = emptyList())

@@ -145,13 +145,14 @@ class MoneyHistoryScreenTest {
         api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 750000), transfer(2, "ready", 250000, "payout"))) }
         api.onBankAccount = { BankAccountResponse(BankAccount("057", "Zenith Bank", "4321", "TUNDE ADEYEMI")) }
         var asked = 0
-        api.onWithdraw = { asked++; WithdrawResponse(1_000_000, listOf(transfer(1, "queued", 750000), transfer(2, "queued", 250000, "payout"))) }
+        api.onWithdraw = { asked++; WithdrawResponse(1_000_000, listOf(transfer(1, "requested", 750000), transfer(2, "requested", 250000, "payout"))) }
         render()
         waitForText("₦10,000")
         compose.onNodeWithText("To Zenith Bank, •••• 4321").assertExists()
         assertEquals(0, asked)
         compose.onNodeWithText("Withdraw").performClick()
-        waitForText("₦10,000 is on its way to your bank.")
+        waitForText("We're checking your ₦10,000 withdrawal. Once it's approved, we send it to your bank.")
+        compose.onAllNodesWithText("Being checked").assertCountEquals(2)
         compose.onNodeWithText("Withdraw").assertDoesNotExist()
         assertEquals(1, asked)
     }
@@ -162,5 +163,14 @@ class MoneyHistoryScreenTest {
         render()
         waitForText("Add your bank details")
         compose.onNodeWithText("Withdraw").assertDoesNotExist()
+    }
+
+    @Test
+    fun aWithdrawalThatCameBack_saysWhy_andCanBeAskedForAgain() {
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 750000).copy(note = "We're still checking this trip."))) }
+        api.onBankAccount = { BankAccountResponse(BankAccount("057", "Zenith Bank", "4321", "TUNDE ADEYEMI")) }
+        render()
+        waitForText("We're still checking this trip.")
+        compose.onNodeWithText("Withdraw").assertExists()
     }
 }

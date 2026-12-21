@@ -12,6 +12,7 @@ import { People } from "./pages/People";
 import { Checks } from "./pages/Checks";
 import { SignIn } from "./pages/SignIn";
 import { Trips } from "./pages/Trips";
+import { Withdrawals } from "./pages/Withdrawals";
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 if (dsn) Sentry.init({ dsn, environment: import.meta.env.MODE, tracesSampleRate: 0.05 });
@@ -24,6 +25,7 @@ function App() {
       <Switch>
         <Route path="/" component={Overview} />
         <Route path="/checks" component={Checks} />
+        <Route path="/withdrawals" component={Withdrawals} />
         <Route path="/people" component={People} />
         <Route path="/trips" component={Trips} />
         <Route>

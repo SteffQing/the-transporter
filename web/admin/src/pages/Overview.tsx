@@ -24,6 +24,7 @@ const statusLabel: Record<Movement["status"], [string, Tone]> = {
   part_paid: ["Part paid", "wait"],
   closed: ["Closed, refunded", "plain"],
   ready: ["Not withdrawn yet", "wait"],
+  requested: ["Needs approval", "act"],
   queued: ["Sending", "wait"],
   pending: ["Bank processing", "wait"],
   sent: ["Sent", "good"],
@@ -147,7 +148,7 @@ function DaySheet({ data }: { data: Data | null }) {
             <Row label="Held for upcoming trips" value={m.held_kobo} />
             <Row label="Approved, not paid yet" value={m.awaiting_kobo} />
             <Row label="Owed to drivers" value={m.payouts_due_kobo} />
-            <Row label="Refunds on the way" value={m.refunds_due_kobo} />
+            <Row label="Refunds owed" value={m.refunds_due_kobo} />
             <Row label="Our cut, 7 days" value={m.commission_7d_kobo} />
             <Row label="Our cut, 30 days" value={m.commission_30d_kobo} />
           </dl>
@@ -187,6 +188,11 @@ function NeedsYou({ data }: { data: Data }) {
     data.people.checks_waiting > 0 && (
       <Link key="checks" href="/checks">
         {plural(data.people.checks_waiting, "check")} waiting for review
+      </Link>
+    ),
+    data.money.withdrawals_waiting > 0 && (
+      <Link key="withdrawals" href="/withdrawals">
+        {plural(data.money.withdrawals_waiting, "withdrawal")} waiting for approval
       </Link>
     ),
     data.money.transfers_stuck > 0 && (

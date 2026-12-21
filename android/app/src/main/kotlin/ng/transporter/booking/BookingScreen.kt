@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import ng.transporter.model.CancelRule
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.formatNaira
 import ng.transporter.model.formatTripWhen
@@ -171,6 +172,7 @@ private fun Step(s: BookingState, b: PassengerBooking, secondsLeft: Long?, outOf
             Ticket(b) { PayStub(s, secondsLeft, outOfTime, actions.onRetry) }
             if (s.step == BookingStep.PAY && !outOfTime && s.payTo != null) {
                 Text("Send it in one go, from any bank app.", style = TText.caption, textAlign = TextAlign.Center)
+                lateCancelWords(b.lateCancel)?.let { Text(it, style = TText.caption, textAlign = TextAlign.Center) }
             }
         }
         BookingStep.PAID -> {
@@ -262,8 +264,25 @@ private fun CancelSheet(b: PassengerBooking, onKeep: () -> Unit, onCancel: () ->
     }
 }
 
+/** The late-cancellation rules in one plain line, or null when everything always comes back. */
+internal fun lateCancelWords(rules: List<CancelRule>): String? {
+    if (rules.isEmpty()) return null
+    val parts = rules.sortedByDescending { it.withinMinutes }.map { r ->
+        val time = if (r.withinMinutes % 60 == 0) (r.withinMinutes / 60).let { if (it == 1) "1 hour" else "$it hours" } else "${r.withinMinutes} minutes"
+        "less than $time before pickup and you get ${if (r.refundPct == 0) "nothing" else "${r.refundPct}%"} back"
+    }
+    return "Cancel " + parts.joinToString(", or ") + "."
+}
+
 internal fun cancelWords(b: PassengerBooking, driver: String): String = when (b.status) {
     "pending" -> "$driver will be told. You haven't paid anything."
-    "confirmed" -> "$driver will be told. You get the full ${formatNaira(b.amountKobo)} back, and can withdraw it from Refunds and payouts."
+    "confirmed" -> {
+        val back = b.cancelRefundKobo ?: b.amountKobo
+        when {
+            back >= b.amountKobo -> "$driver will be told. You get the full ${formatNaira(b.amountKobo)} back, and can withdraw it from Refunds and payouts."
+            back == 0L -> "$driver will be told. It is too close to pickup, so you get nothing back."
+            else -> "$driver will be told. Pickup is close, so you get ${nairaExact(back)} of your ${formatNaira(b.amountKobo)} back. You can withdraw it from Refunds and payouts."
+        }
+    }
     else -> "$driver will be told. If you've sent any money, you get all of it back and can withdraw it from Refunds and payouts."
 }

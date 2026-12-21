@@ -146,7 +146,7 @@ class BookingViewModel @Inject constructor(
         _state.update { it.copy(cancelling = true, cancelError = null) }
         viewModelScope.launch {
             try {
-                api.cancelBooking(id, CancelBody())
+                api.cancelBooking(id, CancelBody(refundKobo = _state.value.booking?.cancelRefundKobo))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

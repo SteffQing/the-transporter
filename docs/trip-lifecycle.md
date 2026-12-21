@@ -110,8 +110,13 @@ A refund or payout below is owed at once and waits as "ready" until they do.
    who was never picked up is refunded instead. A reported no-show gets
    `NO_SHOW_REFUND_PCT` back (default 50%); the kept part is split between
    driver and platform like a fare.
-5. **Paid booking cancelled (either side, support, or the whole trip):** the
-   fare is refunded. Late-cancellation rules are still to be decided.
+5. **Paid booking cancelled by the driver, support, or with the whole trip:**
+   the full fare is refunded.
+6. **Paid booking cancelled by the passenger:** refunded in full, unless
+   `LATE_CANCEL_REFUND` sets late rules. "24h:75,2h:50" gives back 75% when
+   pickup is less than 24 hours away and 50% under 2 hours. It is empty by
+   default. The kept part is shared with the driver like a fare when the trip
+   completes, and goes back to the passenger if the trip never runs.
 
 Every 2 minutes the API also asks Kuda what each open account has received,
 so a payment whose webhook never arrived is still caught. That check and the
@@ -119,8 +124,10 @@ webhooks report the same money, so they are never added together: what
 counts is the larger of "sum of webhook deposits" and "total Kuda reports".
 
 Refunds and payouts are written in the same transaction as the booking change.
-Withdrawing (`POST /v1/me/transfers/withdraw`) queues everything that is ready,
-once, and a worker sends it with our own unique reference, so a
+Withdrawing (`POST /v1/me/transfers/withdraw`) asks for everything that is ready,
+once ("requested"). **An admin checks every withdrawal by hand** (admin >
+Withdrawals) and approves it or sends it back with a reason. Changing the bank
+account cancels an approval that hasn't reached the bank. Once approved, a worker sends it with our own unique reference, so a
 bank outage delays money but never loses or doubles it. A transfer the bank
 accepted but hasn't finished is checked with a status query, never resent
 under a new reference. A failed transfer waits before each new try (1 minute,

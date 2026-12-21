@@ -205,7 +205,7 @@ func TestFailedTransferWaitsBeforeRetrying(t *testing.T) {
 		VALUES ($1, '999', 'Mock Bank', $2, '6789', 'PAT PASSENGER')`, user, enc); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO transfers (kind, user_id, amount_kobo, reference) VALUES ('refund', $1, 50000, 'refund:test:1')`, user); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO transfers (kind, user_id, amount_kobo, reference, status, approved_at) VALUES ('refund', $1, 50000, 'refund:test:1', 'queued', now())`, user); err != nil {
 		t.Fatal(err)
 	}
 	state := func() (string, int, time.Time) {
@@ -301,6 +301,23 @@ func TestMoneyWaitsUntilItIsWithdrawn(t *testing.T) {
 		t.Fatalf("second withdraw: %v", err)
 	}
 	s.SendQueued(ctx)
+	if bnk.tries != 0 {
+		t.Fatal("money left before an admin approved it")
+	}
+
+	ws, err := s.Withdrawals(ctx)
+	if err != nil || len(ws) != 1 || ws[0].UserID != user || ws[0].TotalKobo != 75000 || len(ws[0].Items) != 2 {
+		t.Fatalf("waiting for review = %+v, %v; want Pat's two refunds", ws, err)
+	}
+	ids := []int64{ws[0].Items[0].ID, ws[0].Items[1].ID}
+	admin := dbtest.User(t, pool, "Ada Admin")
+	if err := s.Approve(ctx, admin, user, ids, *ws[0].AccountUpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(ctx, admin, user, ids, *ws[0].AccountUpdatedAt); errCode(err) != "withdrawal_changed" {
+		t.Fatalf("approving twice: %v", err)
+	}
+	s.SendQueued(ctx)
 	s.SendQueued(ctx)
 	if bnk.tries != 2 {
 		t.Fatalf("the bank was asked %d times, want once per transfer", bnk.tries)
@@ -310,6 +327,53 @@ func TestMoneyWaitsUntilItIsWithdrawn(t *testing.T) {
 	}
 	if st := dbtest.One[string](t, pool, `SELECT status FROM transfers WHERE user_id = $1`, other); st != "ready" {
 		t.Fatalf("someone else's money is %s, want ready", st)
+	}
+}
+
+func TestApprovalIsForTheAccountTheAdminSaw(t *testing.T) {
+	s, pool, bnk := setup(t)
+	ctx := context.Background()
+	user, admin := dbtest.User(t, pool, "Pat Passenger"), dbtest.User(t, pool, "Ada Admin")
+	addBank(t, s, pool, user)
+	owed(t, s, pool, user, "refund:test:a", 50000)
+	if _, err := s.Withdraw(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := s.Withdrawals(ctx)
+	if err != nil || len(ws) != 1 {
+		t.Fatalf("waiting = %+v, %v", ws, err)
+	}
+	ids := []int64{ws[0].Items[0].ID}
+	if _, err := pool.Exec(ctx, `UPDATE bank_accounts SET last4 = '0000', updated_at = now() + interval '1 second' WHERE user_id = $1`, user); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Approve(ctx, admin, user, ids, *ws[0].AccountUpdatedAt); errCode(err) != "withdrawal_changed" {
+		t.Fatalf("approving after the account changed: %v", err)
+	}
+	if err := s.Approve(ctx, user, user, ids, time.Now()); err == nil {
+		t.Fatal("people can't approve their own withdrawal")
+	}
+
+	// Sent back with a reason: still theirs, and they can ask again.
+	if err := s.SendBack(ctx, user, ids, " "); err == nil {
+		t.Fatal("sending back needs a reason")
+	}
+	if err := s.SendBack(ctx, user, ids, "Use an account in your own name."); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := s.MyTransfers(ctx, user)
+	if err != nil || mine[0].Status != "ready" || mine[0].Note == nil || *mine[0].Note != "Use an account in your own name." {
+		t.Fatalf("after sending back: %+v, %v", mine, err)
+	}
+	if n, err := s.Withdraw(ctx, user); err != nil || n != 50000 {
+		t.Fatalf("asking again = %d, %v", n, err)
+	}
+	if mine, _ = s.MyTransfers(ctx, user); mine[0].Status != "requested" || mine[0].Note != nil {
+		t.Fatalf("after asking again: %+v", mine[0])
+	}
+	s.SendQueued(ctx)
+	if bnk.tries != 0 {
+		t.Fatal("money left without an approval")
 	}
 }
 

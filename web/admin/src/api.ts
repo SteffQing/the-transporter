@@ -19,6 +19,7 @@ export type Overview = {
     awaiting_kobo: number; // approved, passenger hasn't paid yet
     payouts_due_kobo: number;
     refunds_due_kobo: number;
+    withdrawals_waiting: number; // people whose withdrawal needs approving
     transfers_stuck: number;
   };
   people: { riders: number; new_riders_7d: number; verified: number; drivers_approved: number; drivers_pending: number; checks_waiting: number };
@@ -44,9 +45,32 @@ export type Movement = {
   email: string;
   full_name: string;
   amount_kobo: number;
-  status: "paid" | "part_paid" | "closed" | "ready" | "queued" | "pending" | "sent" | "failed" | "needs_account";
+  status: "paid" | "part_paid" | "closed" | "ready" | "requested" | "queued" | "pending" | "sent" | "failed" | "needs_account";
   error: string | null;
   at: string;
+};
+
+/** Everything one person asked to withdraw, waiting for an admin. */
+export type Withdrawal = {
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  bank_name: string | null;
+  account_name: string | null;
+  last4: string | null;
+  account_updated_at: string | null; // sent back on approval, so a changed account is caught
+  total_kobo: number;
+  requested_at: string;
+  items: {
+    id: number;
+    kind: "refund" | "payout";
+    amount_kobo: number;
+    route: string | null;
+    fare_kobo: number | null;
+    booking_status: BookingStatus | null;
+    reason: string | null;
+  }[];
 };
 
 export type Person = {

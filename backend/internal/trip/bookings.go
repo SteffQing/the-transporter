@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"net/http"
 	"strings"
 	"time"
 
@@ -292,9 +293,10 @@ func (s *Service) Paid(ctx context.Context, bookingID string) {
 }
 
 // CancelBooking: a passenger cancels their own booking, or a driver removes a
-// passenger from their trip. Paid bookings are refunded in full, to the passenger's bank account.
-// TODO(policy): late-cancellation rules once they're agreed.
-func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, bookingID, reason string) (Booking, error) {
+// passenger from their trip. A paid booking is refunded, in full unless the
+// passenger cancels late (Rates.LateCancel). promised is the refund the app
+// showed them, if any: they never get less than that without being asked again.
+func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, bookingID, reason string, promised *int64) (Booking, error) {
 	var b Booking
 	var t Trip
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -323,10 +325,24 @@ func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, book
 		if err != nil {
 			return err
 		}
-		if cur.Status == Confirmed {
+		if cur.Status != Confirmed {
+			return nil
+		}
+		refund, fee := cur.AmountKobo, int64(0)
+		if isPassenger {
+			refund, fee = s.cfg.Rates.CancelSplit(cur.AmountKobo, time.Until(cur.BoardAt))
+		}
+		if promised != nil && refund < *promised {
+			return &httpx.Error{Status: http.StatusConflict, Code: "refund_changed", Message: "what you get back has changed; look again before you cancel"}
+		}
+		if fee == 0 {
 			return s.money.Refund(ctx, tx, cur.ID, cur.PassengerID)
 		}
-		return nil
+		b.CancelFeeKobo = fee
+		if err := s.store.setCancelFee(ctx, tx, cur.ID, fee); err != nil {
+			return err
+		}
+		return s.money.RefundPart(ctx, tx, cur.ID, cur.PassengerID, "late-cancel", refund)
 	})
 	if err != nil {
 		return b, err
@@ -522,8 +538,28 @@ type PassengerBooking struct {
 	// is being refunded.
 	RefundKobo   *int64  `json:"refund_kobo"`
 	RefundStatus *string `json:"refund_status"`
+	// What the passenger gets back if they cancel now; null unless it's paid
+	// and can still be cancelled.
+	CancelRefundKobo *int64 `json:"cancel_refund_kobo"`
+	// The late-cancellation rules, shortest notice first, so the app can say
+	// them before anyone pays. Empty: cancelling always gives everything back.
+	LateCancel []CancelRule `json:"late_cancel"`
 	// The stars the caller gave on this booking, null until they rate.
 	MyRating *int `json:"my_rating"`
+}
+
+// CancelRule: cancel less than WithinMinutes before pickup, get RefundPct back.
+type CancelRule struct {
+	WithinMinutes int   `json:"within_minutes"`
+	RefundPct     int64 `json:"refund_pct"`
+}
+
+func (s *Service) cancelRules() []CancelRule {
+	out := []CancelRule{}
+	for _, step := range s.cfg.Rates.LateCancel {
+		out = append(out, CancelRule{int(step.Within / time.Minute), step.RefundPct})
+	}
+	return out
 }
 
 func (s *Service) MyBookings(ctx context.Context, passengerID string) ([]PassengerBooking, error) {
@@ -586,7 +622,11 @@ func (s *Service) passengerViews(ctx context.Context, viewerID string, bs []Book
 			b.BoardingCode = "" // only useful while the seat is yours
 		}
 		v := PassengerBooking{Booking: b, Board: bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
-			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt), Trip: t.Status, Driver: card}
+			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt), Trip: t.Status, Driver: card, LateCancel: s.cancelRules()}
+		if viewerID == b.PassengerID && b.Status == Confirmed && t.Status == Published {
+			refund, _ := s.cfg.Rates.CancelSplit(b.AmountKobo, time.Until(b.BoardAt))
+			v.CancelRefundKobo = &refund
+		}
 		if r, ok := refunds[b.ID]; ok {
 			v.RefundKobo, v.RefundStatus = &r.kobo, &r.status
 		}

@@ -802,6 +802,78 @@ func TestGroupBookingsMigrationRollsBackWithoutTouchingBigBookings(t *testing.T)
 	}
 }
 
+func TestCancellingLateKeepsAFeeForTheDriver(t *testing.T) {
+	s, pool, _ := setup(t)
+	s.cfg.Rates.LateCancel = []pricing.CancelStep{{Within: 2 * time.Hour, RefundPct: 50}, {Within: 24 * time.Hour, RefundPct: 75}}
+	ctx := context.Background()
+	soon, driver := dbtest.Trip(t, pool, "published", time.Now().Add(time.Hour))
+	late, moved, rode := paid(t, pool, soon), paid(t, pool, soon), paid(t, pool, soon)
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET board_at = now() + interval '1 hour' WHERE trip_id = $1`, soon); err != nil {
+		t.Fatal(err)
+	}
+	as := func(id string) httpx.Identity { return httpx.Identity{UserID: id, Role: "rider"} }
+
+	v, err := s.BookingDetail(ctx, as(late.PassengerID), late.ID)
+	if err != nil || v.CancelRefundKobo == nil || *v.CancelRefundKobo != late.AmountKobo/2 || len(v.LateCancel) != 2 {
+		t.Fatalf("before cancelling: %v %v, %v; want half back", v.CancelRefundKobo, v.LateCancel, err)
+	}
+	// The app showed a better refund a moment ago: nothing happens until they've seen the new one.
+	shown := late.AmountKobo * 75 / 100
+	if _, err := s.CancelBooking(ctx, as(late.PassengerID), late.ID, "", &shown); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("cancelling for less than was shown: %v, want a 409", err)
+	}
+	if got := bookingStatus(t, pool, late.ID); got != "confirmed" {
+		t.Fatalf("booking is %s after a refused cancellation", got)
+	}
+	b, err := s.CancelBooking(ctx, as(late.PassengerID), late.ID, "", v.CancelRefundKobo)
+	if err != nil || b.CancelFeeKobo != late.AmountKobo/2 {
+		t.Fatalf("cancel: fee %d, %v", b.CancelFeeKobo, err)
+	}
+	if got := transferTo(t, pool, late.PassengerID, "refund"); got != late.AmountKobo/2 {
+		t.Fatalf("refund = %d, want half", got)
+	}
+	// The driver taking someone off costs that passenger nothing.
+	if _, err := s.CancelBooking(ctx, httpx.Identity{UserID: driver, Role: "driver"}, moved.ID, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := transferTo(t, pool, moved.PassengerID, "refund"); got != moved.AmountKobo {
+		t.Fatalf("refund when the driver cancels = %d, want all of it", got)
+	}
+
+	if _, err := s.Start(ctx, driver, soon); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Board(ctx, driver, rode.ID, rode.Code); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Complete(ctx, driver, soon); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := transferTo(t, pool, driver, "payout"), int64(85000+42500); got != want {
+		t.Fatalf("payout = %d, want %d: a full fare and the fee, minus commission", got, want)
+	}
+}
+
+func TestALateFeeGoesBackWhenTheTripIsCalledOff(t *testing.T) {
+	s, pool, _ := setup(t)
+	s.cfg.Rates.LateCancel = []pricing.CancelStep{{Within: 48 * time.Hour, RefundPct: 0}}
+	ctx := context.Background()
+	tripID, driver := dbtest.Trip(t, pool, "published", time.Now().Add(24*time.Hour))
+	b := paid(t, pool, tripID)
+	if _, err := s.CancelBooking(ctx, httpx.Identity{UserID: b.PassengerID, Role: "rider"}, b.ID, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := transferTo(t, pool, b.PassengerID, "refund"); got != 0 {
+		t.Fatalf("refund = %d, want none", got)
+	}
+	if _, err := s.CancelTrip(ctx, driver, tripID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := transferTo(t, pool, b.PassengerID, "refund"); got != b.AmountKobo {
+		t.Fatalf("refund after the trip was called off = %d, want all of it", got)
+	}
+}
+
 func TestBookingsShowTheRefundFromTheRealTransfer(t *testing.T) {
 	s, pool, _ := setup(t)
 	ctx := context.Background()
@@ -823,7 +895,7 @@ func TestBookingsShowTheRefundFromTheRealTransfer(t *testing.T) {
 	}
 
 	// Cancelling a paid booking owes the refund, which waits to be withdrawn.
-	if _, err := s.CancelBooking(ctx, who, b.ID, ""); err != nil {
+	if _, err := s.CancelBooking(ctx, who, b.ID, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if v := view(); v.RefundStatus == nil || *v.RefundStatus != "ready" {
@@ -831,6 +903,7 @@ func TestBookingsShowTheRefundFromTheRealTransfer(t *testing.T) {
 	}
 	for _, tc := range []struct{ transfer, want string }{
 		{"ready", "ready"},
+		{"requested", "requested"},
 		{"needs_account", "needs_account"},
 		{"queued", "queued"},
 		{"pending", "queued"}, // accepted by the bank, not finished

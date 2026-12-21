@@ -824,6 +824,16 @@ func (s *Service) completeTx(ctx context.Context, tx pgx.Tx, t Trip) (tripEnd, e
 		return out, err
 	}
 	var amounts []int64
+	// Passengers who cancelled late left a fee, shared like a fare.
+	left, err := s.store.tripBookings(ctx, tx, t.ID, Cancelled)
+	if err != nil {
+		return out, err
+	}
+	for _, b := range left {
+		if b.CancelFeeKobo > 0 {
+			amounts = append(amounts, b.CancelFeeKobo)
+		}
+	}
 	for _, b := range bs {
 		if b.BoardedAt == nil && b.NoShowAt != nil {
 			// The driver waited at the stop and the passenger wasn't there:
@@ -941,6 +951,22 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, t Trip, from []TripSt
 			}
 		}
 		out.cancelled = append(out.cancelled, b.PassengerID)
+	}
+	// The trip never ran, so nobody keeps a fee for leaving it.
+	left, err := s.store.tripBookings(ctx, tx, t.ID, Cancelled)
+	if err != nil {
+		return out, err
+	}
+	for _, b := range left {
+		if b.CancelFeeKobo == 0 {
+			continue
+		}
+		if err := s.money.RefundPart(ctx, tx, b.ID, b.PassengerID, "late-cancel-fee", b.CancelFeeKobo); err != nil {
+			return out, err
+		}
+		if err := s.store.setCancelFee(ctx, tx, b.ID, 0); err != nil {
+			return out, err
+		}
 	}
 	return out, nil
 }

@@ -133,6 +133,7 @@ type Booking struct {
 	// when the trip ended (the rest was refunded).
 	NoShowAt      *time.Time `json:"no_show_at"`
 	NoShowFeeKobo int64      `json:"no_show_fee_kobo"`
+	CancelFeeKobo int64      `json:"cancel_fee_kobo"` // kept because the passenger cancelled late
 	CancelReason  *string    `json:"cancel_reason"`
 	CreatedAt     time.Time  `json:"created_at"`
 }

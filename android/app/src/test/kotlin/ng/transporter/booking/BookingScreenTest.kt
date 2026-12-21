@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import ng.transporter.model.CancelRule
 import ng.transporter.ui.TransporterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -130,5 +131,19 @@ class BookingScreenTest {
         assertEquals("28:14", clockText(1694))
         assertEquals("1:02:03", clockText(3723))
         assertTrue("12345".chunkedAccount() == "12345")
+    }
+
+    @Test
+    fun aLateCancellation_saysWhatIsLost_beforeAndWhenItHappens() {
+        val rules = listOf(CancelRule(120, 50), CancelRule(1440, 75))
+        assertEquals(
+            "Cancel less than 24 hours before pickup and you get 75% back, or less than 2 hours before pickup and you get 50% back.",
+            lateCancelWords(rules),
+        )
+        assertNull(lateCancelWords(emptyList()))
+        show(BookingState(loading = false, booking = booking("confirmed").copy(cancelRefundKobo = 750_000, lateCancel = rules)))
+        compose.onNodeWithText("Cancel booking").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("you get ₦7,500 of your ₦15,000 back", substring = true).assertExists()
     }
 }

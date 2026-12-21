@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -102,7 +103,11 @@ func run() error {
 		return err
 	}
 	origins := splitCSV(cfg.CORSOrigins)
-	rates := pricing.Rates{CommissionPct: cfg.CommissionPct, MaxKoboPerKm: cfg.MaxKoboPerKm, NoShowRefundPct: cfg.NoShowRefundPct}
+	lateCancel, err := pricing.ParseCancelSteps(cfg.LateCancelRefund)
+	if err != nil {
+		return fmt.Errorf("LATE_CANCEL_REFUND: %w", err)
+	}
+	rates := pricing.Rates{CommissionPct: cfg.CommissionPct, MaxKoboPerKm: cfg.MaxKoboPerKm, NoShowRefundPct: cfg.NoShowRefundPct, LateCancel: lateCancel}
 
 	// ---- services ----
 	tokens := auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL)

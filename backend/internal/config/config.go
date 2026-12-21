@@ -45,8 +45,10 @@ type Config struct {
 	PayWindow time.Duration // how long a passenger has to pay after approval
 	// Percent of the fare a passenger who didn't show up gets back.
 	NoShowRefundPct int64
-	CommissionPct   int64
-	MaxKoboPerKm    int64 // cost-sharing guardrail on driver-set prices
+	// Late cancellation rules, e.g. "24h:75,2h:50" (pricing.ParseCancelSteps).
+	LateCancelRefund string
+	CommissionPct    int64
+	MaxKoboPerKm     int64 // cost-sharing guardrail on driver-set prices
 
 	// Where verification uploads are stored (outside any web root)
 	UploadDir string
@@ -125,6 +127,7 @@ func Load() (Config, error) {
 		KudaAPIKey:       get("KUDA_API_KEY", ""),
 		PayWindow:        dur("PAY_WINDOW", 30*time.Minute),
 		NoShowRefundPct:  int64(num("NO_SHOW_REFUND_PCT", 50)),
+		LateCancelRefund: get("LATE_CANCEL_REFUND", ""),
 		CommissionPct:    int64(num("COMMISSION_PCT", 5)),
 		MaxKoboPerKm:     int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
 		UploadDir:        get("UPLOAD_DIR", "./data/uploads"),

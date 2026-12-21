@@ -176,11 +176,19 @@ func decodeReason(r *http.Request) (string, error) {
 }
 
 func (h *Handler) cancelBooking(w http.ResponseWriter, r *http.Request) error {
-	reason, err := decodeReason(r)
-	if err != nil {
-		return err
+	var in struct {
+		Reason     string `json:"reason"`
+		RefundKobo *int64 `json:"refund_kobo"`
 	}
-	b, err := h.svc.CancelBooking(r.Context(), caller(r), r.PathValue("id"), reason)
+	if r.ContentLength > 0 {
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+	}
+	if len(in.Reason) > 300 {
+		return httpx.BadRequest("reason can be at most 300 characters")
+	}
+	b, err := h.svc.CancelBooking(r.Context(), caller(r), r.PathValue("id"), in.Reason, in.RefundKobo)
 	if err != nil {
 		return err
 	}

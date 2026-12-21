@@ -153,7 +153,7 @@ class MoneyHistoryViewModelTest {
         api.onBankAccount = { BankAccountResponse(account) }
         var asked = 0
         // The server got it, but the answer never came back.
-        api.onWithdraw = { asked++; status = "queued"; throw IOException("offline") }
+        api.onWithdraw = { asked++; status = "requested"; throw IOException("offline") }
         val vm = MoneyHistoryViewModel(api)
         runCurrent()
         assertTrue(vm.state.value.canWithdraw)

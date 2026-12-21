@@ -109,7 +109,7 @@ private fun WithdrawCard(s: MoneyHistoryState, onWithdraw: () -> Unit, onChangeB
     ) {
         if (s.withdrawnKobo > 0) {
             Text(
-                "${formatNaira(s.withdrawnKobo)} is on its way to your bank.",
+                "We're checking your ${formatNaira(s.withdrawnKobo)} withdrawal. Once it's approved, we send it to your bank.",
                 style = TText.bodyStrong.copy(color = TColor.leafInk),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
@@ -117,6 +117,7 @@ private fun WithdrawCard(s: MoneyHistoryState, onWithdraw: () -> Unit, onChangeB
         if (s.canWithdraw) {
             Text("Ready to withdraw", style = TText.caption)
             Text(formatNaira(s.readyKobo), style = TText.title)
+            s.sentBack?.let { Text(it, style = TText.body.copy(color = TColor.noteTitle)) }
             s.bank?.let { Text("To ${it.bankName}, •••• ${it.last4}", style = TText.body.copy(color = TColor.textMuted)) }
         }
         ErrorText(s.withdrawError)
@@ -155,6 +156,7 @@ private data class StatusBadge(val text: String, val icon: AppIcon?, val backgro
 
 private fun badgeFor(status: String): StatusBadge = when (status) {
     "sent" -> StatusBadge("Sent", AppIcon.Check, TColor.leafTint, TColor.leafInk)
+    "requested" -> StatusBadge("Being checked", null, TColor.skyTint, TColor.primaryDeep)
     "ready" -> StatusBadge("Ready to withdraw", null, TColor.sunTint, TColor.noteTitle)
     else -> StatusBadge("On its way", AppIcon.Clock, TColor.skyTint, TColor.primaryDeep)
 }

@@ -354,6 +354,7 @@ fun refundWords(b: PassengerBooking): String? {
     val amount = nairaExact(kobo)
     return when (b.refundStatus) {
         "ready" -> "$amount is yours again. You can withdraw it."
+        "requested" -> "We're checking your $amount withdrawal. Then we send it to your bank."
         "queued" -> "$amount is on its way to your bank."
         "sent" -> "$amount was sent to your bank."
         "failed" -> "Your bank hasn't taken the $amount yet. We'll keep trying."

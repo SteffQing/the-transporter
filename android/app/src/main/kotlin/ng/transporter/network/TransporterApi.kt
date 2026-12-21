@@ -202,7 +202,11 @@ interface TransporterApi {
     val seats: Int,
 )
 @Serializable data class BoardBody(val code: String)
-@Serializable data class CancelBody(val reason: String = "")
+@Serializable data class CancelBody(
+    val reason: String = "",
+    /** The refund we showed them. The server refuses if it would now be less. */
+    @SerialName("refund_kobo") val refundKobo: Long? = null,
+)
 @Serializable data class LatLngBody(val lat: Double, val lng: Double)
 
 @Serializable

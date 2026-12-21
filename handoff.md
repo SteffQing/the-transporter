@@ -40,7 +40,8 @@ Open the HTML files in a browser.
 ## Decisions by the owner
 
 - Bank transfer is the only payment method.
-- Refunds and payouts are withdrawn by the person with a button, riders and drivers alike. Nothing is sent by itself.
+- Refunds and payouts are withdrawn by the person with a button, riders and drivers alike. Nothing is sent by itself: an admin checks and approves every withdrawal first (admin > Withdrawals), at least for now.
+- Late cancellation by the rider can cost part of the fare (`LATE_CANCEL_REFUND`). The numbers are the owner's to set; until then it is off and the full fare comes back.
 - One profile for everyone. Driving adds to it: riders see Become a driver there, drivers see their papers.
 - No fixed seat limit per booking. The registered vehicle sets it.
 - Search has no vehicles, date or seats. Its button returns to Home, where date and seats are picked. Same for drivers.

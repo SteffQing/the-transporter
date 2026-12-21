@@ -14,6 +14,9 @@ type Rates struct {
 	// What a passenger who paid but didn't show up gets back, as a percent
 	// of the fare. The rest is the no-show fee, shared like a normal fare.
 	NoShowRefundPct int64
+	// What a passenger who cancels a paid booking late gets back, shortest
+	// notice first (see ParseCancelSteps). Empty: always the full fare.
+	LateCancel []CancelStep
 }
 
 // SegmentFare is what a passenger pays to ride part of a trip: the driver's

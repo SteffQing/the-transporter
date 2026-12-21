@@ -52,6 +52,13 @@ data class PlannedDriverCard(
         get() = listOf(vehicleColor, vehicleModel).filter { it.isNotBlank() }.joinToString(" ").ifBlank { vehicleMake }
 }
 
+/** Cancel less than [withinMinutes] before pickup and [refundPct] percent comes back. */
+@Serializable
+data class CancelRule(
+    @SerialName("within_minutes") val withinMinutes: Int,
+    @SerialName("refund_pct") val refundPct: Int,
+)
+
 @Serializable
 data class PassengerBooking(
     val id: String,
@@ -78,8 +85,12 @@ data class PassengerBooking(
     @SerialName("cancel_reason") val cancelReason: String? = null,
     /** What is going back to the rider, or null when nothing is. */
     @SerialName("refund_kobo") val refundKobo: Long? = null,
-    /** null, "ready" (theirs to withdraw), "queued", "sent" or "failed". */
+    /** null, "ready" (theirs to withdraw), "requested" (being checked), "queued", "sent" or "failed". */
     @SerialName("refund_status") val refundStatus: String? = null,
+    /** What comes back if they cancel now; null unless it is paid and can still be cancelled. */
+    @SerialName("cancel_refund_kobo") val cancelRefundKobo: Long? = null,
+    /** Late-cancellation rules, shortest notice first. Empty: everything always comes back. */
+    @SerialName("late_cancel") val lateCancel: List<CancelRule> = emptyList(),
     /** Stars the rider gave the driver, if any. */
     @SerialName("my_rating") val myRating: Int? = null,
 ) {

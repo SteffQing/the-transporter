@@ -7,12 +7,13 @@
 //	         whatever arrived is refunded
 //	refund   paid booking cancelled -> owed to the passenger
 //	payout   trip completed -> one amount owed to the driver for all its bookings, minus commission
-//	withdraw the person asks for what they are owed -> transfers to their bank account
+//	withdraw the person asks for what they are owed -> an admin checks it
+//	approve  the admin says yes -> transfers to the person's bank account
 //
 // Nothing leaves by itself. A refund or payout is written inside the same
 // transaction that changes the booking and waits as "ready" until the person
-// withdraws it, which needs a bank account in their own name. A worker then
-// sends it, so a bank outage never loses or doubles a payment.
+// withdraws it, which needs a bank account in their own name. An admin checks
+// every withdrawal (review.go) and only an approved one is sent, by a worker, so a bank outage never loses or doubles a payment.
 package money
 
 import (
@@ -126,11 +127,20 @@ func (s *Service) SetBankAccount(ctx context.Context, userID, bankCode, acct str
 		return BankAccount{}, err
 	}
 	// Saving an account sends nothing: the person withdraws when they want to.
-	if _, err := s.pool.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (user_id) DO UPDATE SET bank_code = EXCLUDED.bank_code, bank_name = EXCLUDED.bank_name,
-			account_enc = EXCLUDED.account_enc, last4 = EXCLUDED.last4, account_name = EXCLUDED.account_name, updated_at = now()`,
-		userID, bankCode, bankName, enc, acct[6:], holder); err != nil {
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
+			VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (user_id) DO UPDATE SET bank_code = EXCLUDED.bank_code, bank_name = EXCLUDED.bank_name,
+				account_enc = EXCLUDED.account_enc, last4 = EXCLUDED.last4, account_name = EXCLUDED.account_name, updated_at = now()`,
+			userID, bankCode, bankName, enc, acct[6:], holder); err != nil {
+			return err
+		}
+		// Approval was for the old account. Anything not with the bank yet is checked again.
+		_, err := tx.Exec(ctx, `UPDATE transfers SET status = 'requested', approved_at = NULL, approved_by = NULL, attempts = 0
+			WHERE user_id = $1 AND status IN ('queued', 'failed')`, userID)
+		return err
+	})
+	if err != nil {
 		return BankAccount{}, err
 	}
 	b, err := s.BankAccount(ctx, userID)
@@ -456,8 +466,8 @@ func (s *Service) owe(ctx context.Context, tx pgx.Tx, kind, userID string, booki
 	return err
 }
 
-// Withdraw sends everything a person is owed to their saved bank account and
-// returns how much that is. Each transfer leaves "ready" in one statement, so
+// Withdraw asks for everything a person is owed to go to their saved bank
+// account and returns how much that is. An admin approves it first. Each transfer leaves "ready" in one statement, so
 // two taps, or two phones, can't send the same money twice.
 func (s *Service) Withdraw(ctx context.Context, userID string) (int64, error) {
 	account, err := s.BankAccount(ctx, userID)
@@ -469,7 +479,7 @@ func (s *Service) Withdraw(ctx context.Context, userID string) (int64, error) {
 	}
 	var total int64
 	err = s.pool.QueryRow(ctx, `WITH going AS (
-			UPDATE transfers SET status = 'queued', next_attempt_at = now()
+			UPDATE transfers SET status = 'requested', requested_at = now(), review_note = NULL
 			WHERE user_id = $1 AND status = 'ready' RETURNING amount_kobo)
 		SELECT COALESCE(SUM(amount_kobo), 0)::bigint FROM going`, userID).Scan(&total)
 	if err != nil {
@@ -546,7 +556,7 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		var amount int64
 		var attempts int
 		err := tx.QueryRow(ctx, `SELECT id, kind, user_id, reference, amount_kobo, attempts FROM transfers
-			WHERE status IN ('queued', 'failed') AND attempts < $1 AND next_attempt_at <= now()
+			WHERE status IN ('queued', 'failed') AND approved_at IS NOT NULL AND attempts < $1 AND next_attempt_at <= now()
 			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`, MaxAttempts).Scan(&id, &kind, &userID, &ref, &amount, &attempts)
 		if db.IsNoRows(err) {
 			return nil
@@ -566,7 +576,7 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		err = tx.QueryRow(ctx, `SELECT bank_code, account_name, account_enc FROM bank_accounts WHERE user_id = $1`, userID).
 			Scan(&bankCode, &name, &enc)
 		if db.IsNoRows(err) {
-			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'ready' WHERE id = $1`, id)
+			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'ready', approved_at = NULL, approved_by = NULL WHERE id = $1`, id)
 			return err
 		}
 		if err != nil {
@@ -632,7 +642,7 @@ func (s *Service) checkPending(ctx context.Context) {
 
 // Retry lets an admin send a transfer again after it ran out of attempts.
 func (s *Service) Retry(ctx context.Context, id int64) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE transfers SET status = 'queued', attempts = 0, next_attempt_at = now() WHERE id = $1 AND status = 'failed'`, id)
+	tag, err := s.pool.Exec(ctx, `UPDATE transfers SET status = 'queued', attempts = 0, next_attempt_at = now() WHERE id = $1 AND status = 'failed' AND approved_at IS NOT NULL`, id)
 	if err != nil {
 		return err
 	}
@@ -654,18 +664,20 @@ type Transfer struct {
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"created_at"`
 	SentAt     *time.Time `json:"sent_at"`
+	Note       *string    `json:"note"` // why a withdrawal was sent back, while it can be asked for again
 }
 
 func (s *Service) MyTransfers(ctx context.Context, userID string) ([]Transfer, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, kind, booking_id, trip_id, amount_kobo,
-			CASE WHEN status IN ('failed', 'pending') THEN 'queued' ELSE status END, created_at, sent_at
+			CASE WHEN status IN ('failed', 'pending') THEN 'queued' ELSE status END, created_at, sent_at,
+			CASE WHEN status = 'ready' THEN review_note END
 		FROM transfers WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, userID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Transfer, error) {
 		var t Transfer
-		err := row.Scan(&t.ID, &t.Kind, &t.BookingID, &t.TripID, &t.AmountKobo, &t.Status, &t.CreatedAt, &t.SentAt)
+		err := row.Scan(&t.ID, &t.Kind, &t.BookingID, &t.TripID, &t.AmountKobo, &t.Status, &t.CreatedAt, &t.SentAt, &t.Note)
 		return t, err
 	})
 }

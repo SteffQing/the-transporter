@@ -24,6 +24,7 @@ type Money struct {
 	AwaitingKobo       int64 `json:"awaiting_kobo"`        // approved, passenger hasn't paid yet
 	PayoutsDueKobo     int64 `json:"payouts_due_kobo"`     // owed to drivers, not yet sent
 	RefundsDueKobo     int64 `json:"refunds_due_kobo"`     // owed to passengers, not yet sent
+	WithdrawalsWaiting int   `json:"withdrawals_waiting"`  // people whose withdrawal needs an admin to approve it
 	TransfersStuck     int   `json:"transfers_stuck"`      // out of automatic retries, needs an admin retry
 }
 
@@ -71,7 +72,7 @@ type Movement struct {
 	Email      string    `json:"email"`
 	FullName   string    `json:"full_name"`
 	AmountKobo int64     `json:"amount_kobo"`
-	Status     string    `json:"status"` // payment: paid | part_paid | closed. transfer: ready | queued | pending | sent | failed | needs_account
+	Status     string    `json:"status"` // payment: paid | part_paid | closed. transfer: ready | requested | queued | pending | sent | failed | needs_account
 	Error      *string   `json:"error"`
 	At         time.Time `json:"at"`
 }
@@ -102,7 +103,11 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'confirmed'), 0)
 		FROM (SELECT status, ended_at, amount_kobo,
 				CASE WHEN status = 'no_show' THEN no_show_fee_kobo ELSE amount_kobo END AS earned
-			FROM bookings) bookings`).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &m.HeldKobo)
+			FROM bookings
+			UNION ALL -- late-cancellation fees count once the trip has run
+			SELECT 'completed', t.completed_at, b.cancel_fee_kobo, b.cancel_fee_kobo
+			FROM bookings b JOIN trips t ON t.id = b.trip_id
+			WHERE b.cancel_fee_kobo > 0 AND t.status = 'completed') bookings`).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &m.HeldKobo)
 	if err != nil {
 		return m, err
 	}
@@ -115,8 +120,9 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 			(SELECT COALESCE(SUM(amount_kobo), 0) FROM bookings WHERE status = 'approved'),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'payout' AND status <> 'sent'), 0),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'refund' AND status <> 'sent'), 0),
+			count(DISTINCT user_id) FILTER (WHERE status = 'requested'),
 			count(*) FILTER (WHERE status = 'failed' AND attempts >= $1)
-		FROM transfers`, money.MaxAttempts).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.TransfersStuck)
+		FROM transfers`, money.MaxAttempts).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.WithdrawalsWaiting, &m.TransfersStuck)
 	return m, err
 }
 

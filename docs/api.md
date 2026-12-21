@@ -94,7 +94,7 @@ Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...],
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
 | POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
-| POST | `/v1/bookings/{id}/cancel` | `{reason?}`. Paid bookings are refunded in full |
+| POST | `/v1/bookings/{id}/cancel` | `{reason?, refund_kobo?}`. A paid booking is refunded: `cancel_refund_kobo` on the booking says how much, in full unless `LATE_CANCEL_REFUND` applies (`late_cancel` lists the rules). Send the amount you showed as `refund_kobo`: if it would now be less, you get a 409 `refund_changed` and nothing is cancelled |
 | POST | `/v1/bookings/{id}/rating` | `{stars, comment?}` after completion (drivers use it too) |
 
 ## Trips (drivers)
@@ -142,8 +142,8 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/banks` | user | Banks to choose from |
 | GET | `/v1/me/bank-account` | user | `{bank_account}` (masked: bank, last4, account name) or null |
 | PUT | `/v1/me/bank-account` | user | `{bank_code, account_number}`. Runs name enquiry; 422 `name_mismatch` if it isn't in your name |
-| GET | `/v1/me/transfers` | user | Your refunds and payouts with status: `ready` (waiting for you to withdraw it), `queued` (on its way) or `sent` |
-| POST | `/v1/me/transfers/withdraw` | user | Riders and drivers. Sends everything `ready` to your saved bank account -> `{withdrawn_kobo, transfers}`. 409 `bank_account_required` or `nothing_to_withdraw`. Safe to repeat: money leaves `ready` once. Nothing is ever sent without this call |
+| GET | `/v1/me/transfers` | user | Your refunds and payouts with status: `ready` (waiting for you to withdraw it), `requested` (an admin is checking it), `queued` (on its way) or `sent`. `note` says why a withdrawal was sent back |
+| POST | `/v1/me/transfers/withdraw` | user | Riders and drivers. Asks for everything `ready` to go to your saved bank account; an admin approves it first -> `{withdrawn_kobo, transfers}`. 409 `bank_account_required` or `nothing_to_withdraw`. Safe to repeat: money leaves `ready` once. Nothing is ever sent without this call |
 | POST | `/v1/webhooks/payments` | provider | Bank calls this when a transfer lands |
 
 ## Admin
@@ -164,6 +164,9 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out, `backup.last_at` (last good nightly backup) |
 | GET | `/v1/admin/users?role=rider\|driver\|admin` | People list with trip count and balance |
 | GET | `/v1/admin/money` | Latest 300 payments in and transfers out |
+| GET | `/v1/admin/withdrawals` | Withdrawals waiting for approval, one entry per person: bank account, total, and what each refund or payout is for |
+| POST | `/v1/admin/withdrawals/{user_id}/approve` | `{transfer_ids, account_updated_at}` as listed. Sends them. 409 `withdrawal_changed` if the money or the bank account is no longer what was listed |
+| POST | `/v1/admin/withdrawals/{user_id}/send-back` | `{transfer_ids, note}`. Back to `ready`; the person sees the note and can ask again |
 | POST | `/v1/admin/transfers/{id}/retry` | Send a failed transfer again now (failed transfers also retry on their own, see trip-lifecycle.md) |
 
 To make yourself admin: `UPDATE users SET role = 'admin' WHERE email = '...';` then refresh your session.

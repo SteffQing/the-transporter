@@ -258,13 +258,13 @@ func (s *store) setTripStatus(ctx context.Context, q db.DBTX, id string, from []
 
 const bookingCols = `id, trip_id, passenger_id, board_m, alight_m, board_name, alight_name, board_at, alight_at,
 	board_lat, board_lng, alight_lat, alight_lng, seats, amount_kobo, status, pay_by, boarding_code, boarded_at,
-	no_show_at, no_show_fee_kobo, cancel_reason, created_at`
+	no_show_at, no_show_fee_kobo, cancel_fee_kobo, cancel_reason, created_at`
 
 func scanBooking(row pgx.Row) (Booking, error) {
 	var b Booking
 	err := row.Scan(&b.ID, &b.TripID, &b.PassengerID, &b.BoardM, &b.AlightM, &b.BoardName, &b.AlightName,
 		&b.BoardAt, &b.AlightAt, &b.BoardLat, &b.BoardLng, &b.AlightLat, &b.AlightLng, &b.Seats, &b.AmountKobo,
-		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.NoShowAt, &b.NoShowFeeKobo, &b.CancelReason, &b.CreatedAt)
+		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.NoShowAt, &b.NoShowFeeKobo, &b.CancelFeeKobo, &b.CancelReason, &b.CreatedAt)
 	return b, err
 }
 
@@ -378,6 +378,11 @@ func (s *store) setNoShowFee(ctx context.Context, q db.DBTX, id string, feeKobo 
 	return err
 }
 
+func (s *store) setCancelFee(ctx context.Context, q db.DBTX, id string, feeKobo int64) error {
+	_, err := q.Exec(ctx, `UPDATE bookings SET cancel_fee_kobo = $2 WHERE id = $1`, id, feeKobo)
+	return err
+}
+
 // overdueTrips lists trips the worker has to end: published ones nobody
 // started within startGrace of departure, and ones in progress nobody
 // completed within completeGrace of the last stop's planned time.
@@ -421,7 +426,7 @@ func (s *store) insertRating(ctx context.Context, bookingID, from, to string, st
 // refund is everything coming back to a passenger for one booking.
 type refund struct {
 	kobo   int64
-	status string // ready, queued, sent or failed (needs_account on rows from before withdrawals)
+	status string // ready, requested, queued, sent or failed (needs_account on rows from before withdrawals)
 }
 
 // refundsFor sums the refund transfers of each booking and summarises where
@@ -441,6 +446,7 @@ func (s *store) refundsFor(ctx context.Context, bookingIDs []string) (map[string
 			CASE WHEN bool_or(status = 'failed') THEN 'failed'
 			     WHEN bool_or(status = 'needs_account') THEN 'needs_account'
 			     WHEN bool_or(status = 'ready') THEN 'ready'
+			     WHEN bool_or(status = 'requested') THEN 'requested'
 			     WHEN bool_or(status IN ('queued', 'pending')) THEN 'queued'
 			     ELSE 'sent' END
 		FROM transfers
@@ -493,7 +499,7 @@ type AdminTrip struct {
 	DriverPhone     *string `json:"driver_phone"`
 	SeatsConfirmed  int     `json:"seats_confirmed"`
 	PendingRequests int     `json:"pending_requests"`
-	PaidKobo        int64   `json:"paid_kobo"` // confirmed + completed bookings, plus no-show fees
+	PaidKobo        int64   `json:"paid_kobo"` // confirmed + completed bookings, plus no-show and late-cancellation fees
 }
 
 func (s *store) recentTrips(ctx context.Context, status string) ([]AdminTrip, error) {
@@ -501,8 +507,8 @@ func (s *store) recentTrips(ctx context.Context, status string) ([]AdminTrip, er
 			total_distance_m, notes, cancel_reason, u.full_name, u.phone,
 			COALESCE((SELECT SUM(seats) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show')), 0),
 			(SELECT count(*) FROM bookings b WHERE b.trip_id = trips.id AND b.status = 'pending'),
-			COALESCE((SELECT SUM(CASE WHEN b.status = 'no_show' THEN b.no_show_fee_kobo ELSE b.amount_kobo END) FROM bookings b
-				WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show')), 0)
+			COALESCE((SELECT SUM(CASE b.status WHEN 'no_show' THEN b.no_show_fee_kobo WHEN 'cancelled' THEN b.cancel_fee_kobo ELSE b.amount_kobo END) FROM bookings b
+				WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show', 'cancelled')), 0)
 		FROM trips JOIN users u ON u.id = trips.driver_id
 		WHERE ($1 = '' OR trips.status = $1)
 		ORDER BY departure_at DESC LIMIT 100`, status)

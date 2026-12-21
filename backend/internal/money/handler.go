@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
@@ -18,6 +19,9 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("PUT /v1/me/bank-account", g.User(httpx.Handler(h.setAccount)))
 	mux.Handle("GET /v1/me/transfers", g.User(httpx.Handler(h.transfers)))
 	mux.Handle("POST /v1/me/transfers/withdraw", g.User(httpx.Handler(h.withdraw)))
+	mux.Handle("GET /v1/admin/withdrawals", g.Admin(httpx.Handler(h.withdrawals)))
+	mux.Handle("POST /v1/admin/withdrawals/{user_id}/approve", g.Admin(httpx.Handler(h.approve)))
+	mux.Handle("POST /v1/admin/withdrawals/{user_id}/send-back", g.Admin(httpx.Handler(h.sendBack)))
 	mux.Handle("POST /v1/admin/transfers/{id}/retry", g.Admin(httpx.Handler(h.retry)))
 	// Called by the bank, not the app. Authenticity is checked inside the
 	// provider's ParseWebhook.
@@ -63,19 +67,55 @@ func (h *Handler) transfers(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusOK, map[string]any{"transfers": ts})
 }
 
-// withdraw answers as soon as the money is queued; the worker sends it.
+// withdraw only asks: an admin approves it before anything is sent.
 func (h *Handler) withdraw(w http.ResponseWriter, r *http.Request) error {
 	id := httpx.Caller(r.Context()).UserID
 	total, err := h.svc.Withdraw(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	go h.svc.SendQueued(context.WithoutCancel(r.Context()))
 	ts, err := h.svc.MyTransfers(r.Context(), id)
 	if err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"withdrawn_kobo": total, "transfers": ts})
+}
+
+func (h *Handler) withdrawals(w http.ResponseWriter, r *http.Request) error {
+	ws, err := h.svc.Withdrawals(r.Context())
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"withdrawals": ws})
+}
+
+func (h *Handler) approve(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		TransferIDs      []int64   `json:"transfer_ids"`
+		AccountUpdatedAt time.Time `json:"account_updated_at"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := h.svc.Approve(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("user_id"), in.TransferIDs, in.AccountUpdatedAt); err != nil {
+		return err
+	}
+	go h.svc.SendQueued(context.WithoutCancel(r.Context()))
+	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "queued"})
+}
+
+func (h *Handler) sendBack(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		TransferIDs []int64 `json:"transfer_ids"`
+		Note        string  `json:"note"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := h.svc.SendBack(r.Context(), r.PathValue("user_id"), in.TransferIDs, in.Note); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
 func (h *Handler) retry(w http.ResponseWriter, r *http.Request) error {
