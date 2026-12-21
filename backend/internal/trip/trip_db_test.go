@@ -659,7 +659,7 @@ func TestSearchPlansTheRouteForTripsPublishedBeforeRoutes(t *testing.T) {
 	}
 }
 
-func TestAGroupBooksUpToEightSeats(t *testing.T) {
+func TestABookingCanTakeAsManySeatsAsTheTripHas(t *testing.T) {
 	s, pool, _ := setupWith(t, bendRouter{})
 	ctx := context.Background()
 	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(3*time.Hour))
@@ -673,21 +673,92 @@ func TestAGroupBooksUpToEightSeats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := request(MaxBookingSeats)
+	// More than the old cap of 8, up to the trip's own seats.
+	b, err := request(14)
 	if err != nil {
-		t.Fatalf("booking %d seats: %v", MaxBookingSeats, err)
+		t.Fatalf("booking all 14 seats: %v", err)
 	}
-	if b.Seats != 8 || b.AmountKobo != 8*one.AmountKobo {
-		t.Fatalf("booking = %d seats for %d kobo, want 8 seats for %d", b.Seats, b.AmountKobo, 8*one.AmountKobo)
+	if b.Seats != 14 || b.AmountKobo != 14*one.AmountKobo {
+		t.Fatalf("booking = %d seats for %d kobo, want 14 seats for %d", b.Seats, b.AmountKobo, 14*one.AmountKobo)
 	}
-	for _, seats := range []int{-1, MaxBookingSeats + 1} {
-		if _, err := request(seats); httpStatus(err) != http.StatusBadRequest {
+	if _, err := request(0); err != nil {
+		t.Fatalf("asking for no number of seats should mean 1: %v", err)
+	}
+	for _, seats := range []int{-1, 15, 400} {
+		_, err := request(seats)
+		if httpStatus(err) != http.StatusBadRequest {
 			t.Fatalf("booking %d seats: %v, want a 400", seats, err)
 		}
 	}
-	// The database holds the same line for writes that skip the service.
+	// The database keeps only the floor.
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET seats = 0 WHERE id = $1`, b.ID); err == nil {
+		t.Fatal("the database accepted a booking with no seats")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET seats = 40 WHERE id = $1`, b.ID); err != nil {
+		t.Fatalf("the database should not cap seats: %v", err)
+	}
+}
+
+func TestSeatsAreCheckedAgainstTheTripOnAutoApprovedTripsToo(t *testing.T) {
+	s, pool, _ := setupWith(t, bendRouter{})
+	ctx := context.Background()
+	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(3*time.Hour))
+	if _, err := pool.Exec(ctx, `UPDATE trips SET seats_total = 7, approval = 'auto' WHERE id = $1`, tripID); err != nil {
+		t.Fatal(err)
+	}
+	request := func(seats int) error {
+		_, err := s.Request(ctx, dbtest.User(t, pool, "Group Lead"), tripID, RequestInput{BoardM: 0, AlightM: 1000, Seats: seats})
+		return err
+	}
+	if err := request(8); httpStatus(err) != http.StatusBadRequest {
+		t.Fatalf("8 seats on a 7-seat trip: %v, want a 400", err)
+	}
+	if err := request(5); err != nil {
+		t.Fatal(err)
+	}
+	// Within the trip's size but not free any more: the existing 409.
+	if err := request(3); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("3 seats with 2 free: %v, want a 409", err)
+	}
+}
+
+func TestBookingSeatsMigrationRollsBackWithoutTouchingBigBookings(t *testing.T) {
+	_, pool, _ := setup(t)
+	ctx := context.Background()
+	down, err := migrations.FS.ReadFile("0018_open_booking_seats.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := migrations.FS.ReadFile("0018_open_booking_seats.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(sql []byte) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(3*time.Hour))
+	b := dbtest.AddBooking(t, pool, tripID, "confirmed")
+
+	// No booking over 8: the old limit comes back, and the migration reapplies.
+	run(down)
 	if _, err := pool.Exec(ctx, `UPDATE bookings SET seats = 9 WHERE id = $1`, b.ID); err == nil {
-		t.Fatal("the database accepted 9 seats in one booking")
+		t.Fatal("9 seats accepted after rolling back to a limit of 8")
+	}
+	run(up)
+
+	// With one: rolling back works, keeps it, and it can still be refunded.
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET seats = 12 WHERE id = $1`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	run(down)
+	if got := dbtest.One[int](t, pool, `SELECT seats FROM bookings WHERE id = $1`, b.ID); got != 12 {
+		t.Fatalf("seats after rollback = %d, want 12", got)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET status = 'cancelled' WHERE id = $1`, b.ID); err != nil {
+		t.Fatalf("cancelling the large booking after rollback: %v", err)
 	}
 }
 
@@ -728,5 +799,154 @@ func TestGroupBookingsMigrationRollsBackWithoutTouchingBigBookings(t *testing.T)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE bookings SET status = 'cancelled' WHERE id = $1`, b.ID); err != nil {
 		t.Fatalf("cancelling the large booking after rollback: %v", err)
+	}
+}
+
+func TestBookingsShowTheRefundFromTheRealTransfer(t *testing.T) {
+	s, pool, _ := setup(t)
+	ctx := context.Background()
+	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(24*time.Hour))
+	b := paid(t, pool, tripID)
+	plain := dbtest.AddBooking(t, pool, tripID, "pending")
+
+	who := httpx.Identity{UserID: b.PassengerID, Role: "rider"}
+	view := func() PassengerBooking {
+		t.Helper()
+		v, err := s.BookingDetail(ctx, who, b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := view(); v.RefundKobo != nil || v.RefundStatus != nil {
+		t.Fatalf("refund before any cancellation = %v %v, want none", v.RefundKobo, v.RefundStatus)
+	}
+
+	// Cancelling a paid booking queues the refund. The passenger has no bank
+	// account yet, so it waits for one.
+	if _, err := s.CancelBooking(ctx, who, b.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ transfer, want string }{
+		{"needs_account", "needs_account"},
+		{"queued", "queued"},
+		{"pending", "queued"}, // accepted by the bank, not finished
+		{"sent", "sent"},
+		{"failed", "failed"},
+	} {
+		if _, err := pool.Exec(ctx, `UPDATE transfers SET status = $2 WHERE booking_id = $1`, b.ID, tc.transfer); err != nil {
+			t.Fatal(err)
+		}
+		v := view()
+		if v.RefundKobo == nil || *v.RefundKobo != b.AmountKobo || v.RefundStatus == nil || *v.RefundStatus != tc.want {
+			t.Fatalf("transfer %s: refund = %v %v, want %d %s", tc.transfer, v.RefundKobo, v.RefundStatus, b.AmountKobo, tc.want)
+		}
+	}
+
+	// A second refund on the same booking adds up, and the least finished one sets the status.
+	if _, err := pool.Exec(ctx, `UPDATE transfers SET status = 'sent' WHERE booking_id = $1`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO transfers (kind, user_id, booking_id, amount_kobo, reference, status)
+		VALUES ('refund', $1, $2, 5000, 'refund:test:second', 'queued')`, b.PassengerID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if v := view(); *v.RefundKobo != b.AmountKobo+5000 || *v.RefundStatus != "queued" {
+		t.Fatalf("two refunds = %d %s, want %d queued", *v.RefundKobo, *v.RefundStatus, b.AmountKobo+5000)
+	}
+
+	// It's on the list too, and a booking nobody refunded has none.
+	list, err := s.MyBookings(ctx, b.PassengerID)
+	if err != nil || len(list) != 1 || list[0].RefundKobo == nil {
+		t.Fatalf("list = %+v, err %v: want the refund on the booking", list, err)
+	}
+	list, err = s.MyBookings(ctx, plain.PassengerID)
+	if err != nil || len(list) != 1 || list[0].RefundKobo != nil || list[0].RefundStatus != nil {
+		t.Fatalf("list = %+v, err %v: want no refund on an unpaid request", list, err)
+	}
+
+	// The refund is the passenger's business, not the driver's.
+	driverView, err := s.BookingDetail(ctx, httpx.Identity{UserID: dbtest.One[string](t, pool, `SELECT driver_id FROM trips WHERE id = $1`, tripID), Role: "driver"}, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if driverView.RefundKobo != nil || driverView.RefundStatus != nil {
+		t.Fatalf("the driver sees the refund %v %v", driverView.RefundKobo, driverView.RefundStatus)
+	}
+}
+
+func TestBookingsShowTheStarsTheCallerGave(t *testing.T) {
+	s, pool, _ := setup(t)
+	ctx := context.Background()
+	tripID, driver := dbtest.Trip(t, pool, "completed", time.Now().Add(-5*time.Hour))
+	b := dbtest.AddBooking(t, pool, tripID, "completed")
+	passenger := httpx.Identity{UserID: b.PassengerID, Role: "rider"}
+	driverID := httpx.Identity{UserID: driver, Role: "driver"}
+
+	mine := func(who httpx.Identity) *int {
+		t.Helper()
+		v, err := s.BookingDetail(ctx, who, b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.MyRating
+	}
+	requests := func() *int {
+		t.Helper()
+		rs, err := s.TripRequests(ctx, driver, tripID)
+		if err != nil || len(rs) != 1 {
+			t.Fatalf("requests = %+v, err %v", rs, err)
+		}
+		return rs[0].MyRating
+	}
+	if mine(passenger) != nil || mine(driverID) != nil || requests() != nil {
+		t.Fatal("nobody has rated yet, so my_rating should be null everywhere")
+	}
+
+	if err := s.Rate(ctx, passenger, b.ID, 4, "good driver"); err != nil {
+		t.Fatal(err)
+	}
+	if got := mine(passenger); got == nil || *got != 4 {
+		t.Fatalf("passenger's my_rating = %v, want 4", got)
+	}
+	if mine(driverID) != nil || requests() != nil {
+		t.Fatal("the passenger's stars must not show up as the driver's own")
+	}
+	list, err := s.MyBookings(ctx, b.PassengerID)
+	if err != nil || len(list) != 1 || list[0].MyRating == nil || *list[0].MyRating != 4 {
+		t.Fatalf("list = %+v, err %v: want my_rating 4", list, err)
+	}
+
+	if err := s.Rate(ctx, driverID, b.ID, 5, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := requests(); got == nil || *got != 5 {
+		t.Fatalf("driver's my_rating on the requests = %v, want 5", got)
+	}
+	if got := mine(passenger); got == nil || *got != 4 {
+		t.Fatalf("passenger's my_rating changed to %v after the driver rated", got)
+	}
+}
+
+func TestDriverCardsCarryTheVehicleType(t *testing.T) {
+	s, pool, _ := setup(t)
+	ctx := context.Background()
+	tripID, driver := dbtest.Trip(t, pool, "published", time.Now().Add(24*time.Hour))
+	b := dbtest.AddBooking(t, pool, tripID, "pending")
+
+	detail, err := s.Detail(ctx, httpx.Identity{UserID: b.PassengerID, Role: "rider"}, tripID, nil, nil)
+	if err != nil || detail.Driver.VehicleType != "car" {
+		t.Fatalf("detail driver vehicle type = %q, err %v, want car", detail.Driver.VehicleType, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE drivers SET vehicle_type = 'minibus' WHERE user_id = $1`, driver); err != nil {
+		t.Fatal(err)
+	}
+	detail, err = s.Detail(ctx, httpx.Identity{UserID: b.PassengerID, Role: "rider"}, tripID, nil, nil)
+	if err != nil || detail.Driver.VehicleType != "minibus" {
+		t.Fatalf("detail driver vehicle type = %q, err %v, want minibus", detail.Driver.VehicleType, err)
+	}
+	list, err := s.MyBookings(ctx, b.PassengerID)
+	if err != nil || len(list) != 1 || list[0].Driver.VehicleType != "minibus" {
+		t.Fatalf("booking list = %+v, err %v: want the driver card to say minibus", list, err)
 	}
 }

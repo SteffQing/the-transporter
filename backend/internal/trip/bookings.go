@@ -42,6 +42,9 @@ const maxPointNameLen = 80
 // the pending booking: the fare for the stretch, and the snapshots of where
 // and when the passenger boards and gets off.
 func (s *Service) newBookingRequest(t *Trip, passengerID string, in RequestInput) (Booking, error) {
+	if err := checkSeatsAsked(t, in.Seats); err != nil {
+		return Booking{}, err
+	}
 	if in.BoardM < 0 || in.AlightM > t.TotalDistanceM || in.BoardM >= in.AlightM {
 		return Booking{}, httpx.BadRequest("pick a pickup point before your drop-off point")
 	}
@@ -76,9 +79,19 @@ func (s *Service) newBookingRequest(t *Trip, passengerID string, in RequestInput
 	}, nil
 }
 
-// MaxBookingSeats is the most seats one booking can hold. The bookings_seats_check
-// constraint (migration 0017) and MAX_BOOKING_SEATS in the Android app match it.
-const MaxBookingSeats = 8
+// checkSeatsAsked is the only limit on seats per booking: the trip's own seats,
+// which come from the driver's registered vehicle. Whether that many are still
+// free on the stretch is a separate check. The database only guarantees at
+// least one seat (migration 0018).
+func checkSeatsAsked(t *Trip, seats int) error {
+	if seats < 1 {
+		return httpx.BadRequest("you need to request at least 1 seat")
+	}
+	if seats > t.SeatsTotal {
+		return httpx.BadRequest(fmt.Sprintf("this trip has %d seats in total, so you can't request %d", t.SeatsTotal, seats))
+	}
+	return nil
+}
 
 func (s *Service) Request(ctx context.Context, passengerID, tripID string, in RequestInput) (Booking, error) {
 	if err := s.gate.CanBook(ctx, passengerID); err != nil {
@@ -87,8 +100,8 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 	if in.Seats == 0 {
 		in.Seats = 1
 	}
-	if in.Seats < 1 || in.Seats > MaxBookingSeats {
-		return Booking{}, httpx.BadRequest(fmt.Sprintf("you can request 1 to %d seats", MaxBookingSeats))
+	if in.Seats < 1 { // the trip's own limit is checked once it is loaded
+		return Booking{}, httpx.BadRequest("you need to request at least 1 seat")
 	}
 	t, err := s.store.getTrip(ctx, s.pool, tripID, false)
 	if err != nil {
@@ -503,6 +516,14 @@ type PassengerBooking struct {
 	Alight Stop       `json:"alight"`
 	Trip   TripStatus `json:"trip_status"`
 	Driver DriverCard `json:"driver"`
+	// What is coming back to the passenger, from the real transfer records:
+	// the total of every refund queued for this booking and where it has got
+	// to (queued, sent, needs_account or failed). Both are null when nothing
+	// is being refunded.
+	RefundKobo   *int64  `json:"refund_kobo"`
+	RefundStatus *string `json:"refund_status"`
+	// The stars the caller gave on this booking, null until they rate.
+	MyRating *int `json:"my_rating"`
 }
 
 func (s *Service) MyBookings(ctx context.Context, passengerID string) ([]PassengerBooking, error) {
@@ -510,7 +531,7 @@ func (s *Service) MyBookings(ctx context.Context, passengerID string) ([]Passeng
 	if err != nil {
 		return nil, err
 	}
-	return s.passengerViews(ctx, bs)
+	return s.passengerViews(ctx, passengerID, bs)
 }
 
 func (s *Service) BookingDetail(ctx context.Context, caller httpx.Identity, id string) (PassengerBooking, error) {
@@ -525,17 +546,32 @@ func (s *Service) BookingDetail(ctx context.Context, caller httpx.Identity, id s
 	if b.PassengerID != caller.UserID && t.DriverID != caller.UserID && caller.Role != "admin" {
 		return PassengerBooking{}, httpx.NotFound("booking not found")
 	}
-	views, err := s.passengerViews(ctx, []Booking{b})
+	views, err := s.passengerViews(ctx, caller.UserID, []Booking{b})
 	if err != nil {
 		return PassengerBooking{}, err
 	}
 	if caller.UserID == t.DriverID {
 		views[0].BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
+		views[0].RefundKobo, views[0].RefundStatus = nil, nil // the passenger's money, not the driver's business
 	}
 	return views[0], nil
 }
 
-func (s *Service) passengerViews(ctx context.Context, bs []Booking) ([]PassengerBooking, error) {
+// passengerViews builds the booking screens. viewerID is who is looking: the
+// rating shown is the one they gave.
+func (s *Service) passengerViews(ctx context.Context, viewerID string, bs []Booking) ([]PassengerBooking, error) {
+	ids := make([]string, len(bs))
+	for i, b := range bs {
+		ids[i] = b.ID
+	}
+	refunds, err := s.store.refundsFor(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	given, err := s.store.ratingsGiven(ctx, viewerID, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]PassengerBooking, 0, len(bs))
 	for _, b := range bs {
 		t, err := s.store.getTrip(ctx, s.pool, b.TripID, false)
@@ -549,8 +585,15 @@ func (s *Service) passengerViews(ctx context.Context, bs []Booking) ([]Passenger
 		if !b.Status.holdsSeat() && b.Status != Completed {
 			b.BoardingCode = "" // only useful while the seat is yours
 		}
-		out = append(out, PassengerBooking{Booking: b, Board: bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
-			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt), Trip: t.Status, Driver: card})
+		v := PassengerBooking{Booking: b, Board: bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
+			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt), Trip: t.Status, Driver: card}
+		if r, ok := refunds[b.ID]; ok {
+			v.RefundKobo, v.RefundStatus = &r.kobo, &r.status
+		}
+		if stars, ok := given[b.ID]; ok {
+			v.MyRating = &stars
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }
@@ -575,6 +618,8 @@ type RequestView struct {
 	PassengerVerified bool `json:"passenger_verified"`
 	Board             Stop `json:"board"`
 	Alight            Stop `json:"alight"`
+	// The stars the trip's driver gave this passenger, null until they rate.
+	MyRating *int `json:"my_rating"`
 }
 
 func (s *Service) TripRequests(ctx context.Context, driverID, tripID string) ([]RequestView, error) {
@@ -599,6 +644,14 @@ func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, erro
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]string, len(bs))
+	for i, b := range bs {
+		ids[i] = b.ID
+	}
+	given, err := s.store.ratingsGiven(ctx, t.DriverID, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]RequestView, 0, len(bs))
 	for _, b := range bs {
 		name, rating, verified, err := s.store.passengerCard(ctx, b.PassengerID)
@@ -606,9 +659,13 @@ func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, erro
 			return nil, err
 		}
 		b.BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
-		out = append(out, RequestView{Booking: b, PassengerName: name, PassengerRating: rating, PassengerVerified: verified,
+		v := RequestView{Booking: b, PassengerName: name, PassengerRating: rating, PassengerVerified: verified,
 			Board:  bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
-			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt)})
+			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt)}
+		if stars, ok := given[b.ID]; ok {
+			v.MyRating = &stars
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

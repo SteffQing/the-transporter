@@ -102,6 +102,7 @@ type DriverCard struct {
 	VehicleModel   string   `json:"vehicle_model"`
 	VehicleColor   string   `json:"vehicle_color"`
 	PlateNumber    string   `json:"plate_number"`
+	VehicleType    string   `json:"vehicle_type"` // car, suv, minibus or bus
 }
 
 type Booking struct {

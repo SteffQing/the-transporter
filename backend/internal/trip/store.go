@@ -202,12 +202,12 @@ func (s *store) driverCard(ctx context.Context, driverID string) (DriverCard, er
 	err := s.pool.QueryRow(ctx, `
 		SELECT u.id, u.full_name, u.id_verified_at IS NOT NULL,
 			d.vehicle_verified_at IS NOT NULL AND d.licence_verified_at IS NOT NULL,
-			d.vehicle_make, d.vehicle_model, d.vehicle_color, d.plate_number,
+			d.vehicle_make, d.vehicle_model, d.vehicle_color, d.plate_number, d.vehicle_type,
 			(SELECT avg(stars)::float8 FROM ratings WHERE to_user = u.id),
 			(SELECT count(*) FROM trips WHERE driver_id = u.id AND status = 'completed')
 		FROM users u JOIN drivers d ON d.user_id = u.id WHERE u.id = $1`, driverID).
 		Scan(&c.UserID, &full, &c.IDVerified, &c.VehicleChecked, &c.VehicleMake, &c.VehicleModel,
-			&c.VehicleColor, &c.PlateNumber, &c.Rating, &c.Trips)
+			&c.VehicleColor, &c.PlateNumber, &c.VehicleType, &c.Rating, &c.Trips)
 	c.Name, c.Initials = shortName(full)
 	return c, err
 }
@@ -416,6 +416,71 @@ func (s *store) insertRating(ctx context.Context, bookingID, from, to string, st
 		return httpx.Conflict("you've already rated this trip")
 	}
 	return err
+}
+
+// refund is everything coming back to a passenger for one booking.
+type refund struct {
+	kobo   int64
+	status string // queued, sent, needs_account or failed
+}
+
+// refundsFor sums the refund transfers of each booking and summarises where
+// they are: the least finished status wins, so a booking with one refund sent
+// and another stuck shows as stuck. A transfer the bank accepted but hasn't
+// finished ("pending") counts as queued. Bookings with no refund are absent.
+//
+// The ids go in as text and are cast inside, because pgx can't encode a
+// []string as uuid[].
+func (s *store) refundsFor(ctx context.Context, bookingIDs []string) (map[string]refund, error) {
+	out := map[string]refund{}
+	if len(bookingIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT booking_id, SUM(amount_kobo)::bigint,
+			CASE WHEN bool_or(status = 'failed') THEN 'failed'
+			     WHEN bool_or(status = 'needs_account') THEN 'needs_account'
+			     WHEN bool_or(status IN ('queued', 'pending')) THEN 'queued'
+			     ELSE 'sent' END
+		FROM transfers
+		WHERE kind = 'refund' AND booking_id IN (SELECT unnest($1::text[])::uuid)
+		GROUP BY booking_id`, bookingIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var r refund
+		if err := rows.Scan(&id, &r.kobo, &r.status); err != nil {
+			return nil, err
+		}
+		out[id] = r
+	}
+	return out, rows.Err()
+}
+
+// ratingsGiven is the stars fromUser gave on each of the bookings, by booking id.
+func (s *store) ratingsGiven(ctx context.Context, fromUser string, bookingIDs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(bookingIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT booking_id, stars FROM ratings
+		WHERE from_user = $1 AND booking_id IN (SELECT unnest($2::text[])::uuid)`, fromUser, bookingIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var stars int
+		if err := rows.Scan(&id, &stars); err != nil {
+			return nil, err
+		}
+		out[id] = stars
+	}
+	return out, rows.Err()
 }
 
 // ---------- admin ----------

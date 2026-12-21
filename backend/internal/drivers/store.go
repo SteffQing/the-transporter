@@ -21,6 +21,7 @@ type Driver struct {
 	VehicleColor    string    `json:"vehicle_color"`
 	PlateNumber     string    `json:"plate_number"`
 	Seats           int       `json:"seats"`
+	VehicleType     string    `json:"vehicle_type"`
 	IDVerified      bool      `json:"id_verified"`
 	LicenceVerified bool      `json:"licence_verified"`
 	VehicleVerified bool      `json:"vehicle_verified"`
@@ -32,14 +33,14 @@ type Store struct{ pool *pgxpool.Pool }
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool} }
 
 const driverSelect = `SELECT d.user_id, u.full_name, u.phone, d.status, d.vehicle_make, d.vehicle_model,
-	d.vehicle_color, d.plate_number, d.seats, u.id_verified_at IS NOT NULL,
+	d.vehicle_color, d.plate_number, d.seats, d.vehicle_type, u.id_verified_at IS NOT NULL,
 	d.licence_verified_at IS NOT NULL, d.vehicle_verified_at IS NOT NULL, d.created_at
 	FROM drivers d JOIN users u ON u.id = d.user_id`
 
 func scanDriver(row pgx.Row) (Driver, error) {
 	var d Driver
 	err := row.Scan(&d.UserID, &d.FullName, &d.Phone, &d.Status, &d.VehicleMake, &d.VehicleModel,
-		&d.VehicleColor, &d.PlateNumber, &d.Seats, &d.IDVerified, &d.LicenceVerified, &d.VehicleVerified, &d.CreatedAt)
+		&d.VehicleColor, &d.PlateNumber, &d.Seats, &d.VehicleType, &d.IDVerified, &d.LicenceVerified, &d.VehicleVerified, &d.CreatedAt)
 	return d, err
 }
 
@@ -55,13 +56,13 @@ func (s *Store) Get(ctx context.Context, userID string) (Driver, error) {
 func (s *Store) Apply(ctx context.Context, d Driver) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO drivers (user_id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO drivers (user_id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (user_id) DO UPDATE SET
 				vehicle_make = EXCLUDED.vehicle_make, vehicle_model = EXCLUDED.vehicle_model,
 				vehicle_color = EXCLUDED.vehicle_color, plate_number = EXCLUDED.plate_number,
-				seats = EXCLUDED.seats`,
-			d.UserID, d.VehicleMake, d.VehicleModel, d.VehicleColor, d.PlateNumber, d.Seats)
+				seats = EXCLUDED.seats, vehicle_type = EXCLUDED.vehicle_type`,
+			d.UserID, d.VehicleMake, d.VehicleModel, d.VehicleColor, d.PlateNumber, d.Seats, d.VehicleType)
 		if err != nil {
 			return err
 		}

@@ -30,6 +30,7 @@ func (h *Handler) apply(w http.ResponseWriter, r *http.Request) error {
 		VehicleColor string `json:"vehicle_color"`
 		PlateNumber  string `json:"plate_number"`
 		Seats        int    `json:"seats"`
+		VehicleType  string `json:"vehicle_type"`
 	}
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
@@ -37,8 +38,9 @@ func (h *Handler) apply(w http.ResponseWriter, r *http.Request) error {
 	if in.VehicleMake == "" || in.VehicleModel == "" || in.PlateNumber == "" {
 		return httpx.BadRequest("vehicle_make, vehicle_model and plate_number are required")
 	}
-	if in.Seats < 1 || in.Seats > 14 {
-		return httpx.BadRequest("seats must be between 1 and 14")
+	vehicleType, err := CheckVehicle(in.VehicleType, in.Seats)
+	if err != nil {
+		return err
 	}
 	d := Driver{
 		UserID:       httpx.Caller(r.Context()).UserID,
@@ -47,6 +49,7 @@ func (h *Handler) apply(w http.ResponseWriter, r *http.Request) error {
 		VehicleColor: strings.TrimSpace(in.VehicleColor),
 		PlateNumber:  strings.ToUpper(strings.TrimSpace(in.PlateNumber)),
 		Seats:        in.Seats,
+		VehicleType:  vehicleType,
 	}
 	if err := h.store.Apply(r.Context(), d); err != nil {
 		return err

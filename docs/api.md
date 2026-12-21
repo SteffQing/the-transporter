@@ -90,7 +90,7 @@ Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...],
 | GET | `/v1/trips/nearby?lat=&lng=&radius_km=&days=&limit=` | Upcoming published journeys whose stored driving route passes within `radius_km` of the passenger location (default 25 km, 1–100); looks ahead `days` (default 7, max 30), returns up to `limit` (default 20, max 50). Results include origin/destination, departure and estimated arrival, distance from the passenger to the route, available seats across the whole route, per-seat contribution and driver card. No pickup point is calculated or exposed by this discovery feed; pickup optimisation happens after the passenger selects a driver. Trips belonging to the caller and fully booked trips are excluded. Actual boarding/alighting points are still calculated by `/search` for a chosen destination. |
 | GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=&search_radius_km=&from_lat=&from_lng=&to_lat=&to_lng=` | Trips whose driving route passes the picked places in order (passengers board and get off anywhere along it, not only at stops). With coordinates (`from_lat`/`from_lng`, `to_lat`/`to_lng`; city names may then be blank), each picked place is projected onto the trip's route: the pickup must be within `search_radius_km` (default 25, 5–100) of the route and the drop-off within 25 km, with the drop-off further along and the pickup still ahead. Without coordinates, city names match the trip's origin/destination cities. Results: `approval` (`manual` or `auto`), `board` and `alight` points on the route (named after the picked places, `distance_from_start_m` = metres along the route, `at` interpolated from the drive time), driver card, `seats_left`, `price_kobo` per seat for that stretch |
 | GET | `/v1/trips/{id}?board_m=80000&alight_m=320000` | Route stops, driver card, and for the chosen stretch (metres along the route): seats left and price. `location` while in progress, for people on the trip |
-| POST | `/v1/trips/{id}/bookings` | `{board_m, alight_m, board_name?, alight_name?, seats}` (the positions and names from a search result; `seats` is 1 to 8, default 1) -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger |
+| POST | `/v1/trips/{id}/bookings` | `{board_m, alight_m, board_name?, alight_name?, seats}` (the positions and names from a search result; `seats` is 1 up to the trip's own seats, default 1) -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
 | POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
@@ -117,14 +117,21 @@ Bookings carry `boarded_at` (null until the driver enters the code), `no_show_at
 `no_show_fee_kobo` (what was kept). Drivers never receive `boarding_code`; only
 the passenger sees it.
 
+`GET /v1/bookings` and `/v1/bookings/{id}` also carry `refund_kobo` and
+`refund_status` (`queued`, `sent`, `needs_account` or `failed`; both null when
+nothing is being refunded, and always null for the driver) and `my_rating`, the
+stars the caller gave (null until they rate). `needs_account` means the refund
+waits until the passenger adds bank details. `GET /v1/trips/{id}/bookings` has
+`my_rating` too: the stars the driver gave that passenger.
+
 See [trip-lifecycle.md](trip-lifecycle.md) for the rules.
 
 ## Drivers
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| POST | `/v1/driver/apply` | user | Vehicle details. Then refresh your session (role becomes `driver`). |
-| GET | `/v1/driver/me` | driver | Profile, status, which checks are verified |
+| POST | `/v1/driver/apply` | user | `{vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type?}`. `vehicle_type` is `car` (up to 4 passenger seats), `suv` (7, minivans too), `minibus` (18) or `bus` (60); left out, it is the smallest type that fits `seats`. 400 when the seats don't fit the type. Then refresh your session (role becomes `driver`). |
+| GET | `/v1/driver/me` | driver | Profile, status, `vehicle_type`, which checks are verified. Every driver card in search, trips and bookings has `vehicle_type` too |
 
 A driver is approved automatically once their identity, licence and vehicle checks are approved.
 
