@@ -76,6 +76,10 @@ func (s *Service) newBookingRequest(t *Trip, passengerID string, in RequestInput
 	}, nil
 }
 
+// MaxBookingSeats is the most seats one booking can hold. The bookings_seats_check
+// constraint (migration 0017) and MAX_BOOKING_SEATS in the Android app match it.
+const MaxBookingSeats = 8
+
 func (s *Service) Request(ctx context.Context, passengerID, tripID string, in RequestInput) (Booking, error) {
 	if err := s.gate.CanBook(ctx, passengerID); err != nil {
 		return Booking{}, err
@@ -83,8 +87,8 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 	if in.Seats == 0 {
 		in.Seats = 1
 	}
-	if in.Seats < 1 || in.Seats > 4 {
-		return Booking{}, httpx.BadRequest("you can request 1 to 4 seats")
+	if in.Seats < 1 || in.Seats > MaxBookingSeats {
+		return Booking{}, httpx.BadRequest(fmt.Sprintf("you can request 1 to %d seats", MaxBookingSeats))
 	}
 	t, err := s.store.getTrip(ctx, s.pool, tripID, false)
 	if err != nil {

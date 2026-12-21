@@ -46,6 +46,9 @@ the passenger boards to the metre they get off. Someone getting off frees
 their seat for anyone boarding after that point. "Seats left" is the smallest
 count at any point of the passenger's stretch.
 
+One booking holds 1 to 8 seats, so a family or a group books once. The limit is
+`trip.MaxBookingSeats`, matched by a check on `bookings.seats`.
+
 ## Booking states
 
 ```

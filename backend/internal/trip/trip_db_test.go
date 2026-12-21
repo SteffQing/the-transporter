@@ -18,6 +18,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 	"github.com/steffqing/the-transporter/backend/internal/routing"
+	"github.com/steffqing/the-transporter/backend/migrations"
 )
 
 const testKey = "ZGV2LW9ubHktaW5zZWN1cmUtZGF0YS1rZXktMzJieSE=" // 32 bytes, tests only
@@ -655,5 +656,77 @@ func TestSearchPlansTheRouteForTripsPublishedBeforeRoutes(t *testing.T) {
 	}
 	if !dbtest.One[bool](t, pool, `SELECT route IS NOT NULL FROM trips WHERE id = $1`, tripID) {
 		t.Fatal("the planned route should be saved on the trip")
+	}
+}
+
+func TestAGroupBooksUpToEightSeats(t *testing.T) {
+	s, pool, _ := setupWith(t, bendRouter{})
+	ctx := context.Background()
+	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(3*time.Hour))
+	if _, err := pool.Exec(ctx, `UPDATE trips SET seats_total = 14 WHERE id = $1`, tripID); err != nil {
+		t.Fatal(err)
+	}
+	request := func(seats int) (Booking, error) {
+		return s.Request(ctx, dbtest.User(t, pool, "Group Lead"), tripID, RequestInput{BoardM: 0, AlightM: 1000, Seats: seats})
+	}
+	one, err := request(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := request(MaxBookingSeats)
+	if err != nil {
+		t.Fatalf("booking %d seats: %v", MaxBookingSeats, err)
+	}
+	if b.Seats != 8 || b.AmountKobo != 8*one.AmountKobo {
+		t.Fatalf("booking = %d seats for %d kobo, want 8 seats for %d", b.Seats, b.AmountKobo, 8*one.AmountKobo)
+	}
+	for _, seats := range []int{-1, MaxBookingSeats + 1} {
+		if _, err := request(seats); httpStatus(err) != http.StatusBadRequest {
+			t.Fatalf("booking %d seats: %v, want a 400", seats, err)
+		}
+	}
+	// The database holds the same line for writes that skip the service.
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET seats = 9 WHERE id = $1`, b.ID); err == nil {
+		t.Fatal("the database accepted 9 seats in one booking")
+	}
+}
+
+func TestGroupBookingsMigrationRollsBackWithoutTouchingBigBookings(t *testing.T) {
+	_, pool, _ := setup(t)
+	ctx := context.Background()
+	down, err := migrations.FS.ReadFile("0017_group_bookings.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := migrations.FS.ReadFile("0017_group_bookings.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(sql []byte) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, string(sql)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(3*time.Hour))
+	b := dbtest.AddBooking(t, pool, tripID, "confirmed")
+
+	// No large booking: the old limit comes back, and the migration reapplies.
+	run(down)
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET seats = 6 WHERE id = $1`, b.ID); err == nil {
+		t.Fatal("6 seats accepted after rolling back to a limit of 4")
+	}
+	run(up)
+
+	// With one: rolling back works, keeps it, and it can still be refunded.
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET seats = 6 WHERE id = $1`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	run(down)
+	if got := dbtest.One[int](t, pool, `SELECT seats FROM bookings WHERE id = $1`, b.ID); got != 6 {
+		t.Fatalf("seats after rollback = %d, want 6", got)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE bookings SET status = 'cancelled' WHERE id = $1`, b.ID); err != nil {
+		t.Fatalf("cancelling the large booking after rollback: %v", err)
 	}
 }
