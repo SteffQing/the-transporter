@@ -18,9 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -34,18 +36,27 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.backgroundColor
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.fillColor
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -54,6 +65,7 @@ import org.maplibre.geojson.Point
 
 // OpenFreeMap Positron: a clean, light basemap that lets our overlays stand out.
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/positron"
+private const val NIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 private const val ATTRIBUTION = "© OpenStreetMap contributors"
 private val LOKOJA = MlLatLng(7.8023, 6.7429)
 
@@ -83,9 +95,10 @@ fun TransporterMap(
     requestedDestination: LatLng? = null,
     alternativeRoutes: List<List<LatLng>> = emptyList(),
     selectedRouteIndex: Int = 0,
+    look: MapLook = MapLook(),
 ) {
     if (BuildConfig.MAP_PROVIDER == "google") {
-        GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex)
+        GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look)
         return
     }
     val context = LocalContext.current
@@ -96,7 +109,10 @@ fun TransporterMap(
         // MapView must receive onCreate before getMapAsync is called.
         MapView(context).also { it.onCreate(null) }
     }
+    val reduced = LocalReducedMotion.current
+    val density = LocalDensity.current
     val holder = remember { MapHolder() }
+    holder.fitPadding = if (look.living) look.fitPadding(density) else null
     var mapStatus by remember(mapView) { mutableStateOf("Map loading") }
 
     DisposableEffect(lifecycle) {
@@ -137,8 +153,12 @@ fun TransporterMap(
                         ?: center?.let { MlLatLng(it.lat, it.lng) }
                         ?: LOKOJA
                     map.cameraPosition = CameraPosition.Builder().target(start).zoom(12.5).build()
-                    map.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
+                    map.setStyle(Style.Builder().fromUri(if (look.night) NIGHT_STYLE_URL else STYLE_URL)) { style ->
                         mapStatus = "Map loaded"
+                        if (look.living && !look.night) {
+                            (style.getLayer("background") as? BackgroundLayer)?.setProperties(backgroundColor(TColor.mapGround.toArgb()))
+                            (style.getLayer("water") as? FillLayer)?.setProperties(fillColor(TColor.mapWater.toArgb()))
+                        }
                         style.addSource(GeoJsonSource("route"))
                         style.addSource(GeoJsonSource("alternative-routes"))
                         style.addSource(GeoJsonSource("route-origin"))
@@ -147,19 +167,20 @@ fun TransporterMap(
                         style.addSource(GeoJsonSource("requested-destination"))
                         style.addSource(GeoJsonSource("points"))
                         style.addSource(GeoJsonSource("driver"))
+                        style.addSource(GeoJsonSource("vehicle"))
                         style.addLayer(LineLayer("alternative-routes-layer", "alternative-routes").withProperties(
                             lineColor(TColor.textMuted.toArgb()), lineWidth(4f), lineOpacity(0.75f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                         ))
                         style.addLayer(LineLayer("route-layer", "route").withProperties(
-                            lineColor(TColor.primary.toArgb()), lineWidth(5f), lineOpacity(0.95f),
+                            lineColor((if (look.night) TColor.routeNight else TColor.primary).toArgb()), lineWidth(5f), lineOpacity(0.95f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                         ))
-                        style.addLayer(CircleLayer("route-origin-layer", "route-origin").withProperties(
+                        if (!look.living) style.addLayer(CircleLayer("route-origin-layer", "route-origin").withProperties(
                             circleRadius(8f), circleColor(TColor.mapDriver.toArgb()),
                             circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
                         ))
-                        style.addLayer(CircleLayer("route-destination-layer", "route-destination").withProperties(
+                        if (!look.living) style.addLayer(CircleLayer("route-destination-layer", "route-destination").withProperties(
                             circleRadius(8f), circleColor(TColor.danger.toArgb()),
                             circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
                         ))
@@ -175,10 +196,23 @@ fun TransporterMap(
                             circleRadius(7f), circleColor(TColor.mapPoint.toArgb()),
                             circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(2f),
                         ))
-                        style.addLayer(CircleLayer("driver-layer", "driver").withProperties(
+                        if (!look.living) style.addLayer(CircleLayer("driver-layer", "driver").withProperties(
                             circleRadius(9f), circleColor(TColor.mapDriver.toArgb()),
                             circleStrokeColor(TColor.onPrimary.toArgb()), circleStrokeWidth(3f),
                         ))
+                        if (look.living) {
+                            fun art(source: String, art: Art, width: Dp) {
+                                style.addImage(source, mapArt(context, art, with(density) { width.roundToPx() }))
+                                style.addLayer(SymbolLayer("$source-art", source).withProperties(
+                                    iconImage(source), iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                                    iconAllowOverlap(true), iconIgnorePlacement(true),
+                                ))
+                            }
+                            art("route-destination", Art.PinGo, TSize.mapPinWidth)
+                            art("vehicle", Art.Car, TSize.mapVehicleWidth)
+                            art("route-origin", Art.Pin, TSize.mapPinWidth)
+                            art("driver", Art.Away, TSize.mapVehicleWidth)
+                        }
                         holder.map = map
                         holder.render()
                     }
@@ -190,13 +224,14 @@ fun TransporterMap(
             ATTRIBUTION,
             style = TText.caption.copy(color = TColor.text.copy(alpha = 0.7f)),
             modifier = Modifier.align(Alignment.BottomEnd)
+                .padding(bottom = look.bottomInset)
                 .padding(TSpace.xs)
                 .background(TColor.background.copy(alpha = 0.72f), RoundedCornerShape(TRadius.button))
                 .padding(horizontal = TSpace.xs, vertical = TSpace.xs / 2),
         )
     }
 
-    LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex) {
+    LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, mapStatus) {
         holder.points = points
         holder.selected = selectedIds
         holder.driver = driver
@@ -209,6 +244,8 @@ fun TransporterMap(
         holder.alternativeRoutes = alternativeRoutes
         holder.selectedRouteIndex = selectedRouteIndex
         holder.render()
+        holder.showVehicle(null)
+        if (look.vehicle) driveAlong(route, reduced, holder::showVehicle)
     }
 }
 
@@ -228,6 +265,13 @@ private class MapHolder {
     private var cameraCenter: LatLng? = null
     private var cameraRoute: Any? = null
 
+    /** Left, top, right, bottom room (px) kept clear when fitting a route; null for the plain maps. */
+    var fitPadding: IntArray? = null
+
+    fun showVehicle(at: LatLng?) {
+        map?.style?.getSourceAs<GeoJsonSource>("vehicle")?.setGeoJson(pointsFeature(at))
+    }
+
     fun render() {
         val style = map?.style ?: return
         val origin = routeOrigin
@@ -244,7 +288,11 @@ private class MapHolder {
                 alternativeRoutes.forEach { points -> points.forEach { bounds.include(MlLatLng(it.lat, it.lng)) } }
                 requestedOrigin?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
                 requestedDestination?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
-                map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 140))
+                val room = fitPadding
+                map?.animateCamera(
+                    if (room == null) CameraUpdateFactory.newLatLngBounds(bounds.build(), 140)
+                    else CameraUpdateFactory.newLatLngBounds(bounds.build(), room[0], room[1], room[2], room[3]),
+                )
             }
         } else {
             center?.let { c ->

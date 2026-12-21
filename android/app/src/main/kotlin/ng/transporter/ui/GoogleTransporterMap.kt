@@ -11,9 +11,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -23,6 +25,7 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng as GoogleLatLng
 import com.google.android.gms.maps.model.LatLngBounds
+import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.PolylineOptions
 import ng.transporter.model.LatLng
@@ -50,7 +53,10 @@ internal fun GoogleTransporterMap(
     requestedDestination: LatLng? = null,
     alternativeRoutes: List<List<LatLng>> = emptyList(),
     selectedRouteIndex: Int = 0,
+    look: MapLook = MapLook(),
 ) {
+    val reduced = LocalReducedMotion.current
+    val density = LocalDensity.current
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember(context) { MapView(context).also { it.onCreate(null) } }
@@ -92,11 +98,26 @@ internal fun GoogleTransporterMap(
 
     AndroidView(factory = { mapView }, modifier = modifier.semantics { contentDescription = mapStatus })
 
-    LaunchedEffect(googleMap, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex) {
+    LaunchedEffect(googleMap, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look) {
         val map = googleMap ?: return@LaunchedEffect
         map.clear()
+        if (look.living) {
+            map.setMapStyle(MapStyleOptions(googleMapStyle(look.night)))
+            // Also lifts Google's logo clear of the sheet, as its terms require.
+            with(density) { map.setPadding(0, look.topInset.roundToPx(), 0, look.bottomInset.roundToPx()) }
+        }
         val bounds = LatLngBounds.Builder()
         var hasBounds = false
+
+        fun artIcon(art: Art, width: Dp) = BitmapDescriptorFactory.fromBitmap(mapArt(context, art, with(density) { width.roundToPx() }))
+
+        fun addArt(point: LatLng?, title: String, art: Art, width: Dp) {
+            if (point == null) return
+            val at = GoogleLatLng(point.lat, point.lng)
+            map.addMarker(MarkerOptions().position(at).title(title).icon(artIcon(art, width)))
+            bounds.include(at)
+            hasBounds = true
+        }
 
         fun addMarker(point: GoogleLatLng?, title: String, hue: Float) {
             if (point == null) return
@@ -115,9 +136,15 @@ internal fun GoogleTransporterMap(
                 addMarker(GoogleLatLng(point.lat, point.lng), "Pickup point", BitmapDescriptorFactory.HUE_GREEN)
             }
         }
-        addMarker(driver?.let { GoogleLatLng(it.lat, it.lng) }, "Driver", BitmapDescriptorFactory.HUE_AZURE)
-        addMarker(routeOrigin?.let { GoogleLatLng(it.lat, it.lng) }, "Route origin", BitmapDescriptorFactory.HUE_GREEN)
-        addMarker(routeDestination?.let { GoogleLatLng(it.lat, it.lng) }, "Route destination", BitmapDescriptorFactory.HUE_RED)
+        if (look.living) {
+            addArt(routeDestination, "Drop-off", Art.PinGo, TSize.mapPinWidth)
+            addArt(routeOrigin, "Pick-up", Art.Pin, TSize.mapPinWidth)
+            addArt(driver, "Driver", Art.Away, TSize.mapVehicleWidth)
+        } else {
+            addMarker(driver?.let { GoogleLatLng(it.lat, it.lng) }, "Driver", BitmapDescriptorFactory.HUE_AZURE)
+            addMarker(routeOrigin?.let { GoogleLatLng(it.lat, it.lng) }, "Route origin", BitmapDescriptorFactory.HUE_GREEN)
+            addMarker(routeDestination?.let { GoogleLatLng(it.lat, it.lng) }, "Route destination", BitmapDescriptorFactory.HUE_RED)
+        }
         addMarker(requestedOrigin?.let { GoogleLatLng(it.lat, it.lng) }, "Requested origin", BitmapDescriptorFactory.HUE_ORANGE)
         addMarker(requestedDestination?.let { GoogleLatLng(it.lat, it.lng) }, "Requested destination", BitmapDescriptorFactory.HUE_ORANGE)
 
@@ -164,6 +191,12 @@ internal fun GoogleTransporterMap(
             }
             center != null -> map.moveCamera(CameraUpdateFactory.newLatLngZoom(GoogleLatLng(center.lat, center.lng), 12.5f))
             else -> map.moveCamera(CameraUpdateFactory.newLatLngZoom(LOKOJA, 12f))
+        }
+
+        if (look.vehicle && route.size >= 2) {
+            val start = GoogleLatLng(route.first().lat, route.first().lng)
+            val vehicle = map.addMarker(MarkerOptions().position(start).icon(artIcon(Art.Car, TSize.mapVehicleWidth)))
+            driveAlong(route, reduced) { vehicle?.position = GoogleLatLng(it.lat, it.lng) }
         }
     }
 }
