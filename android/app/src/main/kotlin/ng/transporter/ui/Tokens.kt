@@ -138,6 +138,8 @@ object TSize {
     val emptyPinHeight = 76.dp
     val stepButton = 54.dp
     val seatGridHeight = 190.dp
+    val paperTileHeight = 124.dp
+    val consentTextMaxHeight = 360.dp
     val seatLarge = 68.dp
     val seatSmall = 56.dp
     val seatRatioHeight = 86.dp
