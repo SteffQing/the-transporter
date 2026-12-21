@@ -209,7 +209,7 @@ damping, mass }`.
 
 Implemented in `ui/Theme.kt` (buttons, badge, card), `ui/Forms.kt`
 (`AppTextField`, `OtpInput`, `StepProgress`, `BackButton`, `OrDivider`) and
-`ui/OnboardingArt.kt` (logo, illustrations, icons).
+`ui/Logo.kt` (logo) and `ui/Artwork.kt` (3D art).
 
 - **Screen background (transition safety)**: every screen's root paints an
   opaque, full-screen background. `ScreenColumn` does it (`TColor.background`);

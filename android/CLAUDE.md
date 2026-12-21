@@ -73,7 +73,8 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
 
     app/          TransporterApp (Application + Hilt AppModule), MainActivity (AppNavHost)
     onboarding/   Routes, splash, intro carousel, create account, email code, privacy,
-                  passkey offer, login, driver ID check, your car, done screens (+ draft/validation)
+                  passkey offer, login, driver ID check, your car, welcome (the car drives off)
+                  (+ draft/validation)
     auth/         Passkeys (Credential Manager wrapper used by onboarding)
     rider/        DashboardScreen/ViewModel (Home/My rides/Profile), LocationSearchScreen/
                   ViewModel, SearchResultsScreen/ViewModel, UserLocation, LocationAccess;
@@ -83,8 +84,8 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
                   LocationService (foreground GPS); DriverHomeScreen is an old placeholder
     model/        @Serializable data classes matching docs/api.md
     network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
-    ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput, StepProgress,
-                  BackButton, OrDivider), OnboardingArt.kt (hand-built vector art), Tokens.kt
+    ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput,
+                  BackButton), Road.kt (the road behind every sign-up step), Logo.kt, Tokens.kt
                   (generated — never edit by hand), Skeleton.kt (shimmer blocks),
                   TransporterMap.kt (MapLibre, OpenFreeMap Positron style, default
                   attribution/logo off, manual OSM attribution label), GoogleTransporterMap.kt,
@@ -102,10 +103,10 @@ Test plan and per-screen checklist: `TESTING.md`.
 - **One app, one navigation graph** (`MainActivity.kt`, routes in
   `onboarding/Routes.kt`): start at `splash`. Signed in → `rider/home` or `driver/home`
   by session role. Signed out → first launch (intro not seen): intro carousel → create
-  account → email code → optional passkey offer → `done/rider` or (driver) `driver/id`
-  → `driver/car` → `done/driver`. Returning (intro seen): `login` (passkey first, email
+  account → email code → optional passkey offer → `welcome` or (driver) `driver/id`
+  → `driver/car` → `welcome`, which opens Home. Returning (intro seen): `login` (passkey first, email
   code fallback). Session cleared in the dashboard area → back to `login`.
-- **Every screen paints its own opaque background** — rule: use `ScreenColumn`
+- **Every screen paints its own opaque background** — rule: use `ScreenColumn` or `RoadScreen`
   (which fills `TColor.background`), or for a custom root put
   `.fillMaxSize().background(TColor.background)` on the root container (`SplashScreen`
   uses `TColor.primary`). Never rely on the `Surface` behind the `NavHost`: route
@@ -148,8 +149,7 @@ Test plan and per-screen checklist: `TESTING.md`.
   taps may use `Motion.playful()`, always with a still version for reduced motion. Onboarding's intro pager (`IntroScreen.kt`) is the reference
   implementation of §3.4. Route push/pop transitions live on the `NavHost` in
   `MainActivity.kt` (§3.5, reduced motion = fade `fast`); shared buttons, BackButton and
-  RoleCard use `pressFeedback` (§3.6); focus rings and cards fade `fast`; `StepProgress`
-  fills over `base`; `CheckCircleArt` draws the checkmark over `deliberate`.
+  RoleCard use `pressFeedback` (§3.6); focus rings and cards fade `fast`; screens in `Routes.ON_THE_ROAD` fade into each other so the road stays still.
 
 ## Size & performance (low- and mid-range Android phones)
 

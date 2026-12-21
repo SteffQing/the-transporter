@@ -45,42 +45,12 @@ Decided so far:
   `fillMaxSize().background(TColor.…)` on its root, so route transitions can never
   double-expose two screens.
 
-**Splash + onboarding flow** (rebuilt against the planned-trips API and the designs)
-- `onboarding/ValidationTest` (9) — email, name, Nigerian phone normalisation, seats,
-  first name, draft reset, route mapping, countdown format, intro-seen prefs store.
-- `onboarding/SplashViewModelTest` (5) — routing for signed-out first run / returning,
-  rider, driver; minimum show time.
-- `onboarding/IntroViewModelTest` (10) — slides, role required on slide 2, role stored
-  + intro marked seen on Get started, back navigation, page clamping, pager page sync
-  (`onPageChanged`), Skip (defaults to rider / keeps a chosen role).
-- `onboarding/CreateAccountViewModelTest` (7) — privacy version fetch, validation,
-  trimming, OTP request success/failure, draft capture, prefill.
-- `onboarding/CodeViewModelTest` (14) — 1:00 resend countdown, digit filter, signup rider
-  and driver routes, passkey-offer skip when a passkey exists, login routes by role,
-  wrong-code copy (401), network failure, stale-consent retry, resend success/before-time/failure.
-- `onboarding/PrivacyViewModelTest` (2) — privacy notice load, failure + retry.
-- `onboarding/LoginViewModelTest` (9) — passkey sign-in rider/driver/cancel/no-passkey/
-  network failure, email-code validation + success/failure.
-- `auth/PasskeyErrorsTest` (5) — Credential Manager provider/unsupported/interrupted/unknown
-  failures translate to friendly messages that offer the email code.
-- `onboarding/PasskeyOfferViewModelTest` (6) — Not now (also cancels a stuck system sheet),
-  add success, user backs out,
-  failure then Not now, destination mapping.
-- `onboarding/DriverIdViewModelTest` (12) — consent doc load, agree → record consent →
-  start NIN → open URL → waiting, failure, check status approved/submitted/rejected
-  + note/failure, resume re-check, try again.
-- `onboarding/YourCarViewModelTest` (5) — plate uppercase, seats digits, validation,
-  apply + refresh success, failure, invalid no-op.
-- `onboarding/OnboardingEntryScreensTest` (18) — Compose UI tests for Splash, Intro
-  (§3.4 pager: all 3 slides, role gate, back, login link, Skip, reduced-motion path),
-  Create account (sections, links,
-  validation, send, error, driver 1/4), Privacy, Login (passkey, email code, error),
-  Passkey offer (add, Not now, failure), Done Rider, Done Driver.
-- `onboarding/OnboardingAuthScreensTest` (4) — Code screen sections, enable at 6 digits,
-  signup rider/driver routes, wrong-code error, login mode hides progress.
-- `onboarding/DriverOnboardingScreensTest` (9) — ID check intro + Do it later, full
-  consent → browser → approved flow, cancel consent, rejected note + retry, Your car
-  sections + apply, error.
+**First launch and sign-in**
+- `onboarding/*ViewModelTest`: where the splash goes and that it never waits, the intro's one
+  question, form problems only after trying, the sixth digit sending the code once, consent
+  retries, passkeys, the ID check, seat limits per vehicle type and the older-server fallback.
+- `onboarding/OnboardingEntryScreensTest`, `OnboardingAuthScreensTest`,
+  `DriverOnboardingScreensTest`: every state and button of those screens, with reduced motion.
 
 **Rider dashboard (planned-trips home)**
 - `model/PlannedTripsTest` (6) — date badge weekday/day, ride row day/time and month
@@ -106,32 +76,9 @@ Decided so far:
   location off, load failure, not started, cancelled, live refresh.
 - `rider/SearchResultsScreenTest` (11) and `SearchResultsViewModelTest` (9) — rides,
   sorting, pick-up distance, next day, loading, empty and error states.
-- `rider/LocationSearchViewModelTest` (23) — starts in its field with nothing listed,
-  up to two distinct recent pickups from bookings, <2 characters does not search,
-  debounce + rider lat/lng passed to the API, new query cancels the old one, failure
-  message + retry, clearQuery cancels the pending search, choosing From switches to To
-  and clears the query, choosing To with an origin enters route preview and finish()
-  reports both with coordinates, starting from To without an origin finishes straight
-  away, origin arg shown, editField from preview restarts From or To, Current location
-  without a fix shows a hint, the fix is reverse-geocoded automatically into the
-  current place and cached, a cached place shows before a fix and is revalidated when
-  the fix arrives, reverse failure keeps the cache, tapping a cached/current place
-  picks it without another call (From flow and To/route-preview flow), route fetched
-  for the preview with both coordinate pairs (loading, then result), skipped when the
-  origin has no coordinates, route failure keeps the preview, editing a field cancels
-  the pending route.
-- `rider/LocationSearchScreenTest` (19) — map pane slides in with Current location and
-  two recent pickups until tapped, tapping it opens "Your route", a quick recent place
-  as From moves on to "Where to?", the fix resolves the Current location row to the
-  actual place automatically (tap it to move on), a cached current place shows without
-  a fix and picks without calling reverse, Current location shows a hint without a fix,
-  skeletons while the gated search runs, From → "Where to?" → To → route preview
-  (From/To inputs, drive time + highway stands once the route loads, skeleton while it
-  loads, no swap button, not finished yet) → Confirm Trip finishes with both places and
-  coordinates, starting from To with/without an origin (preview vs immediate), preview
-  edit To/From and the back arrow return to "Your route", Back on the map and Close on
-  Your route call onBack, Show map collapses, Clear search empties the field, error +
-  Try again, empty result.
+- `rider/LocationSearchViewModelTest`, `LocationSearchScreenTest`: the four steps, numbered pins,
+  recent places, where they are now, the same place refused, moving the map under a pin, offline,
+  location off, back at every step. `ui/LivingMapTest` covers pins standing apart.
 - `rider/SearchResultsViewModelTest` (4) — loads with from/to/date/seats + picked
   coordinates, omits coordinates when absent, failure message, retry.
 - `rider/SearchResultsScreenTest` (5) — skeleton cards then trip cards (time window,

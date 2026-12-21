@@ -193,13 +193,13 @@ Never mix them on the same element.
 
 ### 4.3 Mobile app
 
-- **Bottom tab bar**: Home · Search · Trips · Messages · Profile. The **role pill** lives in
-  the Home header, not the tab bar — tabs are shared between roles.
-- **Home** adapts to the active role:
-  - *Rider mode*: search bar (origin → destination), upcoming bookings, suggested routes.
-  - *Driver mode*: "Publish a route" CTA, active published routes, incoming requests.
-- **Role switch**: tap the pill → content crossfades to the other role's Home. Never navigate
-  to a new screen.
+- **Bottom tab bar**: Home · Trips · Profile, on a white pill that floats over the content.
+  The **Ride / Drive switch** lives in the Home header: tabs are shared between roles.
+- **Home** adapts to the switch. Both sides share one form (From, To, Date, Seats).
+  - *Ride*: Find my ride, the next trip as a ticket, trips near you.
+  - *Drive*: Publish a ride, the upcoming trip as a note, requests. A new driver sees
+    "Before your first trip" with the real status of each check, until all are approved.
+- **Switching** crossfades the content. Never navigate to a new screen.
 - **Publish a route** is the driver's primary flow: pick route → set time → set seats →
   price suggestion → review → publish. Each step is a pushed screen with the §3.5 push
   transition, not a flip.
@@ -208,35 +208,36 @@ Never mix them on the same element.
 
 ## 5. Flow specs
 
-### 5.1 Onboarding (mobile + web) — **fix this first**
+### 5.1 First launch (mobile)
+
+The full spec and copy are in `docs/design/ONBOARDING_FLOW.md`.
 
 ```
-Step 1  Welcome        → "Share the route you're already taking"
-Step 2  How it works   → origin → destination → seat, animated route line
-Step 3  Trust          → verification + ratings explainer
-Step 4  Role choice    → "I want to ride" / "I want to drive" / "Both"  (multi-select allowed)
-Step 5  Sign up        → phone/email, then auth
+Splash   the logo opens like a round window onto the road
+Page 1   Share the journey
+Page 2   Travel with people you can trust
+Page 3   How will you travel?  ride or drive, the only question
+Form     name, email, phone, then a 6-digit code, then a passkey
+Drivers  ID check and the car; each can wait
+Home     the car drives off and Home rises: "Welcome, Tunde. Where to first?"
 ```
 
-- Steps 1–3 use the pager motion in §3.4.
-- Step 4 is a **selection screen**, not a pager step — it stays on the pager but replaces the
-  illustration with two selectable role cards (both can be selected).
-- Role choice is **not binding** — it only sets the default role on Home. The user can switch
-  any time via the role pill.
-- After auth, land on **Home in the chosen role** with a one-time coach mark pointing at the
-  role pill ("You can switch roles anytime").
+- One road runs through all of it. The pager slides it; later steps fade into each other so it
+  stays still. No "You're all set" screens.
+- Ride or drive only sets which side of Home opens first.
 
 ### 5.2 Auth
 
-- Single screen, phone/email + OTP or magic link. No multi-page auth funnel.
-- Success → crossfade to Home (`base`), not a push.
+- Passkey first, or a 6-digit code by email. No passwords. The sixth digit sends the code.
+- Forms say what is wrong under each field, and only after the person tries to go on.
 
 ### 5.3 Search → book
 
-- Search screen → route results (list, stagger-reveal 40ms) → route detail (push) → seat
-  selection (inline, no navigation) → confirm (bottom sheet) → success (checkmark, haptic).
-- The route card is a **shared element** between results and detail (shared-element
-  transition on mobile; View Transitions on web). This is the key continuity moment.
+- Search is a map with places only: no date, no seats, no vehicles. Every match has the same
+  number on the map and in the list, and a spot can be chosen by moving the map under a pin.
+- Its one button returns to Home, where Date and Seats hop once to show what is next.
+  Riders and drivers share it. Leaving early keeps the old route.
+- Results are rides over a living map. Then trip details, ask or book, pay by transfer.
 
 ### 5.4 Driver: publish a route
 
@@ -253,6 +254,25 @@ Step 5  Sign up        → phone/email, then auth
 ---
 
 ## 6. Component conventions
+
+### 6.1 The settled look (21 December 2026)
+
+New screens reuse this instead of starting over.
+
+- **3D art carries the picture.** One main image per view, from `ui/Artwork.kt`, on a soft tint.
+  Icons are small helpers. No line drawings and nobody in yellow.
+- **White sheet over a scene.** Home, first launch and search put a scene or map on top and a white
+  sheet with `radius.sheet` corners over its lower edge.
+- **Soft cards, no borders.** Rows and tiles sit on `surface`, `skyTint`, `leafTint` or, when
+  something needs doing, `coralTint` with `coralInk` words.
+- **One raised button per screen** (`RaisedButton`). The second choice is a `SoftButton`, and
+  "Not now" is words only (`TextAction`).
+- **Fields** are white with a line around them, a label above and a hint or problem below.
+- **Status is always words**, with an icon and colour to help: Being checked, Approved, Needs fixing.
+- **Words**: short, plain, calm. Say what happens to the person's money before they act. Never
+  promise something that isn't built.
+
+### 6.2 Parts
 
 - **Route card**: the atomic unit. Always shows origin → destination, time, seats left,
   driver rating, verification badge. Reused on landing, search, trips, and publish-review.
@@ -281,7 +301,7 @@ Step 5  Sign up        → phone/email, then auth
 
 **Do**
 - Read §3 before writing any transition. Use the token names, not raw values.
-- Default to the push/pop pattern for navigation and the scroll-snap pager for onboarding.
+- Default to the push/pop pattern for navigation. Steps that share the road fade instead (§5.1).
 - Stagger reveals at 40ms; cap total reveal at 520ms.
 - Implement the reduced-motion path for every animation you add.
 - Reuse `RouteCard`, `RolePill`, and existing layout primitives before creating new ones.
@@ -295,7 +315,8 @@ Step 5  Sign up        → phone/email, then auth
 - Never use flip, rotateY, card-deck, or full-page crossfade for onboarding or route changes.
 - Never animate `width`/`height`/`top`/`left`/`margin`.
 - Never use linear or `ease-in-out` easing for UI transitions.
-- Never exceed 520ms for a discrete transition.
+- Never exceed 520ms for a discrete transition. The only exception is `motion.duration.leave`:
+  the splash opening, the intro road moving and the car driving off.
 - Never hardcode a color, spacing, or duration that exists in `@transporter/tokens`.
 - Never ship an animation without a `prefers-reduced-motion` branch.
 - Never gate a primary action behind a gesture with no button equivalent.
@@ -310,6 +331,7 @@ Step 5  Sign up        → phone/email, then auth
 
 ## 9. Change log
 
+- **v3**: the settled look (§6.1), first launch on one road (§5.1), map search (§5.3), the app's real tabs (§4.3).
 - **v2** — playful details (§1.4, §3.2, §3.5, §3.7): illustrations may loop gently and taps may
   spring; screen changes stay calm and reduced motion always gives a still version.
 - **v1** — initial spec. Establishes motion system (§3), fixes onboarding flip, defines

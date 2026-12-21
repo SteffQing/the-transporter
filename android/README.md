@@ -13,13 +13,13 @@ app/                     the whole app (one module)
   src/main/kotlin/ng/transporter/
     app/                 TransporterApp (Application) and MainActivity (navigation)
     onboarding/          splash, intro, create account, email code, passkey offer,
-                         login, driver ID check, your car, done screens
+                         login, driver ID check, your car, welcome
     auth/                passkeys (Android Credential Manager)
     rider/               shared DashboardScreen, passenger search and trip flows
     driver/              driver trip/location support; planned-journey dashboard work
     model/               data classes matching docs/api.md
     network/             Retrofit API, WebSocket client, session + token refresh
-    ui/                  theme, tokens, forms, onboarding art, TransporterMap
+    ui/                  theme, tokens, forms, the road, 3D art, TransporterMap
 ```
 
 Each screen is an `XScreen.kt` (UI only) plus an `XViewModel.kt` (state and
@@ -27,10 +27,10 @@ API calls), both in the same folder.
 
 ## Who sees what
 
-First launch: splash → 3-slide intro (role choice on slide 2) → Create account
+First launch: splash → 3-page intro (ride or drive on the last page) → Create account
 (full name, email, phone) → 6-digit email code → optional passkey offer →
-"Done, Rider!" for passengers, or for drivers an NIN/selfie ID check and the
-"Your car" form (which applies them as a driver). Returning signed-out users go
+for drivers, an NIN/selfie ID check and the "Your car" form (which applies them
+as a driver) → the car drives off and Home opens. Returning signed-out users go
 from splash to Login: **Sign in with passkey** first, email code as fallback.
 Signed-in riders and drivers land on the same rider/DashboardScreen.kt; driver accounts can switch between rider and driver modes inside that screen. Full spec:
 `docs/design/ONBOARDING_FLOW.md`.
