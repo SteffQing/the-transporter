@@ -118,10 +118,6 @@ interface TransporterApi {
     @Multipart @PUT("v1/me/photo") suspend fun setPhoto(@Part photo: MultipartBody.Part): User
     @DELETE("v1/me/photo") suspend fun removePhoto(): User
     @GET("v1/photos/{name}") suspend fun photo(@Path("name") name: String): ResponseBody
-    @GET("v1/me/cases") suspend fun cases(): CasesResponse
-    @GET("v1/me/cases/{id}") suspend fun case(@Path("id") id: Long): CaseThread
-    @POST("v1/me/cases") suspend fun openCase(@Body body: OpenCaseBody): CaseThread
-    @POST("v1/me/cases/{id}/messages") suspend fun writeToCase(@Path("id") id: Long, @Body body: CaseMessageBody): CaseThread
     @GET("v1/support") suspend fun support(): SupportContacts
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
     @GET("v1/bookings/{id}") suspend fun booking(@Path("id") id: String): PassengerBooking
@@ -231,20 +227,6 @@ interface TransporterApi {
 @Serializable data class NotificationsResponse(val notifications: List<AppNotification> = emptyList(), val unread: Int = 0)
 @Serializable data class Impact(@SerialName("shared_rides") val sharedRides: Int = 0, @SerialName("co2_saved_grams") val co2SavedGrams: Long = 0)
 @Serializable data class SupportContacts(val email: String = "", val whatsapp: String = "")
-@Serializable data class SupportCase(
-    val id: Long,
-    val status: String = "open",
-    /** The route, when it is about a ride. */
-    val about: String? = null,
-    @SerialName("last_message") val lastMessage: String = "",
-    @SerialName("last_from_us") val lastFromUs: Boolean = false,
-    @SerialName("updated_at") val updatedAt: String = "",
-)
-@Serializable data class CaseMessage(val id: Long, @SerialName("from_us") val fromUs: Boolean = false, val body: String = "", @SerialName("created_at") val createdAt: String = "")
-@Serializable data class CasesResponse(val cases: List<SupportCase> = emptyList())
-@Serializable data class CaseThread(val case: SupportCase, val messages: List<CaseMessage> = emptyList())
-@Serializable data class OpenCaseBody(val text: String, @SerialName("booking_id") val bookingId: String = "", @SerialName("trip_id") val tripId: String = "")
-@Serializable data class CaseMessageBody(val text: String)
 @Serializable data class DeviceBody(val token: String, val platform: String)
 @Serializable data class BookBody(
     @SerialName("board_m") val boardM: Int,

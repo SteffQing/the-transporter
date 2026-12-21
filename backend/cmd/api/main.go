@@ -34,7 +34,6 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/push"
 	"github.com/steffqing/the-transporter/backend/internal/realtime"
 	"github.com/steffqing/the-transporter/backend/internal/routing"
-	"github.com/steffqing/the-transporter/backend/internal/support"
 	"github.com/steffqing/the-transporter/backend/internal/trip"
 	"github.com/steffqing/the-transporter/backend/internal/users"
 	"github.com/steffqing/the-transporter/backend/internal/verification"
@@ -207,6 +206,9 @@ func run() error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		_ = httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	mux.HandleFunc("GET /v1/support", func(w http.ResponseWriter, r *http.Request) {
+		_ = httpx.JSON(w, http.StatusOK, map[string]string{"email": cfg.SupportEmail, "whatsapp": cfg.SupportWhatsApp})
+	})
 	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool, photos, checks).Routes(mux, guards)
@@ -217,7 +219,6 @@ func run() error {
 	verification.NewHandler(checks).Routes(mux, guards)
 	money.NewHandler(moneySvc).Routes(mux, guards)
 	notifier.Routes(mux, guards)
-	support.NewHandler(pool, notifier, mailer, cfg.SupportEmail, cfg.SupportWhatsApp).Routes(mux, guards)
 	trip.NewHandler(tripSvc).Routes(mux, guards)
 	admin.NewHandler(pool, cfg.CommissionPct).Routes(mux, guards)
 

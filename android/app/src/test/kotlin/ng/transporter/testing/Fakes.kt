@@ -43,12 +43,6 @@ import ng.transporter.model.User
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.model.WithdrawResponse
-import ng.transporter.network.CaseMessage
-import ng.transporter.network.CaseMessageBody
-import ng.transporter.network.CaseThread
-import ng.transporter.network.CasesResponse
-import ng.transporter.network.OpenCaseBody
-import ng.transporter.network.SupportCase
 import ng.transporter.network.Impact
 import ng.transporter.network.NotificationsResponse
 import ng.transporter.network.SupportContacts
@@ -403,17 +397,6 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun setPhoto(photo: MultipartBody.Part): User = onMe().copy(photo = "p1")
     override suspend fun removePhoto(): User = onMe().copy(photo = null)
     override suspend fun photo(name: String): ResponseBody = throw java.io.IOException("no photos in tests")
-    var onCases: suspend () -> CasesResponse = { CasesResponse() }
-    val opened = mutableListOf<OpenCaseBody>()
-    var onCase: suspend (Long) -> CaseThread = { CaseThread(SupportCase(it)) }
-    override suspend fun cases(): CasesResponse = onCases()
-    override suspend fun case(id: Long): CaseThread = onCase(id)
-    override suspend fun openCase(body: OpenCaseBody): CaseThread {
-        opened += body
-        return CaseThread(SupportCase(1), listOf(CaseMessage(1, false, body.text, "2026-12-21T10:00:00Z")))
-    }
-    override suspend fun writeToCase(id: Long, body: CaseMessageBody): CaseThread =
-        CaseThread(SupportCase(id), listOf(CaseMessage(2, false, body.text, "2026-12-21T10:00:00Z")))
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,

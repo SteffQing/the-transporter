@@ -51,7 +51,6 @@ func (h *Handler) closeAccount(w http.ResponseWriter, r *http.Request) error {
 			`DELETE FROM passkeys WHERE user_id = $1`,
 			`DELETE FROM device_tokens WHERE user_id = $1`,
 			`DELETE FROM notifications WHERE user_id = $1`,
-			`DELETE FROM support_cases WHERE user_id = $1`,
 			`DELETE FROM bank_accounts WHERE user_id = $1`,
 			`DELETE FROM checks WHERE user_id = $1`,
 			// What they agreed to and when stays as proof; where they were doesn't.

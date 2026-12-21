@@ -105,7 +105,6 @@ fun routeFor(type: String?, bookingId: String?, tripId: String?): String? = when
     // Only ever sent to the rider. Confirmed and cancelled go to drivers too, so those open Home.
     "booking.approved", "booking.pay_soon", "booking.declined", "booking.released", "booking.expired", "booking.no_show" ->
         bookingId?.ifBlank { null }?.let(Routes::booking)
-    "support.replied" -> Routes.CASES
     "withdrawal.sent", "withdrawal.sent_back" -> Routes.MONEY_HISTORY
     else -> null
 }

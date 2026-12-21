@@ -31,7 +31,7 @@ import ng.transporter.ui.TText
 
 /** [next] is the ride they could tell someone about, if there is one. */
 @Composable
-fun SafetyScreen(next: PassengerBooking?, contacts: List<TrustedContact>, onBack: () -> Unit, onOpenRoute: (String) -> Unit) {
+fun SafetyScreen(next: PassengerBooking?, contacts: List<TrustedContact>, whatsapp: String, onBack: () -> Unit, onOpenRoute: (String) -> Unit) {
     val context = LocalContext.current
     ScreenColumn {
         BackButton(onBack)
@@ -52,7 +52,10 @@ fun SafetyScreen(next: PassengerBooking?, contacts: List<TrustedContact>, onBack
                 context.open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:122")))
             }
             ProfileRow(AppIcon.Pin, "Numbers by state", "Each state's own emergency line") { onOpenRoute(Routes.EMERGENCY_NUMBERS) }
-            ProfileRow(AppIcon.Support, "Report a problem to us", "Something felt wrong on a ride? Tell our team") { onOpenRoute(Routes.newCase(bookingId = next?.id.orEmpty())) }
+            ProfileRow(AppIcon.Support, "Report a problem to us", if (whatsapp.isBlank()) "How to reach our team" else "Chat with our team on WhatsApp") {
+                if (whatsapp.isBlank()) onOpenRoute(Routes.ACCOUNT_SUPPORT)
+                else context.openWhatsApp(whatsapp, next?.let { "I want to report a problem. " + rideMessage(it) }.orEmpty())
+            }
             ProfileRow(
                 AppIcon.Profile, "Trusted contacts",
                 when (contacts.size) {
@@ -62,10 +65,6 @@ fun SafetyScreen(next: PassengerBooking?, contacts: List<TrustedContact>, onBack
                 },
             ) { onOpenRoute(Routes.TRUSTED_CONTACTS) }
             if (next != null) {
-                ProfileRow(
-                    AppIcon.CheckCircle, "Boarding code",
-                    if (next.status == "confirmed") "Open your ticket to see it" else "You get it once your seat is paid for",
-                ) { onOpenRoute(Routes.booking(next.id)) }
                 if (contacts.isNotEmpty()) {
                     ProfileRow(AppIcon.Phone, "Text my ride to trusted contacts", "Your route, car and plate number") { context.textContacts(contacts, rideMessage(next)) }
                 }
@@ -75,7 +74,6 @@ fun SafetyScreen(next: PassengerBooking?, contacts: List<TrustedContact>, onBack
             }
             Section("Every ride")
             Note("Check the car first", "The plate number and driver should match your booking. If they don't, don't get in.")
-            Note("Keep your boarding code", "Give it to the driver only when you are at the right car.")
             Note("Pay in the app's way", "Only send money to the account shown on your booking, never to a driver.")
         }
     }

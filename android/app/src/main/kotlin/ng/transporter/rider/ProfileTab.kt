@@ -63,7 +63,7 @@ internal fun ProfileTab(s: DashboardState, onBecomeDriver: () -> Unit, onOpenRou
                 AppIcon.Wallet, "Payment",
                 if (s.readyKobo > 0) "${formatNaira(s.readyKobo)} ready to withdraw" else "Bank account, refunds and payouts",
             ) { onOpenRoute(Routes.ACCOUNT_PAYMENT) }
-            ProfileRow(AppIcon.Support, "Support", "Answers, and how to reach us") { onOpenRoute(Routes.ACCOUNT_SUPPORT) }
+            ProfileRow(AppIcon.Support, "Support", "Answers, and our WhatsApp") { onOpenRoute(Routes.ACCOUNT_SUPPORT) }
             ProfileRow(AppIcon.Shield, "Safety", "Emergency help and safe rides") { onOpenRoute(Routes.ACCOUNT_SAFETY) }
             ProfileRow(AppIcon.Settings, "Settings", "Passkeys, notifications and privacy") { onOpenRoute(Routes.ACCOUNT_SETTINGS) }
         }

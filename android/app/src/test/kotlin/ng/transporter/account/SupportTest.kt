@@ -6,12 +6,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.SavedStateHandle
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlannedStop
-import ng.transporter.network.OpenCaseBody
+import ng.transporter.network.SupportContacts
 import ng.transporter.onboarding.Routes
-import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testSession
@@ -23,6 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
@@ -47,23 +46,14 @@ class SupportTest {
         compose.waitUntil(4_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test
-    fun support_startsFromARecentTrip() {
-        compose.setContent { TransporterTheme { SupportScreen(listOf(ride), emptyList(), {}, { opened += it }, SupportViewModel(api)) } }
-        compose.onNodeWithText("${ride.board.place} to ${ride.alight.place}").performScrollTo().performClick()
-        compose.onNodeWithText("Message us").performScrollTo().performClick()
-        assertEquals(listOf(Routes.newCase(bookingId = "b1"), Routes.newCase()), opened)
-    }
-
-    @Test
-    fun aNewMessage_carriesTheTrip_andStaysOnScreen() {
-        val vm = CaseViewModel(api, FakeRealtime(sessions), SavedStateHandle(mapOf("booking" to "b1", "trip" to "")))
-        compose.setContent { TransporterTheme { CaseScreen("Zuba to Ganaja", {}, vm) } }
-        compose.runOnIdle { vm.setText("I left my bag") }
-        compose.onNodeWithText("Send").performClick()
-        waitForText("We have your message. We'll notify you when we answer.")
-        compose.onNodeWithText("I left my bag").assertExists()
-        assertEquals(listOf(OpenCaseBody("I left my bag", "b1", "")), api.opened)
-        assertEquals("", vm.state.value.text)
+    fun writingToUs_opensWhatsApp() {
+        api.onSupport = { SupportContacts(whatsapp = "+234 800 000 0000") }
+        compose.setContent { TransporterTheme { SupportScreen({}, SupportViewModel(api)) } }
+        waitForText("Chat with us on WhatsApp")
+        compose.onNodeWithText("Chat with us on WhatsApp").performClick()
+        val sent = shadowOf(compose.activity).nextStartedActivity
+        assertEquals("https://wa.me/2348000000000", sent.dataString)
+        assertEquals("https://wa.me/2348000000000?text=My%20ride", whatsAppLink("+2348000000000", "My ride").toString())
     }
 
     @Test
@@ -82,12 +72,12 @@ class SupportTest {
     }
 
     @Test
-    fun safety_offersContactsAndTheBoardingCode() {
-        compose.setContent { TransporterTheme { SafetyScreen(ride, listOf(TrustedContact("Mum", "08031234567")), {}, { opened += it }) } }
+    fun safety_offersTrustedContacts() {
+        compose.setContent { TransporterTheme { SafetyScreen(ride, listOf(TrustedContact("Mum", "08031234567")), "", {}, { opened += it }) } }
         compose.onNodeWithText("Text my trusted contacts").assertExists()
         compose.onNodeWithText("Trusted contacts").performScrollTo().performClick()
-        compose.onNodeWithText("Boarding code").performScrollTo().performClick()
-        assertEquals(listOf(Routes.TRUSTED_CONTACTS, Routes.booking("b1")), opened)
+        compose.onNodeWithText("Boarding code").assertDoesNotExist()
+        assertEquals(listOf(Routes.TRUSTED_CONTACTS), opened)
         assertTrue(helpMessage(ride).startsWith("I need help."))
     }
 }
