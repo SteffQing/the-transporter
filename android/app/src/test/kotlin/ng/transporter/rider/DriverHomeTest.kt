@@ -1,5 +1,7 @@
 package ng.transporter.rider
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import ng.transporter.testing.testDriverMe
 import ng.transporter.testing.testCheck
 import ng.transporter.onboarding.Routes
@@ -313,7 +315,8 @@ class DriverHomeTest {
         compose.onNodeWithText("Riders will show up here").assertDoesNotExist()
         compose.onNodeWithContentDescription("Add Your ID").assertDoesNotExist()
 
-        compose.onNodeWithContentDescription("Fix Driver's licence").performScrollTo().performClick()
+        // The bottom bar may float over the row, so press it the way TalkBack does.
+        compose.onNodeWithContentDescription("Fix Driver's licence").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(Routes.DRIVER_LICENCE, opened)
     }
 

@@ -90,6 +90,11 @@ jobs:
           cache: gradle
       - name: JVM tests (unit, network, ViewModel, Compose UI via Robolectric)
         run: ./gradlew :app:testDebugUnitTest --stacktrace
+      - name: Show the screens in the log
+        if: always()
+        run: |
+          cd app/build/reports/tests/screens 2>/dev/null || exit 0
+          for f in *.jpg; do echo "SCREEN $f $(base64 -w0 "$f")"; done
       - name: Compile instrumented (emulator) tests
         run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
       - name: Build debug APK
