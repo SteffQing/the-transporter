@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      TRANSPORTER_MAP_PROVIDER: ${{ vars.TRANSPORTER_MAP_PROVIDER || 'openmap' }}
+      TRANSPORTER_MAP_PROVIDER: openmap
     defaults:
       run:
         working-directory: android
