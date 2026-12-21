@@ -101,25 +101,42 @@ What was decided on the way:
 - A driver's account can't be made an admin: an account has one role, and they
   would lose the driver side of the app. They use another email.
 - An admin can't be blocked until a super admin removes them as an admin.
-- Suspending or blocking a driver leaves their published trips up, and people can
-  still book them, until an admin cancels them. The dialog says so.
+- Suspending or blocking a driver leaves their published trips up until an admin
+  cancels them. (Since stage 2 nobody new can book them.)
 - Blocks and suspensions live in `restrictions` with their reasons, also after
   they are lifted. The activity log in stage 2 can build on that.
 - Alert emails stop at 50 a day, because sign-in codes share the same allowance.
 
-## Stage 2: should have
+## Stage 2: should have (done, December 2026)
 
-1. **Cancel and refund one booking**, with a reason, the refund shown before
+1. [x] **Cancel and refund one booking**, with a reason, the refund shown before
    confirming. A cancellation by us always gives back the full fare.
-2. **Activity log**: who approved, rejected, suspended, blocked, cancelled,
+2. [x] **Activity log**: who approved, rejected, suspended, blocked, cancelled,
    refunded or changed a role, on whom, when and why. Written in the same
    database transaction as the action. Nobody can edit or delete it. Super
    admins see all of it; the person page shows what concerns that person.
-3. **Low ratings**: drivers under 4.0 with at least 5 ratings, lowest first.
-4. **Older records**: load more on Trips, money and People, searched on the
-   server. Today Trips stops at 100 and money at 300.
-5. **Download money** as CSV for a date range. Super admin only, and in the log.
+3. [x] **Low ratings**: drivers under 4.0 with at least 5 ratings, lowest first.
+4. [x] **Older records**: load more on Trips, money and People, searched on the
+   server.
+5. [x] **Download money** as CSV for a date range. Super admin only, and in the log.
    Guard against cells that start with `=`, `+`, `-` or `@`.
+
+What was decided on the way:
+
+- A suspended or blocked driver's trips stay up but take no new bookings. Seats
+  people already hold carry on until an admin cancels them.
+- A booking can also be cancelled while the trip is on the road. The driver isn't
+  paid for that passenger.
+- If the refund changed since it was shown, nothing is cancelled and the admin
+  looks again.
+- The log starts with stage 2: earlier actions aren't in it. It holds no account
+  numbers or NINs. Closing an account leaves the entries, but the site no longer
+  shows the reasons, which could say something personal.
+- A money download is logged before the file starts, so one that fails halfway is
+  logged too.
+- Low ratings count only what passengers gave someone for driving.
+- Lists keep the server's order: sorting only the loaded part would mislead.
+  The counts next to the filters on Trips and People are gone for that reason.
 
 ## Stage 3: later
 

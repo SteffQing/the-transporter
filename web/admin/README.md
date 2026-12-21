@@ -10,7 +10,7 @@ src/
   api.ts              types, fetch wrapper, session + token refresh
   auth.ts             passkey and email-code sign-in (admins and super admins)
   push.ts             alerts in this browser (Firebase, loaded only when used)
-  hooks.ts            useApi, useSession, useIsSuper, useMediaQuery
+  hooks.ts            useApi, useList, useSession, useIsSuper, useMediaQuery
   format.ts           naira and date formatting
   components/
     Table.tsx         THE table: the only file that imports @tanstack/react-table
@@ -19,8 +19,8 @@ src/
     SearchBox.tsx     finds anyone, at the top of every page
     restrict.tsx      suspend a driver, block a person
     ui.tsx            Status, Segmented, Sheet, PageHead, PersonLink, ReasonForm, ErrorNote
-  pages/              Overview, Checks, Withdrawals, People, Person, Trips, Admins,
-                      Account, SignIn
+  pages/              Overview, Checks, Withdrawals, People, Person, Trips, Activity,
+                      Admins, Account, SignIn
 public/sw.js          shows alerts, also while the site is closed
 ```
 
@@ -46,7 +46,17 @@ Pages never touch TanStack. They describe columns and pass rows:
 
 You get sorting, search, paging, skeleton rows and an empty state. On phones
 each row turns into a stacked item: `phone: "title" | "detail" | "aside" | "hide"`
-decides where each column goes.
+decides where each column goes. Tables in a `Sheet` take `stacked`: that layout
+on every screen.
+
+Lists that keep growing (trips, people, money, the activity log) load 50 rows at
+a time. Pass `list` instead of `rows` and `loading`; the server searches and
+orders them, and "Load more" gets older rows:
+
+```tsx
+const trips = useList<AdminTrip>("/v1/admin/trips", "trips", (t) => t.id, "status=published");
+<Table list={trips} ... />
+```
 
 ## Roles
 
@@ -56,6 +66,19 @@ hides what a plain admin can't use. Super admins add others on the Admins page
 (on a phone: Account > Admins).
 
 Use `PersonLink` wherever a name is shown, so it opens that person's page.
+
+## Activity log
+
+Every admin action is written down by the server in the same transaction, and
+the database refuses to change or delete an entry. Super admins read all of it
+on the Activity page (on a phone: Account > Activity log); a person's page shows
+what concerns them. A new kind of action needs a name in
+`backend/internal/activity` and words in `pages/Activity.tsx`.
+
+## Older servers
+
+The site deploys by itself and the server is restarted by hand. Something the
+server doesn't know yet says so instead of breaking the page; keep it that way.
 
 ## Alerts
 

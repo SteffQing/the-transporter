@@ -147,6 +147,7 @@ export type TripBooking = {
   no_show_at: string | null;
   no_show_fee_kobo: number; // kept from a no-show's fare; 0 once refunded
   cancel_reason: string | null;
+  admin_refund_kobo?: number | null; // back to them if we cancel now; null when it can't be cancelled
   board: Stop;
   alight: Stop;
 };
@@ -214,6 +215,7 @@ export type PersonDetail = {
   trips: PersonTrip[];
   bookings: PersonBooking[];
   money: Movement[];
+  activity?: Activity[]; // what admins did that concerns them
   ratings: { id: number; stars: number; comment: string; as: "driver" | "passenger"; from_id: string; from_name: string; created_at: string }[];
 };
 
@@ -239,6 +241,35 @@ export type PersonBooking = {
   driver_id: string;
   driver_name: string;
   cancel_reason: string | null;
+  admin_refund_kobo?: number | null; // as in TripBooking
+};
+
+/** One line of the activity log. Actions are listed in backend/internal/activity. */
+export type Activity = {
+  id: number;
+  at: string;
+  admin_id: string;
+  admin_name: string;
+  action: string;
+  person_id: string | null;
+  person_name: string | null;
+  trip_id: string | null;
+  booking_id: string | null;
+  route: string | null;
+  amount_kobo: number | null;
+  detail: string; // the kind of check, the role or the dates
+  reason: string;
+};
+
+export type LowRated = {
+  user_id: string;
+  full_name: string;
+  phone: string | null;
+  plate_number: string;
+  status: Driver["status"];
+  blocked: boolean;
+  rating: number;
+  ratings: number;
 };
 
 export type Admin = { id: string; email: string; full_name: string; role: "admin" | "super_admin"; seen_at: string | null };
@@ -292,6 +323,13 @@ async function refresh(): Promise<boolean> {
   return true;
 }
 
+async function failure(res: Response) {
+  const body = await res.json().catch(() => null);
+  // The site goes live by itself, the server when someone restarts it.
+  const missing = res.status === 404 || res.status === 405;
+  return new ApiError(res.status, body?.error?.message ?? (missing ? "The server is older than this page. Restart it with the latest version to use this." : `Request failed (${res.status})`));
+}
+
 /** JSON request with the access token; refreshes once on 401. `raw` sends a string body untouched. */
 export async function api<T>(path: string, init: { method?: string; body?: unknown; raw?: string } = {}, retried = false): Promise<T> {
   const token = session.get()?.access_token;
@@ -308,10 +346,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     refreshing ??= refresh().finally(() => (refreshing = null));
     if (await refreshing) return api<T>(path, init, true);
   }
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, body?.error?.message ?? `Request failed (${res.status})`);
-  }
+  if (!res.ok) throw await failure(res);
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
@@ -319,6 +354,18 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 export const fileUrl = (checkId: number, name: string) => blobUrl(`/v1/admin/checks/${checkId}/files/${encodeURIComponent(name)}`);
 
 export const photoUrl = (photo: string) => blobUrl(`/v1/photos/${encodeURIComponent(photo)}`);
+
+/** Saves a file from the API. A plain link can't send the token, so it is fetched first. */
+export async function download(path: string, name: string) {
+  const url = await blobUrl(path);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // Safari still reads it after the click
+}
 
 /** An <img> can't send the token, so the file is fetched and shown from memory. Revoke the URL when done. */
 async function blobUrl(path: string, retried = false): Promise<string> {
@@ -329,6 +376,6 @@ async function blobUrl(path: string, retried = false): Promise<string> {
     refreshing ??= refresh().finally(() => (refreshing = null));
     if (await refreshing) return blobUrl(path, true);
   }
-  if (!res.ok) throw new ApiError(res.status, "Couldn't load this file");
+  if (!res.ok) throw await failure(res);
   return URL.createObjectURL(await res.blob());
 }

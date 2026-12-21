@@ -1,13 +1,13 @@
 // Trips drivers have published, newest departure first. Admins mostly watch
-// here; drivers and passengers do the acting in the apps. The one admin
-// action is calling a trip off (a breakdown, a dispute), which refunds
-// every paid passenger.
-import { useMemo, useState } from "react";
+// here; drivers and passengers do the acting in the apps. An admin can call a
+// trip off (a breakdown, a dispute) or take one passenger off it. Both refund
+// in full.
+import { useState } from "react";
 import { api, type AdminTrip, type BookingStatus, type TripBooking, type TripStatus } from "../api";
 import { Table, type Column } from "../components/Table";
 import { ErrorNote, PageHead, PersonLink, ReasonForm, Segmented, Sheet, Status, type Tone } from "../components/ui";
-import { money, when } from "../format";
-import { useApi, useIsSuper } from "../hooks";
+import { money, plural, when } from "../format";
+import { useApi, useIsSuper, useList } from "../hooks";
 
 type Filter = "upcoming" | "in_progress" | "completed" | "cancelled" | "all";
 
@@ -30,8 +30,8 @@ const route = (t: AdminTrip) => {
 };
 
 const columns: Column<AdminTrip>[] = [
-  { key: "route", header: "Route", value: route, phone: "title" },
-  { key: "departs", header: "Departs", value: (t) => t.departure_at, cell: (t) => departs(t.departure_at), sortable: true },
+  { key: "route", header: "Route", value: route, cell: (t) => <span className="cell-text">{route(t)}</span>, phone: "title" },
+  { key: "departs", header: "Departs", value: (t) => t.departure_at, cell: (t) => departs(t.departure_at) },
   { key: "driver", header: "Driver", value: (t) => t.driver_name || "No name", cell: (t) => <PersonLink id={t.driver_id} name={t.driver_name} /> },
   {
     key: "seats",
@@ -39,7 +39,6 @@ const columns: Column<AdminTrip>[] = [
     value: (t) => t.seats_confirmed,
     cell: (t) => `${t.seats_confirmed} of ${t.seats_total}`,
     align: "end",
-    sortable: true,
   },
   {
     key: "status",
@@ -53,27 +52,17 @@ const columns: Column<AdminTrip>[] = [
     value: (t) => t.paid_kobo,
     cell: (t) => money(t.paid_kobo),
     align: "end",
-    sortable: true,
     phone: "aside",
   },
 ];
+// The reason only matters where cancelled trips are listed.
+const withReason: Column<AdminTrip>[] = [...columns.slice(0, -1), { key: "reason", header: "Why cancelled", value: (t) => t.cancel_reason ?? "", phone: "hide" }, columns.at(-1)!];
+
+const filters: Record<Filter, string> = { upcoming: "status=published", in_progress: "status=in_progress", completed: "status=completed", cancelled: "status=cancelled", all: "" };
 
 export function Trips() {
   const [filter, setFilter] = useState<Filter>("upcoming");
-  const trips = useApi<{ trips: AdminTrip[] }>("/v1/admin/trips");
-
-  const all = trips.data?.trips;
-  const match = (t: AdminTrip, f: Filter) => (f === "all" ? true : f === "upcoming" ? t.status === "published" : t.status === f);
-  const rows = useMemo(() => all?.filter((t) => match(t, filter)), [all, filter]);
-  // The reason only matters where cancelled trips are listed.
-  const cols = useMemo<Column<AdminTrip>[]>(
-    () =>
-      filter === "cancelled" || filter === "all"
-        ? [...columns.slice(0, -1), { key: "reason", header: "Why cancelled", value: (t) => t.cancel_reason ?? "", phone: "hide" }, columns.at(-1)!]
-        : columns,
-    [filter],
-  );
-  const count = (f: Filter) => all?.filter((t) => match(t, f)).length;
+  const trips = useList<AdminTrip>("/v1/admin/trips", "trips", (t) => t.id, filters[filter]);
   const [cancelling, setCancelling] = useState<AdminTrip | null>(null);
   const [viewing, setViewing] = useState<AdminTrip | null>(null);
 
@@ -85,8 +74,8 @@ export function Trips() {
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "upcoming", label: "Upcoming", count: count("upcoming") },
-            { value: "in_progress", label: "On the road", count: count("in_progress") },
+            { value: "upcoming", label: "Upcoming" },
+            { value: "in_progress", label: "On the road" },
             { value: "completed", label: "Completed" },
             { value: "cancelled", label: "Cancelled" },
             { value: "all", label: "All" },
@@ -96,12 +85,11 @@ export function Trips() {
       <ErrorNote message={trips.error} onRetry={trips.reload} />
       <Table
         label="Trips"
-        rows={rows}
-        loading={trips.loading}
-        columns={cols}
+        list={trips}
+        pageSize={50}
+        columns={filter === "cancelled" || filter === "all" ? withReason : columns}
         rowKey={(t) => t.id}
         searchPlaceholder="Search by place or driver"
-        initialSort={{ key: "departs", desc: filter !== "upcoming" }}
         actions={(t) => (
           <>
             <button className="ghost" onClick={() => setViewing(t)}>
@@ -122,9 +110,8 @@ export function Trips() {
               : "No trips here yet."
         }
       />
-      <p className="muted small">Showing the latest 100 trips.</p>
       <Sheet open={viewing !== null} title="Bookings" onClose={() => setViewing(null)}>
-        {viewing && <Bookings key={viewing.id} trip={viewing} />}
+        {viewing && <Bookings key={viewing.id} trip={viewing} onChange={trips.reload} />}
       </Sheet>
       <Sheet open={cancelling !== null} title="Cancel this trip?" onClose={() => setCancelling(null)}>
         {cancelling && (
@@ -168,6 +155,36 @@ export function CancelTripForm({ trip, onDone }: {
   );
 }
 
+/** Takes one passenger off a trip, after showing exactly what goes back to them. Used here and on their page. */
+export function CancelBookingForm({ booking: b, onDone }: {
+  booking: { id: string; status: BookingStatus; seats: number; amount_kobo: number; refund_kobo: number; who: string; route: string; board_at: string };
+  onDone: () => void;
+}) {
+  return (
+    <ReasonForm
+      label="Reason (the passenger and the driver can see this)"
+      placeholder="They called to say they are ill."
+      button={b.refund_kobo > 0 ? `Cancel booking and refund ${money(b.refund_kobo)}` : "Cancel booking"}
+      onSubmit={async (reason) => {
+        await api(`/v1/admin/bookings/${b.id}/cancel`, { body: { reason, refund_kobo: b.refund_kobo } });
+        onDone();
+      }}
+    >
+      <p>
+        {b.who}, {plural(b.seats, "seat")}. {b.route}, {departs(b.board_at)}.
+      </p>
+      <p>
+        {b.refund_kobo === 0
+          ? "They haven't paid, so there is nothing to refund."
+          : b.status === "confirmed"
+            ? `They get back the full fare, ${money(b.refund_kobo)}, and the driver isn't paid for them. It is theirs to withdraw, and a super admin approves that withdrawal as usual.`
+            : `They have sent ${money(b.refund_kobo)} of ${money(b.amount_kobo)} so far. All of it goes back to them.`}{" "}
+        We tell them and the driver. This can't be undone.
+      </p>
+    </ReasonForm>
+  );
+}
+
 export const bookingText: Record<BookingStatus, [string, Tone]> = {
   pending: ["Waiting for driver", "wait"],
   approved: ["Approved, not paid", "wait"],
@@ -191,12 +208,14 @@ function bookingNote(b: TripBooking) {
   return "";
 }
 
-/** Everyone on a trip. The one action: give a no-show their fee back after a dispute. */
-function Bookings({ trip }: { trip: AdminTrip }) {
+/** Everyone on a trip. Take one off, or give a no-show their fee back after a dispute. */
+function Bookings({ trip, onChange }: { trip: AdminTrip; onChange: () => void }) {
   const isSuper = useIsSuper();
   const bookings = useApi<{ bookings: TripBooking[] }>(`/v1/admin/trips/${trip.id}/bookings`);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<TripBooking | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
   async function refundFee(b: TripBooking) {
     setBusy(b.id);
@@ -211,14 +230,39 @@ function Bookings({ trip }: { trip: AdminTrip }) {
     }
   }
 
+  if (cancelling) {
+    return (
+      <>
+        <button className="ghost back" onClick={() => setCancelling(null)}>Back to all bookings</button>
+        <CancelBookingForm
+          booking={{
+            ...cancelling,
+            who: cancelling.passenger_name,
+            route: `${cancelling.board.name} to ${cancelling.alight.name}`,
+            board_at: cancelling.board.at,
+            refund_kobo: cancelling.admin_refund_kobo ?? 0,
+          }}
+          onDone={() => {
+            setCancelling(null);
+            setDone("Booking cancelled.");
+            bookings.reload();
+            onChange();
+          }}
+        />
+      </>
+    );
+  }
+
   return (
     <>
       <p className="muted small">
         {route(trip)}, {departs(trip.departure_at)}
       </p>
+      {done && <p className="toast" role="status">{done}</p>}
       <ErrorNote message={error ?? bookings.error} onRetry={bookings.reload} />
       <Table
         label="Bookings"
+        stacked
         rows={bookings.data?.bookings}
         loading={bookings.loading}
         rowKey={(b) => b.id}
@@ -235,13 +279,13 @@ function Bookings({ trip }: { trip: AdminTrip }) {
           { key: "fare", header: "Fare", value: (b) => b.amount_kobo, cell: (b) => money(b.amount_kobo), align: "end", phone: "aside" },
         ]}
         actions={(b) =>
-          isSuper &&
-          b.status === "no_show" &&
-          b.no_show_fee_kobo > 0 && (
+          typeof b.admin_refund_kobo === "number" ? (
+            <button className="ghost danger" onClick={() => (setDone(null), setCancelling(b))}>Cancel booking</button>
+          ) : isSuper && b.status === "no_show" && b.no_show_fee_kobo > 0 ? (
             <button className="ghost" onClick={() => refundFee(b)} disabled={busy === b.id}>
               Refund the {money(b.no_show_fee_kobo)} fee
             </button>
-          )
+          ) : null
         }
         empty="Nobody has asked to join this trip."
       />

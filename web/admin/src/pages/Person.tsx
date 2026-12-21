@@ -1,5 +1,5 @@
 // One person: who they are, what was checked, what they drove, booked, paid and
-// were paid, and the two things an admin can do about them.
+// were paid, what admins did about them, and what an admin can do now.
 import { useEffect, useState } from "react";
 import { api, photoUrl, type PersonBooking, type PersonDetail, type PersonTrip } from "../api";
 import { BlockForm, SuspendForm } from "../components/restrict";
@@ -10,7 +10,8 @@ import { useApi } from "../hooks";
 import { checkText } from "./Checks";
 import { movementColumns } from "./Overview";
 import { driverText, driverTone } from "./People";
-import { bookingText, CancelTripForm, departs, tripText } from "./Trips";
+import { activityColumns } from "./Activity";
+import { bookingText, CancelBookingForm, CancelTripForm, departs, tripText } from "./Trips";
 
 const checkStatus: Record<PersonDetail["checks"][number]["status"], [string, Tone]> = {
   submitted: ["Waiting for review", "wait"],
@@ -42,11 +43,14 @@ const bookingColumns: Column<PersonBooking>[] = [
   { key: "fare", header: "Fare", value: (b) => b.amount_kobo, cell: (b) => money(b.amount_kobo), align: "end", phone: "aside" },
 ];
 
+// The person is only worth naming when it was about someone else, such as the driver of their trip.
+const actionColumns = (id: string) => activityColumns((a) => a.person_id !== id);
+
 const moneyColumns = movementColumns.filter((c) => c.key !== "who");
 
 export function Person({ id }: { id: string }) {
   const { data: p, error, reload } = useApi<PersonDetail>(`/v1/admin/people/${encodeURIComponent(id)}`);
-  const [sheet, setSheet] = useState<"block" | "suspend" | PersonTrip | null>(null);
+  const [sheet, setSheet] = useState<"block" | "suspend" | { trip: PersonTrip } | { booking: PersonBooking } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,7 +109,7 @@ export function Person({ id }: { id: string }) {
 
       <div className="row person-actions">
         {p.driver?.status === "suspended" && (
-          <button disabled={busy} onClick={() => undo(`/v1/admin/drivers/${p.id}/approve`, "Suspension lifted. They can publish trips again.")}>Lift suspension</button>
+          <button disabled={busy} onClick={() => undo(`/v1/admin/drivers/${p.id}/approve`, "Suspension lifted. They can publish trips and take new passengers again.")}>Lift suspension</button>
         )}
         {p.driver && p.driver.status !== "suspended" && <button className="ghost danger" onClick={() => open("suspend")}>Suspend driver</button>}
         {p.blocked && <button disabled={busy} onClick={() => undo(`/v1/admin/people/${p.id}/unblock`, "Unblocked. They can use the app again.")}>Unblock</button>}
@@ -215,7 +219,7 @@ export function Person({ id }: { id: string }) {
             pageSize={10}
             actions={(t) =>
               t.status === "published" || t.status === "in_progress" ? (
-                <button className="ghost danger" onClick={() => open(t)}>Cancel trip</button>
+                <button className="ghost danger" onClick={() => open({ trip: t })}>Cancel trip</button>
               ) : null
             }
             empty="They haven't published a trip yet."
@@ -225,7 +229,19 @@ export function Person({ id }: { id: string }) {
 
       <section className="section">
         <h2>Bookings they made</h2>
-        <Table label="Bookings they made" rows={p.bookings} columns={bookingColumns} rowKey={(b) => b.id} pageSize={10} empty="They haven't booked a seat yet." />
+        <Table
+          label="Bookings they made"
+          rows={p.bookings}
+          columns={bookingColumns}
+          rowKey={(b) => b.id}
+          pageSize={10}
+          actions={(b) =>
+            typeof b.admin_refund_kobo === "number" ? (
+              <button className="ghost danger" onClick={() => open({ booking: b })}>Cancel booking</button>
+            ) : null
+          }
+          empty="They haven't booked a seat yet."
+        />
       </section>
 
       <section className="section">
@@ -236,15 +252,29 @@ export function Person({ id }: { id: string }) {
         <Table label="Money in and out" rows={p.money} columns={moneyColumns} rowKey={(m) => m.id} pageSize={10} empty="No money has moved yet." />
       </section>
 
+      {p.activity && (
+        <section className="section">
+          <h2>What admins did</h2>
+          <Table label="What admins did" rows={p.activity} columns={actionColumns(p.id)} rowKey={(a) => String(a.id)} pageSize={10} empty="Nothing yet." />
+        </section>
+      )}
+
       <Sheet
         open={sheet !== null}
-        title={sheet === "block" ? `Block ${name}?` : sheet === "suspend" ? `Suspend ${name}?` : "Cancel this trip?"}
+        title={sheet === "block" ? `Block ${name}?` : sheet === "suspend" ? `Suspend ${name}?` : sheet && "booking" in sheet ? "Cancel this booking?" : "Cancel this trip?"}
         onClose={() => setSheet(null)}
       >
         {sheet === "block" && <BlockForm id={p.id} onDone={() => finish("Blocked.")} />}
-        {sheet === "suspend" && <SuspendForm id={p.id} onDone={() => finish("Suspended. They can't publish trips.")} />}
-        {sheet !== null && typeof sheet === "object" && (
-          <CancelTripForm key={sheet.id} trip={{ ...sheet, driver_name: name }} onDone={() => finish("Trip cancelled. Refunds are ready for the passengers to withdraw.")} />
+        {sheet === "suspend" && <SuspendForm id={p.id} onDone={() => finish("Suspended. They can't publish trips or take new passengers.")} />}
+        {typeof sheet === "object" && sheet && "booking" in sheet && (
+          <CancelBookingForm
+            key={sheet.booking.id}
+            booking={{ ...sheet.booking, who: name, refund_kobo: sheet.booking.admin_refund_kobo ?? 0 }}
+            onDone={() => finish("Booking cancelled.")}
+          />
+        )}
+        {typeof sheet === "object" && sheet && "trip" in sheet && (
+          <CancelTripForm key={sheet.trip.id} trip={{ ...sheet.trip, driver_name: name }} onDone={() => finish("Trip cancelled. Refunds are ready for the passengers to withdraw.")} />
         )}
       </Sheet>
     </>

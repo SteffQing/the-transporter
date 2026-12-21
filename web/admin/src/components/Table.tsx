@@ -13,7 +13,7 @@ import {
   type SortingState,
 } from "@tanstack/react-table";
 import { useMemo, useState, type ReactNode } from "react";
-import { useMediaQuery } from "../hooks";
+import { useMediaQuery, type List } from "../hooks";
 
 export type Column<T> = {
   key: string;
@@ -34,7 +34,12 @@ export type Column<T> = {
 };
 
 export type TableProps<T> = {
-  rows: T[] | null | undefined;
+  rows?: T[] | null;
+  /**
+   * A list too long to load at once (useList), instead of rows and loading. The
+   * server searches and orders it, and a "Load more" button replaces the pages.
+   */
+  list?: List<T>;
   columns: Column<T>[];
   rowKey: (row: T) => string;
   loading?: boolean;
@@ -46,25 +51,44 @@ export type TableProps<T> = {
   initialSort?: { key: string; desc?: boolean };
   /** Buttons for a row (approve, edit...). Rendered last on desktop, under the row on phones. */
   actions?: (row: T) => ReactNode;
+  /** The phone layout on every screen, for tables in a Sheet: it is as narrow as a phone. */
+  stacked?: boolean;
   /** Accessible name for the table. */
   label: string;
 };
 
+const MORE = 50;
+// One array for "nothing yet": a new one on every render makes the table reset itself forever.
+const NONE: unknown[] = [];
+
 export function Table<T>({
-  rows,
+  rows: allRows,
+  list,
   columns,
   rowKey,
-  loading,
+  loading: rowsLoading,
   empty,
   searchPlaceholder,
   pageSize = 25,
   initialSort,
   actions,
   label,
+  stacked,
 }: TableProps<T>) {
-  const phone = useMediaQuery("(max-width: 720px)");
+  const phone = useMediaQuery("(max-width: 720px)") || !!stacked;
   const [sorting, setSorting] = useState<SortingState>(initialSort ? [{ id: initialSort.key, desc: !!initialSort.desc }] : []);
-  const [search, setSearch] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
+  const [shown, setShown] = useState(pageSize); // lists only
+  const [search, setSearch] = list ? [list.q, list.setQ] : [localSearch, setLocalSearch];
+  const loading = list ? list.loading : rowsLoading;
+  const rows = useMemo(() => (list ? list.rows?.slice(0, shown) : allRows), [list?.rows, shown, allRows]);
+  const hasMore = !!list?.rows && (list.rows.length > shown || list.more);
+
+  function more() {
+    if (!list?.rows) return;
+    if (list.more && list.rows.length < shown + MORE) list.loadMore();
+    setShown(shown + MORE);
+  }
 
   const defs = useMemo<ColumnDef<T>[]>(
     () =>
@@ -72,16 +96,16 @@ export function Table<T>({
         id: c.key,
         header: c.header,
         accessorFn: c.value,
-        enableSorting: !!c.sortable,
+        enableSorting: !!c.sortable && !list, // sorting half a list would mislead
         cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : String(ctx.getValue() ?? "")),
       })),
-    [columns],
+    [columns, !list],
   );
 
   const table = useReactTable({
-    data: rows ?? [],
+    data: (rows ?? NONE) as T[],
     columns: defs,
-    state: { sorting, globalFilter: search },
+    state: { sorting, globalFilter: list ? "" : search },
     onSortingChange: setSorting,
     onGlobalFilterChange: setSearch,
     globalFilterFn: "includesString",
@@ -90,7 +114,7 @@ export function Table<T>({
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize } },
+    initialState: { pagination: { pageSize: list ? Number.MAX_SAFE_INTEGER : pageSize } },
   });
 
   const meta = (id: string) => columns.find((c) => c.key === id)!;
@@ -99,7 +123,7 @@ export function Table<T>({
   const pages = table.getPageCount();
 
   return (
-    <div className="table">
+    <div className="table" aria-busy={loading || undefined}>
       {searchPlaceholder && (
         <input
           className="table-search"
@@ -114,7 +138,7 @@ export function Table<T>({
       {showSkeleton ? (
         <SkeletonRows count={phone ? 4 : 6} />
       ) : pageRows.length === 0 ? (
-        <div className="table-empty">{search ? `Nothing matches "${search}".` : empty}</div>
+        <div className="table-empty">{list && loading ? "Looking..." : search ? `Nothing matches "${search}".` : empty}</div>
       ) : phone ? (
         <ul className="table-list" aria-label={label}>
           {pageRows.map((row) => {
@@ -196,6 +220,11 @@ export function Table<T>({
         </div>
       )}
 
+      {hasMore && (
+        <button className="secondary table-more" onClick={more} disabled={loading}>
+          {loading ? "Loading..." : "Load more"}
+        </button>
+      )}
       {pages > 1 && (
         <div className="table-pager">
           <button onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>

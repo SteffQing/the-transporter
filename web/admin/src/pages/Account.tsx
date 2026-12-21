@@ -37,11 +37,18 @@ export function Account() {
       <Alerts isSuper={isSuper} />
 
       {isSuper && (
-        <section className="section account-admins">
-          <h2>Admins</h2>
-          <p className="muted">Add people to this site, change what they can do, or remove them.</p>
-          <Link href="/admins" className="button-link">See admins</Link>
-        </section>
+        <div className="account-admins">
+          <section className="section">
+            <h2>Activity log</h2>
+            <p className="muted">What every admin did, to whom, when and why.</p>
+            <Link href="/activity" className="button-link">See the log</Link>
+          </section>
+          <section className="section">
+            <h2>Admins</h2>
+            <p className="muted">Add people to this site, change what they can do, or remove them.</p>
+            <Link href="/admins" className="button-link">See admins</Link>
+          </section>
+        </div>
       )}
 
       <section className="section">

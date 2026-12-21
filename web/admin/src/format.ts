@@ -11,10 +11,22 @@ const timeFmt = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-d
 
 export const day = (iso: string) => dayFmt.format(new Date(iso));
 
-/** "Today, 2:14 pm" or "12 Nov". */
+const yearFmt = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" });
+const isoFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }); // 2026-12-21
+
+/** The day in Lagos, as a date input wants it: "2026-12-21". */
+export const isoDay = (d: Date) => isoFmt.format(d);
+
+/** "12 Nov", or "12 Nov 2025" in another year. */
+export function date(iso: string) {
+  const d = new Date(iso);
+  return (isoDay(d).slice(0, 4) === isoDay(new Date()).slice(0, 4) ? dayFmt : yearFmt).format(d);
+}
+
+/** "Today, 2:14 pm", "12 Nov", or "12 Nov 2025" in another year. */
 export function when(iso: string) {
   const d = new Date(iso);
-  return dayFmt.format(d) === dayFmt.format(new Date()) ? `Today, ${timeFmt.format(d)}` : dayFmt.format(d);
+  return isoDay(d) === isoDay(new Date()) ? `Today, ${timeFmt.format(d)}` : date(iso);
 }
 
 export const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString("en-NG")} ${n === 1 ? one : many}`;

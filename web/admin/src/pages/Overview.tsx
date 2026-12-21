@@ -2,14 +2,14 @@
 // decision, the last two weeks, then every naira in and out.
 // There are no wallets: money arrives per booking and leaves as a refund or
 // a driver payout, so the movements list is the whole story.
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
-import { api, type Movement, type Overview as Data } from "../api";
+import { api, download, type Movement, type Overview as Data } from "../api";
 import { DayStrip } from "../components/DayStrip";
 import { Table, type Column } from "../components/Table";
-import { ErrorNote, PersonLink, Status, type Tone } from "../components/ui";
-import { money, plural, when } from "../format";
-import { useApi, useIsSuper } from "../hooks";
+import { ErrorNote, PersonLink, Sheet, Status, type Tone } from "../components/ui";
+import { isoDay, money, plural, when } from "../format";
+import { useApi, useIsSuper, useList } from "../hooks";
 
 const today = new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Lagos" });
 
@@ -56,7 +56,8 @@ export const movementColumns: Column<Movement>[] = [
 export function Overview() {
   const { data, error, reload } = useApi<Data>("/v1/admin/overview");
   const isSuper = useIsSuper();
-  const moves = useApi<{ movements: Movement[] }>("/v1/admin/money");
+  const moves = useList<Movement>("/v1/admin/money", "movements", (m) => m.id);
+  const [downloading, setDownloading] = useState(false);
   const [retrying, setRetrying] = useState<number | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -108,16 +109,17 @@ export function Overview() {
       </section>
 
       <section className="section" id="money">
-        <h2>Money in and out</h2>
+        <div className="section-head">
+          <h2>Money in and out</h2>
+          {isSuper && <button className="ghost" onClick={() => setDownloading(true)}>Download</button>}
+        </div>
         <ErrorNote message={retryError ?? moves.error} onRetry={moves.error ? moves.reload : undefined} />
         <Table
           label="Money in and out"
-          rows={moves.data?.movements}
-          loading={moves.loading}
+          list={moves}
           columns={movementColumns}
           rowKey={(r) => r.id}
           searchPlaceholder="Search by person"
-          initialSort={{ key: "when", desc: true }}
           actions={(r) =>
             isSuper && r.status === "failed" ? (
               <button className="secondary" onClick={() => retry(r)} disabled={retrying === r.transfer_id}>
@@ -129,7 +131,51 @@ export function Overview() {
           pageSize={10}
         />
       </section>
+      <Sheet open={downloading} title="Download money" onClose={() => setDownloading(false)}>
+        {downloading && <DownloadForm onDone={() => setDownloading(false)} />}
+      </Sheet>
     </div>
+  );
+}
+
+/** Everything in the list between two days, as a file for a spreadsheet. */
+function DownloadForm({ onDone }: { onDone: () => void }) {
+  const today = isoDay(new Date());
+  const [from, setFrom] = useState(today.slice(0, 8) + "01");
+  const [to, setTo] = useState(today);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await download(`/v1/admin/money.csv?from=${from}&to=${to}`, `transporter-money-${from}-to-${to}.csv`);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That didn't work.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={submit}>
+      <p>Every booking payment, refund and payout between these days, in naira. It opens in Excel or Google Sheets.</p>
+      <div className="form-row">
+        <label>
+          First day
+          <input type="date" required max={to} value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label>
+          Last day
+          <input type="date" required min={from} max={today} value={to} onChange={(e) => setTo(e.target.value)} />
+        </label>
+      </div>
+      <p className="muted small">The file has people's names and emails, so keep it safe. The activity log will say you downloaded it.</p>
+      <ErrorNote message={error} />
+      <button className="big" disabled={busy}>{busy ? "Preparing the file..." : "Download"}</button>
+    </form>
   );
 }
 

@@ -35,11 +35,16 @@ export function Shell({ children }: { children: ReactNode }) {
             {t.label}
           </Link>
         ))}
-        {/* Five tabs is all a phone has room for: there, these two are under Account. */}
+        {/* Five tabs is all a phone has room for: there, these are under Account. */}
         {isSuper && (
-          <Link href="/admins" className="nav-link nav-wide" aria-current={current("/admins")}>
-            Admins
-          </Link>
+          <>
+            <Link href="/activity" className="nav-link nav-wide" aria-current={current("/activity")}>
+              Activity
+            </Link>
+            <Link href="/admins" className="nav-link nav-wide" aria-current={current("/admins")}>
+              Admins
+            </Link>
+          </>
         )}
         <Link href="/account" className="nav-link nav-wide nav-last" aria-current={current("/account")}>
           Account

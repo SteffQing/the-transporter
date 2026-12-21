@@ -10,6 +10,7 @@ import { signOut } from "./auth";
 import { Shell } from "./components/Shell";
 import { useSession } from "./hooks";
 import { Account } from "./pages/Account";
+import { Activity } from "./pages/Activity";
 import { Admins } from "./pages/Admins";
 import { Checks } from "./pages/Checks";
 import { Overview } from "./pages/Overview";
@@ -52,6 +53,7 @@ function App() {
         <Route path="/people" component={People} />
         <Route path="/people/:id">{(p) => <Person key={p.id} id={p.id} />}</Route>
         <Route path="/trips" component={Trips} />
+        {session.role === "super_admin" && <Route path="/activity" component={Activity} />}
         {session.role === "super_admin" && <Route path="/admins" component={Admins} />}
         <Route path="/account" component={Account} />
         <Route>

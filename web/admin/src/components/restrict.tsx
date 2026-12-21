@@ -16,7 +16,7 @@ function ComingTrips({ p }: { p: PersonDetail }) {
   if (!trips.length) return <p>They have no upcoming trips.</p>;
   return (
     <div className="affected">
-      <strong>{plural(trips.length, "upcoming trip")} will stay up, and people can still book {trips.length === 1 ? "it" : "them"}:</strong>
+      <strong>{plural(trips.length, "upcoming trip")} will stay up, but nobody new can book {trips.length === 1 ? "it" : "them"}:</strong>
       <ul>
         {trips.map((t) => (
           <li key={t.id}>
@@ -24,7 +24,9 @@ function ComingTrips({ p }: { p: PersonDetail }) {
           </li>
         ))}
       </ul>
-      <p className="small">Cancel any that shouldn't go from their page. That refunds the passengers.</p>
+      <p className="small">
+        People who already have a seat keep it, and can still pay for it. If a trip shouldn't go, cancel it from their page: that refunds everyone.
+      </p>
     </div>
   );
 }
@@ -71,7 +73,7 @@ export function SuspendForm({ id, onDone }: { id: string; onDone: () => void }) 
         onDone();
       }}
     >
-      <p>They can't publish new trips until someone lifts it. They can still book seats and withdraw their money.</p>
+      <p>They can't publish trips or take new passengers until someone lifts it. They can still book seats and withdraw their money.</p>
       <ComingTrips p={p} />
     </ReasonForm>
   );
@@ -91,7 +93,7 @@ export function BlockForm({ id, onDone }: { id: string; onDone: () => void }) {
       }}
     >
       <p>
-        They can't book, publish trips or become a driver. The app tells them to contact support. They can still withdraw money that is
+        They can't book, publish trips, take new passengers or become a driver. The app tells them to contact support. They can still withdraw money that is
         theirs.
       </p>
       <ComingBookings p={p} />
