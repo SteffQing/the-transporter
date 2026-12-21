@@ -104,7 +104,7 @@ class AccountTest {
     fun support_showsOnlyTheContactsWeHave() {
         api.onSupport = { SupportContacts(email = "help@example.com") }
         val vm = SupportViewModel(api)
-        compose.setContent { TransporterTheme { SupportScreen({}, vm) } }
+        compose.setContent { TransporterTheme { SupportScreen(emptyList(), emptyList(), {}, {}, vm) } }
         waitForText("help@example.com")
         compose.onNodeWithText("WhatsApp").assertDoesNotExist()
     }

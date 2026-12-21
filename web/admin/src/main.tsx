@@ -11,6 +11,7 @@ import { Overview } from "./pages/Overview";
 import { People } from "./pages/People";
 import { Checks } from "./pages/Checks";
 import { SignIn } from "./pages/SignIn";
+import { Support } from "./pages/Support";
 import { Trips } from "./pages/Trips";
 import { Withdrawals } from "./pages/Withdrawals";
 
@@ -26,6 +27,7 @@ function App() {
         <Route path="/" component={Overview} />
         <Route path="/checks" component={Checks} />
         <Route path="/withdrawals" component={Withdrawals} />
+        <Route path="/support" component={Support} />
         <Route path="/people" component={People} />
         <Route path="/trips" component={Trips} />
         <Route>

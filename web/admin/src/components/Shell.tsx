@@ -8,6 +8,7 @@ const tabs = [
   { href: "/", label: "Overview" },
   { href: "/checks", label: "Checks" },
   { href: "/withdrawals", label: "Withdrawals" },
+  { href: "/support", label: "Support" },
   { href: "/people", label: "People" },
   { href: "/trips", label: "Trips" },
 ];

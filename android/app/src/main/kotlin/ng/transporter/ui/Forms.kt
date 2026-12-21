@@ -62,6 +62,8 @@ fun AppTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     hint: String? = null,
     problem: String? = null,
+    /** Room for a longer message that wraps. */
+    long: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -82,12 +84,12 @@ fun AppTextField(
             value = value,
             onValueChange = onValueChange,
             enabled = enabled,
-            singleLine = true,
+            singleLine = !long,
             textStyle = TText.body.copy(color = TColor.text),
             cursorBrush = SolidColor(TColor.primary),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             interactionSource = interaction,
-            modifier = Modifier.fillMaxWidth().height(TTouch.primaryButton)
+            modifier = Modifier.fillMaxWidth().height(if (long) TTouch.primaryButton * 2 else TTouch.primaryButton)
                 .testTag("field:$label")
                 .semantics { contentDescription = label },
             decorationBox = { inner ->
@@ -95,8 +97,9 @@ fun AppTextField(
                     Modifier.fillMaxSize()
                         .background(TColor.background, RoundedCornerShape(TRadius.card))
                         .border(TSize.outline, borderColor, RoundedCornerShape(TRadius.card))
-                        .padding(horizontal = TSpace.md),
-                    contentAlignment = Alignment.CenterStart,
+                        .padding(horizontal = TSpace.md)
+                        .then(if (long) Modifier.padding(vertical = TSpace.sm) else Modifier),
+                    contentAlignment = if (long) Alignment.TopStart else Alignment.CenterStart,
                 ) {
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
                         Text(placeholder, style = TText.body.copy(color = TColor.textMuted))

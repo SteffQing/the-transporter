@@ -44,12 +44,17 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
 import ng.transporter.account.AccountDetailsScreen
+import ng.transporter.account.CaseScreen
+import ng.transporter.account.CasesScreen
 import ng.transporter.account.EmergencyNumbersScreen
+import ng.transporter.account.HelpScreen
 import ng.transporter.account.NotificationsScreen
 import ng.transporter.account.PaymentScreen
 import ng.transporter.account.SafetyScreen
 import ng.transporter.account.SettingsScreen
 import ng.transporter.account.SupportScreen
+import ng.transporter.account.TrustedContactsScreen
+import ng.transporter.account.TrustedContactsViewModel
 import ng.transporter.booking.BookingScreen
 import ng.transporter.booking.RideDetailsScreen
 import ng.transporter.driver.DriverTripScreen
@@ -515,11 +520,37 @@ private fun AppNavHost(
         composable(Routes.NOTIFICATIONS) {
             NotificationsScreen(onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
         }
-        composable(Routes.ACCOUNT_SUPPORT) { SupportScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.ACCOUNT_SUPPORT) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val home by dashboardVm.state.collectAsState()
+            SupportScreen(home.bookings, home.driverTrips, onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
+        }
+        composable(Routes.HELP) { HelpScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.CASES) { CasesScreen(onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) }) }
+        composable(Routes.CASE_PATTERN, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+            CaseScreen(about = null, onBack = { nav.popBackStack() })
+        }
+        composable(
+            Routes.NEW_CASE_PATTERN,
+            arguments = listOf("booking", "trip").map { navArgument(it) { type = NavType.StringType; defaultValue = "" } },
+        ) { entry ->
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val home by dashboardVm.state.collectAsState()
+            val booking = home.bookings.firstOrNull { it.id == entry.arguments?.getString("booking") }
+            val trip = home.driverTrips.firstOrNull { it.id == entry.arguments?.getString("trip") }
+            CaseScreen(
+                about = booking?.let { "${it.board.place} to ${it.alight.place}" } ?: trip?.title,
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable(Routes.TRUSTED_CONTACTS) { TrustedContactsScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.ACCOUNT_SAFETY) {
             val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
             val home by dashboardVm.state.collectAsState()
-            SafetyScreen(home.nextTrip, onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
+            val trusted: TrustedContactsViewModel = hiltViewModel()
+            val people by trusted.state.collectAsState()
+            LaunchedEffect(Unit) { trusted.load() } // they may have just added someone
+            SafetyScreen(home.nextTrip, people.contacts, onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
         }
         composable(Routes.EMERGENCY_NUMBERS) { EmergencyNumbersScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.ACCOUNT_SETTINGS) {

@@ -144,6 +144,22 @@ export type TripBooking = {
   alight: Stop;
 };
 
+/** A conversation someone started from Support in the app. */
+export type Case = {
+  id: number;
+  status: "open" | "closed";
+  about: string | null; // the route, when it is about a ride
+  last_message: string;
+  last_from_us: boolean;
+  updated_at: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+};
+
+export type CaseThread = { case: Case; messages: { id: number; from_us: boolean; body: string; created_at: string }[] };
+
 export type CheckKind = "nin" | "licence" | "vehicle";
 
 export type Check = {

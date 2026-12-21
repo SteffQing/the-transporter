@@ -69,6 +69,7 @@ var copyFor = map[string]words{
 	"trip.completed":       {"Trip complete", "How was it? Open the app to rate it."},
 	"trip.cancelled":       {"Trip cancelled", "This trip isn't going. Anything you paid is yours to withdraw."},
 	"withdrawal.sent":      {"Your money was sent", "Your withdrawal is on its way to your bank."},
+	"support.replied":      {"We answered your message", "Open Support to read it."},
 	"withdrawal.sent_back": {"Check your withdrawal", "We couldn't approve it yet. Open Refunds and payouts to see why."},
 }
 

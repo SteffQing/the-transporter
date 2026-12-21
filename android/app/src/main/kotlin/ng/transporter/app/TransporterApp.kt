@@ -16,6 +16,8 @@ import ng.transporter.network.TransporterApi
 import ng.transporter.onboarding.IntroStore
 import ng.transporter.onboarding.PrefsIntroStore
 import ng.transporter.push.FirebasePushTokens
+import ng.transporter.account.PrefsTrustedContacts
+import ng.transporter.account.TrustedContacts
 import ng.transporter.push.PushRegistrar
 import ng.transporter.push.ServerPushRegistrar
 import ng.transporter.push.createPushChannels
@@ -53,6 +55,9 @@ object AppModule {
 
     @Provides @Singleton
     fun currentPlaceCache(@ApplicationContext context: Context): CurrentPlaceCache = PrefsCurrentPlaceCache(context)
+
+    @Provides
+    fun trustedContacts(@ApplicationContext context: Context): TrustedContacts = PrefsTrustedContacts(context)
 
     @Provides @Singleton
     fun pushRegistrar(@ApplicationContext context: Context, api: TransporterApi, sessions: SessionStore): PushRegistrar =

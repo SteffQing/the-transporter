@@ -52,6 +52,7 @@ class PushTest {
         assertEquals(Routes.driverRequests("t1"), routeFor("booking.requested", "b1", "t1"))
         assertEquals(Routes.booking("b1"), routeFor("booking.approved", "b1", null))
         assertEquals(Routes.MONEY_HISTORY, routeFor("withdrawal.sent_back", null, null))
+        assertEquals(Routes.CASES, routeFor("support.replied", null, null))
         assertNull(routeFor("booking.confirmed", "b1", "t1"))
         assertNull(routeFor("booking.approved", " ", null))
         assertNull(routeFor(null, null, null))
