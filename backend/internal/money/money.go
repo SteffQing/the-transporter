@@ -55,6 +55,35 @@ type Service struct {
 	notify   Notifier
 }
 
+// UnlockAccounts turns account numbers that were saved encrypted into plain
+// ones. Run it when the server starts; once they are done it finds nothing.
+func (s *Service) UnlockAccounts(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `SELECT user_id::text, account_enc FROM bank_accounts WHERE account_number IS NULL AND account_enc IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	type locked struct {
+		UserID string
+		Enc    []byte
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[locked])
+	if err != nil {
+		return err
+	}
+	for _, l := range list {
+		number, err := s.box.Open(l.Enc)
+		if err != nil {
+			slog.Error("money: a saved account number can't be read; they need to add it again", "user", l.UserID, "err", err)
+			continue
+		}
+		// updated_at stays: it is the same account, so approvals still stand.
+		if _, err := s.pool.Exec(ctx, `UPDATE bank_accounts SET account_number = $2, account_enc = NULL WHERE user_id = $1 AND account_enc = $3`, l.UserID, number, l.Enc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func NewService(pool *pgxpool.Pool, p payment.Provider, box *secret.Box, rates pricing.Rates) *Service {
 	return &Service{pool: pool, provider: p, box: box, rates: rates}
 }
@@ -136,17 +165,13 @@ func (s *Service) SetBankAccount(ctx context.Context, userID, bankCode, acct str
 		return BankAccount{}, &httpx.Error{Status: http.StatusUnprocessableEntity, Code: "name_mismatch",
 			Message: "this account is in the name " + holder + ". Use an account in your own name."}
 	}
-	enc, err := s.box.Seal(acct)
-	if err != nil {
-		return BankAccount{}, err
-	}
 	// Saving an account sends nothing: the person withdraws when they want to.
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
+		if _, err := tx.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_number, last4, account_name)
 			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (user_id) DO UPDATE SET bank_code = EXCLUDED.bank_code, bank_name = EXCLUDED.bank_name,
-				account_enc = EXCLUDED.account_enc, last4 = EXCLUDED.last4, account_name = EXCLUDED.account_name, updated_at = now()`,
-			userID, bankCode, bankName, enc, acct[6:], holder); err != nil {
+				account_number = EXCLUDED.account_number, account_enc = NULL, last4 = EXCLUDED.last4, account_name = EXCLUDED.account_name, updated_at = now()`,
+			userID, bankCode, bankName, acct, acct[6:], holder); err != nil {
 			return err
 		}
 		// Approval was for the old account. Anything not with the bank yet is checked again.
@@ -587,9 +612,9 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 			return err
 		}
 		var bankCode, name string
-		var enc []byte
-		err = tx.QueryRow(ctx, `SELECT bank_code, account_name, account_enc FROM bank_accounts WHERE user_id = $1`, userID).
-			Scan(&bankCode, &name, &enc)
+		var acct *string
+		err = tx.QueryRow(ctx, `SELECT bank_code, account_name, account_number FROM bank_accounts WHERE user_id = $1`, userID).
+			Scan(&bankCode, &name, &acct)
 		if db.IsNoRows(err) {
 			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'ready', approved_at = NULL, approved_by = NULL WHERE id = $1`, id)
 			return err
@@ -597,14 +622,13 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		if err != nil {
 			return err
 		}
-		acct, err := s.box.Open(enc)
-		if err != nil {
+		if acct == nil {
 			// Recorded as a failure so one unreadable account can't hold up the queue.
-			return failed("saved bank account can't be read: " + err.Error())
+			return failed("saved bank account can't be read; they need to add it again")
 		}
 		narration := map[string]string{"refund": "Transporter refund", "payout": "Transporter trip payout"}[kind]
 		pref, sendErr := s.provider.Transfer(ctx, payment.TransferRequest{
-			Reference: ref, BankCode: bankCode, AccountNumber: acct, AccountName: name, AmountKobo: amount, Narration: narration,
+			Reference: ref, BankCode: bankCode, AccountNumber: *acct, AccountName: name, AmountKobo: amount, Narration: narration,
 		})
 		switch {
 		case errors.Is(sendErr, payment.ErrTransferPending):

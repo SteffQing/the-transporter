@@ -30,7 +30,7 @@ privacy@robin-syndicate.xyz.
   it straight through and **never store it**: there is no location history.
   Location isn't collected before a trip starts or after it ends.
 - **Bank account:** the account you give us for refunds (passengers) and
-  payouts (drivers): bank, account number (encrypted) and the account name the
+  payouts (drivers): bank, account number and the account name the
   bank returns, which must match your name.
 - **Payments:** what you paid for each booking, and the refunds and payouts we
   sent. We don't hold balances or wallets for anyone: you pay per booking by
@@ -86,8 +86,7 @@ Nigeria Data Protection Commission (ndpc.gov.ng).
 
 ## Security
 
-Data is encrypted in transit. Your NIN and bank account number are also
-encrypted in our database. Identity documents are visible only to the staff
+Data is encrypted in transit. Your NIN is also encrypted in our database. Identity documents are visible only to the staff
 who review them and are deleted after review.
 
 ## Changes

@@ -12,7 +12,7 @@ Cloudflare R2 (free up to 10 GB). Scripts are in `deploy/backup/`.
 | `DATA_KEY` | the server's `.env` | **you, by hand** |
 | The rest of `.env`, and the backup private key | the server / your PC | **you, by hand** |
 
-**Without `DATA_KEY`, saved NINs and bank account numbers can't be read,
+**Without `DATA_KEY`, saved NINs can't be read,
 even from a perfect database backup.** Keep `DATA_KEY`, the `.env` and the
 backup private key in a password manager plus one offline copy. Never in
 this repo, never in the backups bucket.

@@ -64,7 +64,7 @@ type Config struct {
 	NinjaFlowID      string
 	NinjaWebhookKey  string
 
-	// 32-byte key (base64) that encrypts NINs and bank account numbers.
+	// 32-byte key (base64) that encrypts NINs. It also opens account numbers saved before migration 0027.
 	// Generate with: openssl rand -base64 32. Losing it loses that data.
 	DataKey string
 

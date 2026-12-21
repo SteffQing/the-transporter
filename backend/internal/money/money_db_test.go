@@ -197,12 +197,8 @@ func TestFailedTransferWaitsBeforeRetrying(t *testing.T) {
 	s, pool, bnk := setup(t)
 	ctx := context.Background()
 	user := dbtest.User(t, pool, "Pat Passenger")
-	enc, err := s.box.Seal("0123456789")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
-		VALUES ($1, '999', 'Mock Bank', $2, '6789', 'PAT PASSENGER')`, user, enc); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_number, last4, account_name)
+		VALUES ($1, '999', 'Mock Bank', $2, '6789', 'PAT PASSENGER')`, user, "0123456789"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO transfers (kind, user_id, amount_kobo, reference, status, approved_at) VALUES ('refund', $1, 50000, 'refund:test:1', 'queued', now())`, user); err != nil {
@@ -243,12 +239,8 @@ func TestFailedTransferWaitsBeforeRetrying(t *testing.T) {
 // addBank saves an account without the bank's name check.
 func addBank(t *testing.T, s *Service, pool *pgxpool.Pool, user string) {
 	t.Helper()
-	enc, err := s.box.Seal("0123456789")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
-		VALUES ($1, '999', 'Mock Bank', $2, '6789', 'PAT PASSENGER')`, user, enc); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_number, last4, account_name)
+		VALUES ($1, '999', 'Mock Bank', $2, '6789', 'PAT PASSENGER')`, user, "0123456789"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -413,5 +405,32 @@ func TestNextTryGrowsThenHolds(t *testing.T) {
 	}
 	if got := nextTry(now, 99).Sub(now); got != retryAfter[len(retryAfter)-1] {
 		t.Fatalf("wait after many failures = %s, want the longest step", got)
+	}
+}
+
+func TestOldAccountNumbersAreUnlocked(t *testing.T) {
+	s, pool, _ := setup(t)
+	ctx := context.Background()
+	user, broken := dbtest.User(t, pool, "Pat Passenger"), dbtest.User(t, pool, "Ola Other")
+	enc, err := s.box.Seal("0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, sealed := range map[string][]byte{user: enc, broken: []byte("not something we sealed, so it stays")} {
+		if _, err := pool.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
+			VALUES ($1, '999', 'Mock Bank', $2, '6789', 'SOMEONE')`, id, sealed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // running it again changes nothing
+		if err := s.UnlockAccounts(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := dbtest.One[int](t, pool, `SELECT count(*) FROM bank_accounts WHERE account_number = '0123456789' AND account_enc IS NULL`); n != 1 {
+		t.Fatalf("%d unlocked, want 1", n)
+	}
+	if n := dbtest.One[int](t, pool, `SELECT count(*) FROM bank_accounts WHERE account_number IS NULL AND account_enc IS NOT NULL`); n != 1 {
+		t.Fatal("the unreadable one should be left alone")
 	}
 }

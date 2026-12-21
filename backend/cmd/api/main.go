@@ -125,6 +125,9 @@ func run() error {
 		return err
 	}
 	moneySvc := money.NewService(pool, provider, box, rates)
+	if err := moneySvc.UnlockAccounts(ctx); err != nil {
+		return fmt.Errorf("unlock saved account numbers: %w", err)
+	}
 	if !strings.EqualFold(cfg.PlacesProvider, "google") && !strings.EqualFold(cfg.PlacesProvider, "pelias") && !strings.EqualFold(cfg.PlacesProvider, "photon") && !strings.EqualFold(cfg.PlacesProvider, "openmap") {
 		return errors.New("PLACES_PROVIDER must be google, pelias or photon")
 	}
