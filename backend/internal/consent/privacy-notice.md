@@ -9,7 +9,7 @@ your rights under the Nigeria Data Protection Act 2023 (NDPA).
 
 The Transporter ("we", "us") is operated by [COMPANY NAME LTD], RC [NUMBER],
 [ADDRESS], Nigeria. For privacy questions or to use your rights, email
-[privacy@yourdomain.ng].
+privacy@robin-syndicate.xyz.
 
 ## What we collect
 

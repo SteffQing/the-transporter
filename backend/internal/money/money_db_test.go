@@ -343,6 +343,9 @@ func TestApprovalIsForTheAccountTheAdminSaw(t *testing.T) {
 	if err != nil || len(ws) != 1 {
 		t.Fatalf("waiting = %+v, %v", ws, err)
 	}
+	if n := ws[0].AccountNumber; n == nil || *n != "0123456789" {
+		t.Fatalf("the admin should see the whole account number, got %v", n)
+	}
 	ids := []int64{ws[0].Items[0].ID}
 	if _, err := pool.Exec(ctx, `UPDATE bank_accounts SET last4 = '0000', updated_at = now() + interval '1 second' WHERE user_id = $1`, user); err != nil {
 		t.Fatal(err)

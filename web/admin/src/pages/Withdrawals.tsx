@@ -80,7 +80,13 @@ function Review({ w, onDone }: { w: Withdrawal; onDone: (msg: string) => void })
     <div className="review">
       <dl>
         <dt>To</dt>
-        <dd>{w.last4 ? `${w.bank_name}, ending ${w.last4}` : "No bank account saved"}</dd>
+        <dd>{w.last4 ? w.bank_name : "No bank account saved"}</dd>
+        {w.last4 && (
+          <>
+            <dt>Account number</dt>
+            <dd className="fig">{w.account_number ?? `Ending ${w.last4}`}</dd>
+          </>
+        )}
         {w.account_name && (
           <>
             <dt>Account name</dt>

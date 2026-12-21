@@ -59,6 +59,7 @@ export type Withdrawal = {
   bank_name: string | null;
   account_name: string | null;
   last4: string | null;
+  account_number: string | null; // in full; null if it can't be read
   account_updated_at: string | null; // sent back on approval, so a changed account is caught
   total_kobo: number;
   requested_at: string;

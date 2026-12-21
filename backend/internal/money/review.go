@@ -2,6 +2,7 @@ package money
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ type Withdrawal struct {
 	BankName         *string          `json:"bank_name"`
 	AccountName      *string          `json:"account_name"`
 	Last4            *string          `json:"last4"`
+	AccountNumber    *string          `json:"account_number"`     // in full, so the admin can check or pay it by hand
 	AccountUpdatedAt *time.Time       `json:"account_updated_at"` // send back when approving
 	TotalKobo        int64            `json:"total_kobo"`
 	RequestedAt      time.Time        `json:"requested_at"` // the oldest part
@@ -40,7 +42,7 @@ type WithdrawalItem struct {
 // Withdrawals lists what is waiting for an admin, longest wait first.
 func (s *Service) Withdrawals(ctx context.Context) ([]Withdrawal, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT t.user_id, u.full_name, u.email, u.phone, ba.bank_name, ba.account_name, ba.last4, ba.updated_at,
+		SELECT t.user_id, u.full_name, u.email, u.phone, ba.bank_name, ba.account_name, ba.last4, ba.account_enc, ba.updated_at,
 			COALESCE(t.requested_at, t.created_at), t.id, t.kind, t.amount_kobo,
 			CASE WHEN t.booking_id IS NOT NULL THEN b.board_name || ' to ' || b.alight_name
 			     ELSE (SELECT string_agg(ts.name, ' to ' ORDER BY ts.seq) FROM trip_stops ts WHERE ts.trip_id = t.trip_id) END,
@@ -52,7 +54,7 @@ func (s *Service) Withdrawals(ctx context.Context) ([]Withdrawal, error) {
 		LEFT JOIN bookings b ON b.id = t.booking_id
 		LEFT JOIN bank_accounts ba ON ba.user_id = t.user_id
 		WHERE t.status = 'requested'
-		ORDER BY 9, t.id LIMIT 500`)
+		ORDER BY 10, t.id LIMIT 500`)
 	if err != nil {
 		return nil, err
 	}
@@ -62,13 +64,21 @@ func (s *Service) Withdrawals(ctx context.Context) ([]Withdrawal, error) {
 	for rows.Next() {
 		var w Withdrawal
 		var i WithdrawalItem
-		if err := rows.Scan(&w.UserID, &w.FullName, &w.Email, &w.Phone, &w.BankName, &w.AccountName, &w.Last4, &w.AccountUpdatedAt,
+		var enc []byte
+		if err := rows.Scan(&w.UserID, &w.FullName, &w.Email, &w.Phone, &w.BankName, &w.AccountName, &w.Last4, &enc, &w.AccountUpdatedAt,
 			&w.RequestedAt, &i.ID, &i.Kind, &i.AmountKobo, &i.Route, &i.FareKobo, &i.BookingStatus, &i.Reason); err != nil {
 			return nil, err
 		}
 		n, seen := at[w.UserID]
 		if !seen {
 			n = len(out)
+			if enc != nil {
+				if number, err := s.box.Open(enc); err != nil {
+					slog.Error("money: an account number can't be read", "user", w.UserID, "err", err)
+				} else {
+					w.AccountNumber = &number
+				}
+			}
 			at[w.UserID] = n
 			out = append(out, w)
 		}
