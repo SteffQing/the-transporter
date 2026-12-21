@@ -138,6 +138,8 @@ fun SoftPanel(
     onAction: () -> Unit = {},
     floating: Boolean = false,
     background: androidx.compose.ui.graphics.Color = TColor.leafSurface,
+    /** A small picture, for lists that share the screen with a map and a keyboard. */
+    small: Boolean = false,
 ) {
     Column(
         Modifier.fillMaxWidth().background(background, RoundedCornerShape(TRadius.panel)).padding(TSpace.screen),
@@ -148,7 +150,7 @@ fun SoftPanel(
         ArtImage(
             art,
             Modifier.graphicsLayer { translationY = -drift * TMotion.Distance.float.toPx() }
-                .height(if (art == Art.Pin) TSize.emptyPinHeight else TSize.emptyArtHeight).width(TSize.emptyArtWidth),
+                .height(if (small || art == Art.Pin) TSize.emptyPinHeight else TSize.emptyArtHeight).width(TSize.emptyArtWidth),
         )
         Text(title, style = TText.price, textAlign = TextAlign.Center)
         Text(message, style = TText.body.copy(color = TColor.textMuted), textAlign = TextAlign.Center)

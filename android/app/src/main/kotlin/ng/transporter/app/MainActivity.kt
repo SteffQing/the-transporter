@@ -274,28 +274,8 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         }
 
         // ---- dashboard area ----
-        composable(Routes.RIDER_HOME) { entry ->
+        composable(Routes.RIDER_HOME) {
             val vm: DashboardViewModel = hiltViewModel()
-            val pickFrom by entry.savedStateHandle.getStateFlow<String?>("pick_from", null).collectAsState()
-            val pickTo by entry.savedStateHandle.getStateFlow<String?>("pick_to", null).collectAsState()
-            val pickFromLat by entry.savedStateHandle.getStateFlow<Double?>("pick_from_lat", null).collectAsState()
-            val pickFromLng by entry.savedStateHandle.getStateFlow<Double?>("pick_from_lng", null).collectAsState()
-            val pickToLat by entry.savedStateHandle.getStateFlow<Double?>("pick_to_lat", null).collectAsState()
-            val pickToLng by entry.savedStateHandle.getStateFlow<Double?>("pick_to_lng", null).collectAsState()
-            LaunchedEffect(pickFrom, pickTo) {
-                pickFrom?.let {
-                    vm.chooseLocation(LocationField.FROM, it, pickFromLat, pickFromLng)
-                    entry.savedStateHandle["pick_from"] = null
-                    entry.savedStateHandle["pick_from_lat"] = null
-                    entry.savedStateHandle["pick_from_lng"] = null
-                }
-                pickTo?.let {
-                    vm.chooseLocation(LocationField.TO, it, pickToLat, pickToLng)
-                    entry.savedStateHandle["pick_to"] = null
-                    entry.savedStateHandle["pick_to_lat"] = null
-                    entry.savedStateHandle["pick_to_lng"] = null
-                }
-            }
             // The location service outlives the on-the-road screen; stop it once no trip is
             // running (the system can end a trip while the driver is elsewhere).
             val home by vm.state.collectAsState()
@@ -307,7 +287,10 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 onSearch = { q ->
                     nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
                 },
-                onPickLocation = { field, origin -> nav.navigate(Routes.riderLocation(field.name, origin)) },
+                onPickLocation = { field, drive ->
+                    val h = vm.state.value
+                    nav.navigate(Routes.places(field.name, h.from, h.fromLat, h.fromLng, h.to, h.toLat, h.toLng, drive))
+                },
                 onPublishTrip = { q ->
                     val (fromLat, fromLng) = q.fromLat to q.fromLng
                     val (toLat, toLng) = q.toLat to q.toLng
@@ -315,8 +298,11 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                         if (fromLat != null && fromLng != null && toLat != null && toLng != null) {
                             Routes.driverPublishRoute(q.from, q.to, fromLat, fromLng, toLat, toLng, q.date, q.seats)
                         } else {
-                            // A place without a position: pick both on the map first.
-                            Routes.driverPublishLocation()
+                            // A place without a position has to be picked on the map first.
+                            Routes.places(
+                                if (fromLat == null) LocationField.FROM.name else LocationField.TO.name,
+                                q.from, fromLat, fromLng, q.to, toLat, toLng, drive = true,
+                            )
                         },
                     )
                 },
@@ -324,26 +310,6 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 onOpenDriverRequests = { id -> nav.navigate(Routes.driverRequests(id)) },
                 onOpenRoute = { nav.navigate(it) },
                 vm = vm,
-            )
-        }
-        composable(
-            Routes.DRIVER_PUBLISH_LOCATION_PATTERN,
-            arguments = listOf(
-                navArgument("field") { type = NavType.StringType; defaultValue = "FROM" },
-                navArgument("origin") { type = NavType.StringType; defaultValue = "" },
-            ),
-        ) {
-            LocationSearchScreen(
-                onBack = { nav.popBackStack() },
-                onPicked = { picked ->
-                    val fromLat = picked.fromLat
-                    val fromLng = picked.fromLng
-                    val toLat = picked.toLat
-                    val toLng = picked.toLng
-                    if (fromLat != null && fromLng != null && toLat != null && toLng != null && picked.from != null) {
-                        nav.navigate(Routes.driverPublishRoute(picked.from, picked.to, fromLat, fromLng, toLat, toLng))
-                    }
-                },
             )
         }
         composable(
@@ -382,22 +348,16 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         }
 
         composable(
-            Routes.RIDER_LOCATION_PATTERN,
-            arguments = listOf(navArgument("origin") { type = NavType.StringType; defaultValue = "" }),
+            Routes.PLACES_PATTERN,
+            arguments = listOf("from", "fromLat", "fromLng", "to", "toLat", "toLng", "drive")
+                .map { navArgument(it) { type = NavType.StringType; defaultValue = "" } },
         ) {
+            val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
+            val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)
             LocationSearchScreen(
                 onBack = { nav.popBackStack() },
-                onPicked = { picked ->
-                    nav.previousBackStackEntry?.savedStateHandle?.apply {
-                        picked.from?.let { name ->
-                            set("pick_from", name)
-                            picked.fromLat?.let { set("pick_from_lat", it) }
-                            picked.fromLng?.let { set("pick_from_lng", it) }
-                        }
-                        set("pick_to", picked.to)
-                        picked.toLat?.let { set("pick_to_lat", it) }
-                        picked.toLng?.let { set("pick_to_lng", it) }
-                    }
+                onPicked = {
+                    dashboardVm.routePicked(it)
                     nav.popBackStack()
                 },
             )

@@ -224,15 +224,15 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun selectSeats_clampsToWhatOneBookingCanHold() = runTest(dispatcher) {
+    fun selectSeats_stopsAtTheLargestVehicle() = runTest(dispatcher) {
         val vm = vm()
         runCurrent()
         vm.selectSeats(3)
         assertEquals(3, vm.state.value.seats)
         vm.selectSeats(0)
         assertEquals(1, vm.state.value.seats)
-        vm.selectSeats(9)
-        assertEquals(8, MAX_BOOKING_SEATS)
+        vm.selectSeats(61)
+        assertEquals(60, MAX_BOOKING_SEATS)
         assertEquals(MAX_BOOKING_SEATS, vm.state.value.seats)
         assertEquals("4 seats", seatLabel(4))
     }

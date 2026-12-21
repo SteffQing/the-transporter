@@ -27,6 +27,14 @@ enum class Art(@DrawableRes val res: Int) {
         /** The car or the bus for the vehicle type the server names; a car when it names none (an older server). */
         fun vehicle(type: String?): Art = if (type == "bus" || type == "minibus") Bus else Car
 
+        /** What kind of place it is, from the API's `kind`; a landmark for cities and for places without one. */
+        fun forPlace(name: String, kind: String): Art = when {
+            kind.startsWith("bus", ignoreCase = true) -> Station
+            kind.equals("market", ignoreCase = true) -> Market
+            kind.equals("junction", ignoreCase = true) -> Junction
+            else -> place(name)
+        }
+
         /** The landmark for a city we have drawn, or a small town for everywhere else. */
         fun place(city: String): Art = when {
             city.contains("abuja", ignoreCase = true) -> Abuja

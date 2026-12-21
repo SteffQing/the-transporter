@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.PassengerBooking
+import ng.transporter.model.PlaceResult
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.User
@@ -48,7 +49,7 @@ class DashboardScreenTest {
         vm: DashboardViewModel,
         onDrive: () -> Unit = {},
         onSearch: (TripSearch) -> Unit = {},
-        onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
+        onPickLocation: (LocationField, Boolean) -> Unit = { _, _ -> },
         hour: Int = 9,
         access: LocationAccess = LocationAccess(LocationStatus.NEEDS_PERMISSION),
     ) {
@@ -135,24 +136,32 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun clickingFromAndTo_callsOnPickLocationWithTheField() {
-        val picked = mutableListOf<Pair<LocationField, String>>()
-        val vm = vm()
-        render(vm, onPickLocation = { field, origin -> picked += field to origin })
+    fun fromAndTo_openTheSearch_forRidersAndDrivers() {
+        val picked = mutableListOf<Pair<LocationField, Boolean>>()
+        render(vm(), onPickLocation = { field, drive -> picked += field to drive })
         waitForText("Where to today?")
-        // To is disabled until From has a location.
-        compose.onNodeWithTag("search_to").assertIsNotEnabled()
+        // To can come first: the search asks for the other end.
         compose.onNodeWithTag("search_to").performClick()
-        compose.waitForIdle()
-        assertTrue(picked.isEmpty())
-
         compose.onNodeWithTag("search_from").performClick()
-        compose.runOnIdle { vm.chooseLocation(LocationField.FROM, "Abuja") }
-        compose.waitForIdle()
-        compose.onNodeWithTag("search_to").assertIsEnabled()
+        compose.onNodeWithText("Drive").performClick()
+        waitForText("Publish a ride")
         compose.onNodeWithTag("search_to").performClick()
         compose.waitForIdle()
-        assertEquals(listOf(LocationField.FROM to "", LocationField.TO to "Abuja"), picked)
+        assertEquals(listOf(LocationField.TO to false, LocationField.FROM to false, LocationField.TO to true), picked)
+    }
+
+    @Test
+    fun aRouteFromTheSearch_fillsTheForm_andHopsOnce() {
+        val vm = vm()
+        render(vm)
+        waitForText("Where to today?")
+        compose.runOnIdle {
+            vm.routePicked(PickedRoute(PlaceResult("Abuja", lat = 9.06, lng = 7.49), PlaceResult("Lokoja", lat = 7.8, lng = 6.74)))
+        }
+        waitForText("Lokoja")
+        compose.waitUntil(3_000) { !vm.state.value.hop }
+        assertEquals(7.8, vm.state.value.toLat)
+        compose.onNodeWithText("Find my ride").assertIsEnabled()
     }
 
     @Test
@@ -182,7 +191,7 @@ class DashboardScreenTest {
     }
 
     @Test
-    fun seatsField_opensTheSeatsSheet_andStopsAtTheBookingLimit() {
+    fun seatsField_opensTheSeatsSheet_andFitsABusFull() {
         val vm = vm()
         render(vm)
         waitForText("Where to today?")
@@ -192,13 +201,18 @@ class DashboardScreenTest {
         compose.onNodeWithContentDescription("Remove seat").assertIsNotEnabled()
         compose.onNodeWithText("Fits in an ordinary car.").assertExists()
 
-        repeat(MAX_BOOKING_SEATS - 1) {
-            compose.onNodeWithContentDescription("Add seat").performClick()
-            compose.waitForIdle()
-        }
-        assertEquals(MAX_BOOKING_SEATS, vm.state.value.seats)
+        compose.runOnIdle { vm.selectSeats(6) }
+        waitForText("A group of 6 needs an SUV or a minivan.")
+        compose.runOnIdle { vm.selectSeats(MAX_BOOKING_SEATS) }
+        waitForText("A group of 60 needs a big bus.")
+        // A bus is drawn instead of sixty seats, so the buttons stay in reach.
+        compose.onNodeWithContentDescription("Choose 3 seats").assertDoesNotExist()
         compose.onNodeWithContentDescription("Add seat").assertIsNotEnabled()
-        compose.onNodeWithText("A group of 8. We'll look for rides with room for everyone.").assertExists()
+        compose.onNodeWithContentDescription("Remove seat").performClick()
+        compose.waitForIdle()
+        assertEquals(59, vm.state.value.seats)
+        compose.runOnIdle { vm.selectSeats(5) }
+        compose.waitForIdle()
 
         // Tapping the third seat means three seats.
         compose.onNodeWithContentDescription("Choose 3 seats").performClick()

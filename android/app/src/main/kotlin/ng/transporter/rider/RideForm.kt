@@ -1,6 +1,8 @@
 package ng.transporter.rider
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +59,8 @@ import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.pressFeedback
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -63,11 +68,12 @@ private enum class FormSheet { NONE, DATE, SEATS }
 
 /** Everything the form changes, so the rider and driver homes share one form. */
 class RideFormActions(
-    val onPickLocation: (LocationField, String) -> Unit,
+    val onPickLocation: (LocationField) -> Unit,
     val onSwap: () -> Unit,
     val onDate: (LocalDate) -> Unit,
     val onSeats: (Int) -> Unit,
     val onSubmit: () -> Unit,
+    val onHopped: () -> Unit = {},
 )
 
 /** Where from, where to, when and how many. The button is ready once both places are picked. */
@@ -88,6 +94,17 @@ fun RideForm(
     onUncover: () -> Unit = {},
 ) {
     val today = remember { LocalDate.now() }
+    val dateHop = remember { Animatable(0f) }
+    val seatsHop = remember { Animatable(0f) }
+    val reduced = LocalReducedMotion.current
+    LaunchedEffect(s.hop) {
+        if (!s.hop) return@LaunchedEffect
+        if (!reduced) {
+            delay(TMotion.Duration.base.toLong())
+            listOf(dateHop, seatsHop).forEach { launch { it.hop() }; delay(TMotion.Duration.fast.toLong()) }
+        }
+        actions.onHopped()
+    }
     var sheet by rememberSaveable { mutableStateOf(FormSheet.NONE) }
     Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
         Box {
@@ -97,8 +114,8 @@ fun RideForm(
             ) {
                 PlacesPanel(s, toPlaceholder, actions)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-                    FieldTile(Art.Calendar, "Date", dateLabel(s.date, today), "date_field", Modifier.weight(1f)) { sheet = FormSheet.DATE }
-                    FieldTile(Art.Seat, seatsLabel, seatLabel(seats), "seats_field", Modifier.weight(1f)) { sheet = FormSheet.SEATS }
+                    FieldTile(Art.Calendar, "Date", dateLabel(s.date, today), "date_field", Modifier.weight(1f).hop(dateHop)) { sheet = FormSheet.DATE }
+                    FieldTile(Art.Seat, seatsLabel, seatLabel(seats), "seats_field", Modifier.weight(1f).hop(seatsHop)) { sheet = FormSheet.SEATS }
                 }
             }
             cover?.invoke()
@@ -127,21 +144,27 @@ fun RideForm(
     }
 }
 
+private suspend fun Animatable<Float, AnimationVector1D>.hop() {
+    animateTo(1f, tween(TMotion.Duration.fast, easing = Motion.outQuad))
+    animateTo(0f, Motion.playful())
+}
+
+private fun Modifier.hop(up: Animatable<Float, AnimationVector1D>): Modifier =
+    graphicsLayer { translationY = -up.value * TMotion.Distance.hop.toPx() }
+
 @Composable
 private fun PlacesPanel(s: DashboardState, toPlaceholder: String, actions: RideFormActions) {
-    // To stays disabled until From has a location.
-    val toEnabled = s.from.isNotBlank()
     Row(
         Modifier.fillMaxWidth().background(TColor.surface, RoundedCornerShape(TRadius.panel)).padding(end = TSpace.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = TSpace.xxs)) {
-            PlaceRow(Art.Pin, "From", s.from, "Where from?", true, enterFromBelow = true, tag = "search_from") {
-                actions.onPickLocation(LocationField.FROM, s.from)
+            PlaceRow(Art.Pin, "From", s.from, "Where from?", enterFromBelow = true, tag = "search_from") {
+                actions.onPickLocation(LocationField.FROM)
             }
             Box(Modifier.fillMaxWidth().padding(start = TSpace.md).height(TSize.hairline).background(TColor.border))
-            PlaceRow(Art.PinGo, "To", s.to, toPlaceholder, toEnabled, enterFromBelow = false, tag = "search_to") {
-                actions.onPickLocation(LocationField.TO, s.from)
+            PlaceRow(Art.PinGo, "To", s.to, toPlaceholder, enterFromBelow = false, tag = "search_to") {
+                actions.onPickLocation(LocationField.TO)
             }
         }
         SwapButton(s.canSwap, actions.onSwap)
@@ -154,14 +177,13 @@ private fun PlaceRow(
     label: String,
     value: String,
     placeholder: String,
-    enabled: Boolean,
     enterFromBelow: Boolean,
     tag: String,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.tile))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(onClick = onClick)
             .heightIn(min = TSize.fieldRow)
             .padding(horizontal = TSpace.xs, vertical = TSpace.xxs)
             .testTag(tag),
@@ -171,7 +193,7 @@ private fun PlaceRow(
         ArtImage(art, Modifier.size(TSize.fieldArt).padding(TSpace.xxs))
         Column(Modifier.weight(1f)) {
             Text(label, style = TText.caption)
-            AnimatedPlaceValue(value.ifEmpty { placeholder }, isPlaceholder = value.isEmpty() || !enabled, enterFromBelow = enterFromBelow)
+            AnimatedPlaceValue(value.ifEmpty { placeholder }, isPlaceholder = value.isEmpty(), enterFromBelow = enterFromBelow)
         }
     }
 }

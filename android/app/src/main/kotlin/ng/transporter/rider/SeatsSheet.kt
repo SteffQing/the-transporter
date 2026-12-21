@@ -1,6 +1,9 @@
 package ng.transporter.rider
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
 import ng.transporter.ui.ArtImage
@@ -54,8 +60,14 @@ import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 
-/** What fits an ordinary car; bigger groups are told we look for minibuses. */
+private const val HOLD_DELAY_MS = 450L
+private const val HOLD_STEP_MS = 110L
+
+/** What each kind of vehicle carries, as the server counts it. */
 private const val CAR_SEATS = 4
+private const val VAN_SEATS = 7
+private const val MINIBUS_SEATS = 18
+private const val MAX_DRAWN_SEATS = 8
 
 /** Picks a number of seats by tapping seats or the two round buttons. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -80,7 +92,12 @@ fun SeatsSheet(title: String, seats: Int, max: Int, onSeats: (Int) -> Unit, onDo
                 horizontalArrangement = Arrangement.spacedBy(TSpace.xxs, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(TSpace.xxs, Alignment.CenterVertically),
             ) {
-                repeat(seats) { i -> key(i) { SeatArt(i + 1, small = seats > CAR_SEATS, pop = i >= shown) { onSeats(i + 1) } } }
+                if (seats > MAX_DRAWN_SEATS) {
+                    // Past a handful, a picture of every seat would only push the buttons off the screen.
+                    ArtImage(Art.Bus, Modifier.width(TSize.sheetArtWidth).height(TSize.seatGridHeight))
+                } else {
+                    repeat(seats) { i -> key(i) { SeatArt(i + 1, small = seats > CAR_SEATS, pop = i >= shown) { onSeats(i + 1) } } }
+                }
             }
             LaunchedEffect(seats) { shown = seats }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -104,8 +121,12 @@ fun SeatsSheet(title: String, seats: Int, max: Int, onSeats: (Int) -> Unit, onDo
 }
 
 private fun groupHint(seats: Int): Pair<Art, String> =
-    if (seats > CAR_SEATS) Art.Bus to "A group of $seats. We'll look for rides with room for everyone."
-    else Art.Car to "Fits in an ordinary car."
+    when {
+        seats <= CAR_SEATS -> Art.Car to "Fits in an ordinary car."
+        seats <= VAN_SEATS -> Art.Car to "A group of $seats needs an SUV or a minivan."
+        seats <= MINIBUS_SEATS -> Art.Bus to "A group of $seats needs a minibus."
+        else -> Art.Bus to "A group of $seats needs a big bus."
+    }
 
 @Composable
 private fun SeatArt(number: Int, small: Boolean, pop: Boolean, onClick: () -> Unit) {
@@ -125,10 +146,29 @@ private fun SeatArt(number: Int, small: Boolean, pop: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun StepButton(icon: AppIcon, label: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun StepButton(icon: AppIcon, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val step by rememberUpdatedState(onClick)
+    val canStep by rememberUpdatedState(enabled)
+    // Holding it down keeps counting, so a bus isn't sixty taps. Letting go must not add one more.
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed) {
+        held = false
+        if (!pressed) return@LaunchedEffect
+        delay(HOLD_DELAY_MS)
+        while (canStep) {
+            held = true
+            step()
+            delay(HOLD_STEP_MS)
+        }
+    }
     Box(
         Modifier.size(TSize.stepButton).clip(CircleShape).background(TColor.skyTint)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, role = Role.Button) {
+                if (!held) onClick()
+                held = false
+            }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

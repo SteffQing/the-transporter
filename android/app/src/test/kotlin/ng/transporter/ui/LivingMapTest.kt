@@ -43,4 +43,36 @@ class LivingMapTest {
         kotlinx.serialization.json.Json.parseToJsonElement(day)
         kotlinx.serialization.json.Json.parseToJsonElement(night)
     }
+
+    @Test
+    fun numberedPins_standApart_butFarOnesStayWhereTheyAre() {
+        val places = listOf(LatLng(9.07, 7.42), LatLng(9.06, 7.44), LatLng(9.06, 7.44), LatLng(6.5, 3.4))
+        val world = 256.0 * 128 // zoom 7: all of Nigeria
+        val at = spreadPins(places, world, 40.0)
+        fun x(p: LatLng) = (p.lng + 180) / 360 * world
+        fun y(p: LatLng) = -Math.toDegrees(kotlin.math.asinh(kotlin.math.tan(Math.toRadians(p.lat)))) / 360 * world
+        for (i in at.indices) for (j in 0 until i) {
+            assertTrue("$i and $j", kotlin.math.hypot(x(at[i]) - x(at[j]), y(at[i]) - y(at[j])) >= 39.5)
+        }
+        assertEquals(6.5, at[3].lat, 1e-6)
+        assertEquals(3.4, at[3].lng, 1e-6)
+    }
+
+    @Test
+    fun numberedPins_zoomedIn_areExactlyOnTheirPlaces() {
+        val places = listOf(LatLng(9.07, 7.42), LatLng(9.06, 7.44))
+        spreadPins(places, 256.0 * (1 shl 16), 40.0).zip(places) { a, b ->
+            assertEquals(b.lat, a.lat, 1e-6)
+            assertEquals(b.lng, a.lng, 1e-6)
+        }
+    }
+
+    @Test
+    fun art_followsTheKindOfPlace() {
+        assertEquals(Art.Station, Art.forPlace("Jabi Park", "Bus station"))
+        assertEquals(Art.Market, Art.forPlace("Zuba", "Market"))
+        assertEquals(Art.Junction, Art.forPlace("Ganaja", "Junction"))
+        assertEquals(Art.Lokoja, Art.forPlace("Lokoja", "City"))
+        assertEquals(Art.Town, Art.forPlace("Abaji", ""))
+    }
 }

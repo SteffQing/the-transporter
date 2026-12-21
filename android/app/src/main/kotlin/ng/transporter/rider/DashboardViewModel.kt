@@ -32,10 +32,10 @@ import java.util.Locale
 import javax.inject.Inject
 
 /**
- * The most seats one booking can hold: the only place the app sets it. Matches
- * trip.MaxBookingSeats in the backend.
+ * As many as the largest vehicle a driver can register carries. There is no
+ * limit per booking: the trip's own free seats decide, on the server.
  */
-const val MAX_BOOKING_SEATS = 8
+const val MAX_BOOKING_SEATS = 60
 
 /** Each "Look further away" step, in km. The API accepts up to 100. */
 val NEARBY_RADII_KM = listOf(25, 50, 100)
@@ -112,6 +112,8 @@ data class DashboardState(
     val toLng: Double? = null,
     val date: LocalDate = LocalDate.now().plusDays(1),
     val seats: Int = 1,
+    /** A route has just come back from the search: Date and Seats hop once to show what comes next. */
+    val hop: Boolean = false,
 ) {
     /** The soonest seat that is still ahead (pending, approved or confirmed). */
     val nextTrip: PassengerBooking?
@@ -301,6 +303,16 @@ class DashboardViewModel @Inject constructor(
             }
         }
     }
+
+    /** Both ends, back from the search. */
+    fun routePicked(route: PickedRoute) {
+        listOf(LocationField.FROM to route.from, LocationField.TO to route.to).forEach { (field, place) ->
+            chooseLocation(field, place.name, place.lat.takeIf { place.hasCoords }, place.lng.takeIf { place.hasCoords })
+        }
+        _state.update { it.copy(hop = true) }
+    }
+
+    fun hopped() = _state.update { it.copy(hop = false) }
 
     /** Only the next 30 days (today through today + 29) can be searched. */
     fun selectDate(date: LocalDate, today: LocalDate = LocalDate.now()) {

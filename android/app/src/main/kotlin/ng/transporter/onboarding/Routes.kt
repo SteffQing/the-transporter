@@ -26,8 +26,21 @@ object Routes {
     const val DRIVER_SETUP_CAR = "driver/setup/car"
     const val DONE_DRIVER_SETUP = "done/driver/setup"
     const val RIDER_HOME = "rider/home"
-    const val RIDER_LOCATION_PATTERN = "rider/location/{field}?origin={origin}"
-    fun riderLocation(field: String, origin: String = "") = "rider/location/$field?origin=${enc(origin)}"
+    // Place search, shared by riders and drivers. It hands both places back to Home.
+    const val PLACES_PATTERN =
+        "rider/places/{field}?from={from}&fromLat={fromLat}&fromLng={fromLng}&to={to}&toLat={toLat}&toLng={toLng}&drive={drive}"
+    fun places(
+        field: String,
+        from: String = "",
+        fromLat: Double? = null,
+        fromLng: Double? = null,
+        to: String = "",
+        toLat: Double? = null,
+        toLng: Double? = null,
+        drive: Boolean = false,
+    ): String =
+        "rider/places/$field?from=${enc(from)}&fromLat=${fromLat ?: ""}&fromLng=${fromLng ?: ""}" +
+            "&to=${enc(to)}&toLat=${toLat ?: ""}&toLng=${toLng ?: ""}&drive=$drive"
     const val RIDER_SEARCH_PATTERN =
         "rider/search?from={from}&to={to}&date={date}&seats={seats}" +
             "&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}"
@@ -44,8 +57,6 @@ object Routes {
         "rider/search?from=${enc(from)}&to=${enc(to)}&date=$date&seats=$seats" +
             "&fromLat=${fromLat ?: ""}&fromLng=${fromLng ?: ""}&toLat=${toLat ?: ""}&toLng=${toLng ?: ""}"
     const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
-    const val DRIVER_PUBLISH_LOCATION_PATTERN = "driver/publish/location/{field}?origin={origin}"
-    fun driverPublishLocation() = "driver/publish/location/FROM?origin="
     const val DRIVER_PUBLISH_ROUTE_PATTERN =
         "driver/publish/route?from={from}&to={to}&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}&date={date}&seats={seats}"
     const val DRIVER_REQUESTS_PATTERN = "driver/trips/{id}/requests"

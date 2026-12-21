@@ -17,6 +17,8 @@ data class PlaceResult(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
 ) {
+    val hasCoords: Boolean get() = lat != 0.0 || lng != 0.0
+
     /** "Lokoja, Kogi" style subtitle, prefixed with the kind: "Junction · Lokoja, Kogi". */
     val subtitle: String
         get() {

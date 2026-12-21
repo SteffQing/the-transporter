@@ -80,7 +80,7 @@ enum class DashboardTab(val label: String, val icon: AppIcon, val activeIcon: Ap
 fun DashboardScreen(
     onDrive: () -> Unit,
     onSearch: (TripSearch) -> Unit = {},
-    onPickLocation: (LocationField, String) -> Unit = { _, _ -> },
+    onPickLocation: (LocationField, Boolean) -> Unit = { _, _ -> },
     onPublishTrip: (TripSearch) -> Unit = {},
     onOpenDriverRequests: (String) -> Unit = {},
     onOpenRoad: (String) -> Unit = {},
@@ -180,7 +180,7 @@ private fun HomeTab(
     access: LocationAccess,
     onOpenTrips: () -> Unit,
     onSearch: (TripSearch) -> Unit,
-    onPickLocation: (LocationField, String) -> Unit,
+    onPickLocation: (LocationField, Boolean) -> Unit,
     onPublishTrip: (TripSearch) -> Unit,
     onOpenDriverRequests: (String) -> Unit,
     onOpenRoad: (String) -> Unit,
@@ -228,7 +228,8 @@ private fun HomeTab(
                         submit = "Find my ride",
                         submitIcon = AppIcon.Search,
                         actions = RideFormActions(
-                            onPickLocation = onPickLocation,
+                            onPickLocation = { onPickLocation(it, false) },
+                            onHopped = vm::hopped,
                             onSwap = vm::swap,
                             onDate = { vm.selectDate(it) },
                             onSeats = vm::selectSeats,

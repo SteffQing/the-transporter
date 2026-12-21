@@ -13,77 +13,95 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ng.transporter.model.LatLng
 import ng.transporter.model.PlaceResult
+import ng.transporter.model.PlannedStop
 import ng.transporter.model.RouteResponse
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
+import ng.transporter.ui.MAX_NUMBERED_PINS
 import javax.inject.Inject
+import kotlin.math.abs
 
-/**
- * A completed pick: [from] is null when the screen only asked for the
- * destination. Coordinates ride along (null for a text-only origin) so trip
- * search can match stops near the chosen places, not just by city name.
- */
-data class PickedLocations(
-    val from: String?,
-    val to: String,
-    val fromLat: Double? = null,
-    val fromLng: Double? = null,
-    val toLat: Double? = null,
-    val toLng: Double? = null,
-)
+/** Both ends of a journey, handed back to Home where the date and seats are picked. */
+data class PickedRoute(val from: PlaceResult, val to: PlaceResult)
+
+enum class SearchStep {
+    /** The map, with From and To floating on it. */
+    START,
+
+    /** Typing a place: its matches are numbered on the map and in the list. */
+    TYPE,
+
+    /** Moving the map under a pin. */
+    PIN,
+
+    /** Both ends picked, with the road drawn between them. */
+    ROUTE,
+}
 
 data class LocationSearchState(
+    val step: SearchStep = SearchStep.START,
     val field: LocationField = LocationField.TO,
+    /** Drivers use the same search; only the last button is worded differently. */
+    val drive: Boolean = false,
+    val from: PlaceResult? = null,
+    val to: PlaceResult? = null,
     val query: String = "",
     val loading: Boolean = false,
     val results: List<PlaceResult> = emptyList(),
     val searched: Boolean = false,
     val error: String? = null,
-    /** The chosen origin text; may come from the dashboard without coordinates. */
-    val chosenFrom: String? = null,
-    /** The chosen origin with coordinates, when it was picked on this screen. */
-    val fromPlace: PlaceResult? = null,
-    /** Set after To is picked when an origin exists: the route preview step. */
-    val toPlace: PlaceResult? = null,
-    /** Up to two pickup locations from the rider's bookings, for the bottom pane. */
+    /** Places from earlier trips, newest first. */
     val recent: List<PlaceResult> = emptyList(),
-    /** Resolving "Current location" through reverse geocoding. */
     val locating: Boolean = false,
-    /**
-     * The rider's current place (reverse-geocoded from their fix, cached on
-     * device): "Zariagi", "Area · Kogi". Shown as the first quick row so they
-     * don't have to tap "Current location" for it to exist.
-     */
+    /** Where the person is, by name. Kept on the phone, refreshed whenever a position arrives. */
     val currentPlace: PlaceResult? = null,
-    /** Driving route for the preview (GET /v1/routes); null until loaded, unavailable or failed. */
+    /** Something to say about the last tap, such as the same place for both ends. */
+    val notice: String? = null,
     val route: RouteResponse? = null,
-    /** True while the route is being fetched for the preview. */
     val routeLoading: Boolean = false,
+    /** Where the pin starts, so the map can go there. */
+    val pinStart: LatLng? = null,
+    /** The place under the pin; null while it is being named. */
+    val spot: PlaceResult? = null,
+    val spotError: String? = null,
 ) {
     // `this.field`: a bare `field` inside a getter is the backing-field keyword.
-    val prompt: String get() = if (this.field == LocationField.TO) "Where to?" else "Where from?"
+    fun place(which: LocationField): PlaceResult? = if (which == LocationField.FROM) from else to
     val trimmed: String get() = query.trim()
     val tooShort: Boolean get() = trimmed.length < MIN_QUERY_LENGTH
-    val chosenTo: String? get() = toPlace?.name
 
-    /** Both places picked: the pane drops down to the route preview. */
-    val preview: Boolean get() = chosenFrom != null && toPlace != null
+    /** What the list and the numbered pins show: matches, or recent places before typing. */
+    val shown: List<PlaceResult>
+        get() {
+            if (!tooShort) return results
+            val other = place(this.field.other)
+            return recent.filter { other == null || !samePlace(it, other) }
+        }
 
     companion object {
         const val MIN_QUERY_LENGTH = 2
     }
 }
 
+val LocationField.other: LocationField get() = if (this == LocationField.FROM) LocationField.TO else LocationField.FROM
+
+/** Two names for one spot, or two spots too close to need a ride. */
+fun samePlace(a: PlaceResult, b: PlaceResult): Boolean =
+    if (a.hasCoords && b.hasCoords) {
+        abs(a.lat - b.lat) < SAME_PLACE_DEGREES && abs(a.lng - b.lng) < SAME_PLACE_DEGREES
+    } else {
+        a.name.equals(b.name, ignoreCase = true)
+    }
+
+private const val SAME_PLACE_DEGREES = 0.002 // about 200 m
+private const val MAX_RECENT = 3
+private const val PINNED = "Pinned spot"
+private val LOKOJA = LatLng(7.8023, 6.7429)
+
 /**
- * Places search for the map + bottom sheet screen (docs/design/HomeP.png
- * and Your route.png).
- *
- * The bottom pane shows "Current location" and up to two pickup locations
- * from the rider's previous trips. Typing (2+ characters, 300ms type-ahead
- * delay) searches GET /v1/places/search with the rider's coordinates so the
- * backend ranks places in their state first. Picking From switches to To;
- * picking To (with a From) enters the route preview, and finish() reports
- * both places back to the dashboard.
+ * Finds the two ends of a journey: by name, from recent places, from where the
+ * person is, or by moving the map under a pin. Nothing reaches Home until
+ * [finish], so leaving early keeps the old route.
  */
 @HiltViewModel
 class LocationSearchViewModel @Inject constructor(
@@ -91,97 +109,124 @@ class LocationSearchViewModel @Inject constructor(
     private val api: TransporterApi,
     private val currentPlaceCache: CurrentPlaceCache,
 ) : ViewModel() {
-    private val startField: LocationField =
-        runCatching { LocationField.valueOf(savedState.get<String>("field") ?: LocationField.TO.name) }
-            .getOrDefault(LocationField.TO)
+    private val _state: MutableStateFlow<LocationSearchState>
+    val state: StateFlow<LocationSearchState>
 
-    // Opening the screen for "To" from the Search card already has an origin
-    // on the dashboard: show it above the search field like "Your route".
-    private val initialOrigin = savedState.get<String>("origin").orEmpty().trim()
-
-    private val _state = MutableStateFlow(
-        LocationSearchState(
-            field = startField,
-            chosenFrom = if (startField == LocationField.TO) initialOrigin.ifBlank { null } else null,
-            currentPlace = currentPlaceCache.load(),
-        ),
-    )
-    val state: StateFlow<LocationSearchState> = _state
-
-    private val _done = MutableStateFlow<PickedLocations?>(null)
-    val done: StateFlow<PickedLocations?> = _done
+    private val _done = MutableStateFlow<PickedRoute?>(null)
+    val done: StateFlow<PickedRoute?> = _done
 
     private var fix: LatLng? = null
     private var searchJob: Job? = null
     private var routeJob: Job? = null
     private var currentPlaceJob: Job? = null
+    private var spotJob: Job? = null
 
-    /** Type-ahead delay; tests set it to 0. */
+    /** Type-ahead delay, also used while the map settles; tests set it to 0. */
     internal var debounceMs: Long = 300L
 
-    init { loadRecents() }
+    init {
+        fun place(name: String): PlaceResult? {
+            val label = savedState.get<String>(name).orEmpty().trim()
+            val lat = savedState.get<String>("${name}Lat")?.toDoubleOrNull()
+            val lng = savedState.get<String>("${name}Lng")?.toDoubleOrNull()
+            // A place without a position can't be drawn or published, so it is picked again.
+            return if (label.isEmpty() || lat == null || lng == null) null else PlaceResult(name = label, lat = lat, lng = lng)
+        }
+        val field = runCatching { LocationField.valueOf(savedState.get<String>("field").orEmpty()) }.getOrDefault(LocationField.TO)
+        val from = place("from")
+        val to = place("to")
+        _state = MutableStateFlow(
+            LocationSearchState(
+                step = if (field == LocationField.TO && to == null) SearchStep.START else SearchStep.TYPE,
+                field = field,
+                drive = savedState.get<String>("drive").toBoolean(),
+                from = from,
+                to = to,
+                currentPlace = currentPlaceCache.load(),
+            ),
+        )
+        state = _state
+        loadRecents()
+    }
 
     private fun loadRecents() {
         viewModelScope.launch {
-            val recents = runCatching { api.bookings().bookings }.getOrDefault(emptyList())
-                .sortedByDescending { it.board.at.ifBlank { "" } }
-                .mapNotNull { b ->
-                    val stop = b.board
-                    if (stop.hasCoords && stop.name.isNotBlank()) {
-                        PlaceResult(name = stop.name, area = stop.area, state = stop.city, lat = stop.lat, lng = stop.lng)
-                    } else {
-                        null
-                    }
-                }
+            val bookings = try {
+                api.bookings().bookings
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch // recent places are a shortcut, not worth an error
+            }
+            val recents = bookings.sortedByDescending { it.board.at }
+                .flatMap { listOf(it.alight, it.board) }
+                .filter { it.hasCoords && it.name.isNotBlank() }
+                .map { it.asPlace() }
                 .distinctBy { "${it.name.lowercase()}|${it.state.lowercase()}" }
-                .take(2)
+                .take(MAX_RECENT)
             _state.update { it.copy(recent = recents) }
         }
     }
 
+    private fun PlannedStop.asPlace() = PlaceResult(name = name, area = area, state = city, lat = lat, lng = lng)
+
     fun setUserLocation(location: LatLng?) {
         if (fix == location) return
         fix = location
-        if (location != null) resolveCurrentPlace(location)
-        val s = _state.value
-        if (!s.tooShort && _done.value == null && !s.preview) searchNow()
+        if (location != null) nameCurrentPlace(location, thenChoose = false)
+        // Results near the person come first, so a search under way is worth repeating.
+        if (!_state.value.tooShort && _state.value.step == SearchStep.TYPE) searchNow()
     }
 
-    /**
-     * Shows the cached current place straight away (if any) and refreshes it
-     * from the fix in the background, saving the result for next time.
-     */
-    private fun resolveCurrentPlace(location: LatLng) {
+    private fun nameCurrentPlace(at: LatLng, thenChoose: Boolean) {
         currentPlaceJob?.cancel()
-        _state.update { it.copy(locating = true, currentPlace = it.currentPlace ?: currentPlaceCache.load()) }
+        _state.update { it.copy(locating = true, notice = null) }
         currentPlaceJob = viewModelScope.launch {
             try {
-                val place = api.reversePlace(location.lat, location.lng).place
-                if (place != null && place.name.isNotBlank()) {
-                    val resolved = place.copy(lat = location.lat, lng = location.lng)
-                    currentPlaceCache.save(resolved)
-                    _state.update { it.copy(locating = false, currentPlace = resolved) }
-                } else {
-                    _state.update { it.copy(locating = false) }
+                val place = api.reversePlace(at.lat, at.lng).place?.takeIf { it.name.isNotBlank() }?.copy(lat = at.lat, lng = at.lng)
+                if (place == null) {
+                    _state.update {
+                        it.copy(locating = false, notice = if (thenChoose) "We couldn't find your location. Type a place instead." else it.notice)
+                    }
+                    return@launch
                 }
+                currentPlaceCache.save(place)
+                _state.update { s ->
+                    // Most journeys start where the person is, so From fills itself in until they say otherwise.
+                    val start = s.from == null && s.step == SearchStep.START && s.to == null
+                    s.copy(locating = false, currentPlace = place, from = if (start) place else s.from)
+                }
+                if (thenChoose) choose(place)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Keep whatever was cached; tapping "Current location" can retry.
-                _state.update { it.copy(locating = false) }
+                _state.update { it.copy(locating = false, notice = if (thenChoose) e.userMessage() else it.notice) }
             }
         }
     }
 
+    /** The "Current location" row. */
+    fun chooseCurrentLocation() {
+        val at = fix ?: return
+        val known = _state.value.currentPlace
+        // A place remembered from another day is not where they are now.
+        if (known != null && known.lat == at.lat && known.lng == at.lng) choose(known) else nameCurrentPlace(at, thenChoose = true)
+    }
+
+    /** Starts typing a place for [field]; both ends stay as they are until one is picked. */
+    fun edit(field: LocationField) {
+        searchJob?.cancel()
+        _state.update { it.cleared().copy(step = SearchStep.TYPE, field = field) }
+    }
+
+    private fun LocationSearchState.cleared() =
+        copy(query = "", results = emptyList(), loading = false, searched = false, error = null, notice = null)
+
     fun onQueryChange(value: String) {
         searchJob?.cancel()
-        val next = _state.value.copy(query = value, results = emptyList(), searched = false, error = null)
-        if (next.tooShort) {
-            _state.value = next.copy(loading = false)
-            return
-        }
-        _state.value = next.copy(loading = true)
-        val q = next.trimmed
+        _state.update { it.cleared().copy(query = value, loading = value.trim().length >= LocationSearchState.MIN_QUERY_LENGTH) }
+        val q = _state.value.trimmed
+        if (_state.value.tooShort) return
         searchJob = viewModelScope.launch {
             if (debounceMs > 0) delay(debounceMs)
             runSearch(q)
@@ -189,182 +234,134 @@ class LocationSearchViewModel @Inject constructor(
     }
 
     fun retry() {
-        if (_state.value.tooShort) return
-        searchNow()
+        if (!_state.value.tooShort) searchNow()
     }
 
-    fun clearQuery() = onQueryChange("")
-
     private fun searchNow() {
-        val s = _state.value
-        if (s.tooShort) return
         searchJob?.cancel()
         _state.update { it.copy(loading = true, results = emptyList(), searched = false, error = null) }
-        val q = s.trimmed
+        val q = _state.value.trimmed
         searchJob = viewModelScope.launch { runSearch(q) }
     }
 
     private suspend fun runSearch(q: String) {
         try {
-            val r = api.searchPlaces(q, fix?.lat, fix?.lng)
-            _state.update { it.copy(loading = false, results = r.results, searched = true, error = null) }
+            val found = api.searchPlaces(q, fix?.lat, fix?.lng).results.take(MAX_NUMBERED_PINS)
+            _state.update { it.copy(loading = false, results = found, searched = true) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.update { it.copy(loading = false, results = emptyList(), searched = false, error = e.userMessage()) }
+            _state.update { it.copy(loading = false, error = e.userMessage()) }
         }
     }
 
-    /** Tapping a result or a recent place: From → asks for To; To → preview or done. */
+    /** Search on the keyboard takes the first match. */
+    fun chooseFirst() {
+        _state.value.results.firstOrNull()?.let(::choose)
+    }
+
+    /** Fills the end being edited, then asks for the other one, or draws the road when both are there. */
     fun choose(place: PlaceResult) {
         if (_done.value != null) return
         val s = _state.value
-        searchJob?.cancel()
-        if (s.field == LocationField.FROM) {
-            routeJob?.cancel()
-            _state.update {
-                it.copy(
-                    field = LocationField.TO,
-                    chosenFrom = place.name,
-                    fromPlace = place,
-                    toPlace = null,
-                    route = null,
-                    routeLoading = false,
-                    query = "",
-                    results = emptyList(),
-                    loading = false,
-                    searched = false,
-                    error = null,
-                )
-            }
+        val other = s.place(s.field.other)
+        if (other != null && samePlace(place, other)) {
+            _state.update { it.copy(notice = "Pick two different places.") }
             return
         }
-        if (s.chosenFrom == null) {
-            // No origin to preview a route for: finish straight away.
-            _state.update { it.copy(query = "", results = emptyList(), loading = false, searched = false, error = null) }
-            _done.value = PickedLocations(from = null, to = place.name, toLat = place.lat, toLng = place.lng)
-        } else {
-            _state.update {
-                it.copy(
-                    field = LocationField.TO,
-                    toPlace = place,
-                    query = "",
-                    results = emptyList(),
-                    loading = false,
-                    searched = false,
-                    error = null,
-                )
-            }
-            loadRoute(s.fromPlace, place)
+        searchJob?.cancel()
+        spotJob?.cancel()
+        _state.update {
+            val filled = if (it.field == LocationField.FROM) it.copy(from = place) else it.copy(to = place)
+            filled.cleared().copy(
+                step = if (other == null) SearchStep.TYPE else SearchStep.ROUTE,
+                field = if (other == null) it.field.other else it.field,
+                route = null,
+            )
         }
+        if (other != null) loadRoute()
     }
 
-    /**
-     * Fetches the driving route (with both ends snapped to the nearest
-     * highway) for the preview. Without coordinates for both places, or when
-     * routing is unavailable, the preview keeps the straight line.
-     */
-    private fun loadRoute(from: PlaceResult?, to: PlaceResult?) {
+    private fun loadRoute() {
         routeJob?.cancel()
-        if (from == null || to == null) {
-            _state.update { it.copy(route = null, routeLoading = false) }
-            return
-        }
+        val from = _state.value.from ?: return
+        val to = _state.value.to ?: return
         _state.update { it.copy(route = null, routeLoading = true) }
         routeJob = viewModelScope.launch {
-            try {
-                val route = api.route(from.lat, from.lng, to.lat, to.lng)
-                _state.update { it.copy(route = route, routeLoading = false) }
+            // Without a road the map draws a straight line: the drawing is a help, not a condition.
+            val route = try {
+                api.route(from.lat, from.lng, to.lat, to.lng)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(route = null, routeLoading = false) }
+                null
+            }
+            _state.update { it.copy(route = route, routeLoading = false) }
+        }
+    }
+
+    // ---- choose on the map ----
+
+    fun openPin() {
+        searchJob?.cancel()
+        val s = _state.value
+        fun PlaceResult?.at() = this?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
+        val start = s.place(s.field).at() ?: fix ?: s.place(s.field.other).at() ?: LOKOJA
+        _state.update { it.copy(step = SearchStep.PIN, pinStart = start, loading = false, notice = null) }
+        // The map may already be there and never report a move.
+        nameSpot(start)
+    }
+
+    /** The map stopped with [at] under the pin. */
+    fun mapSettled(at: LatLng) {
+        if (_state.value.step == SearchStep.PIN) nameSpot(at)
+    }
+
+    private var spotAt: LatLng? = null
+
+    private fun nameSpot(at: LatLng) {
+        spotJob?.cancel()
+        spotAt = at
+        _state.update { it.copy(spot = null, spotError = null, notice = null) }
+        spotJob = viewModelScope.launch {
+            if (debounceMs > 0) delay(debounceMs)
+            try {
+                val place = api.reversePlace(at.lat, at.lng).place?.takeIf { it.name.isNotBlank() } ?: PlaceResult(name = PINNED)
+                _state.update { it.copy(spot = place.copy(lat = at.lat, lng = at.lng)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(spotError = e.userMessage()) }
             }
         }
     }
 
-    /** Confirms the route preview: reports both places and closes the screen. */
+    fun retrySpot() {
+        spotAt?.let(::nameSpot)
+    }
+
+    fun useSpot() {
+        _state.value.spot?.let(::choose)
+    }
+
+    // ---- leaving ----
+
+    /** One step back. False when there is nothing left to go back to but Home. */
+    fun back(): Boolean {
+        val s = _state.value
+        val step = when {
+            s.step == SearchStep.PIN -> SearchStep.TYPE
+            s.step == SearchStep.TYPE && s.from != null && s.to != null && routeJob != null -> SearchStep.ROUTE
+            else -> return false
+        }
+        searchJob?.cancel()
+        spotJob?.cancel()
+        _state.update { it.cleared().copy(step = step) }
+        return true
+    }
+
     fun finish() {
         val s = _state.value
-        val to = s.toPlace ?: return
-        val from = s.fromPlace
-        _done.value = PickedLocations(
-            from = s.chosenFrom,
-            to = to.name,
-            fromLat = from?.lat,
-            fromLng = from?.lng,
-            toLat = to.lat,
-            toLng = to.lng,
-        )
-    }
-
-    /** From the route preview, go back to searching for [field]. */
-    fun editField(field: LocationField) {
-        searchJob?.cancel()
-        routeJob?.cancel()
-        _state.update { s ->
-            when (field) {
-                LocationField.FROM -> s.copy(
-                    field = LocationField.FROM,
-                    chosenFrom = null,
-                    fromPlace = null,
-                    toPlace = null,
-                    route = null,
-                    routeLoading = false,
-                    query = "",
-                    results = emptyList(),
-                    loading = false,
-                    searched = false,
-                    error = null,
-                )
-                LocationField.TO -> s.copy(
-                    field = LocationField.TO,
-                    toPlace = null,
-                    route = null,
-                    routeLoading = false,
-                    query = "",
-                    results = emptyList(),
-                    loading = false,
-                    searched = false,
-                    error = null,
-                )
-            }
-        }
-    }
-
-    /**
-     * Picks the rider's current place. The resolved (or cached) place is used
-     * straight away; without one it reverse-geocodes the fix first.
-     */
-    fun chooseCurrentLocation() {
-        val s = _state.value
-        s.currentPlace?.let {
-            choose(it)
-            return
-        }
-        if (s.locating) return
-        val f = fix
-        if (f == null) {
-            _state.update { it.copy(error = "Turn on location to use your current location.") }
-            return
-        }
-        viewModelScope.launch {
-            _state.update { it.copy(locating = true, error = null) }
-            try {
-                val place = api.reversePlace(f.lat, f.lng).place
-                if (place != null && place.name.isNotBlank()) {
-                    val resolved = place.copy(lat = f.lat, lng = f.lng)
-                    currentPlaceCache.save(resolved)
-                    _state.update { it.copy(locating = false, currentPlace = resolved) }
-                    choose(resolved)
-                } else {
-                    _state.update { it.copy(locating = false, error = "We couldn't find your location. Type a place instead.") }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(locating = false, error = e.userMessage()) }
-            }
-        }
+        _done.value = PickedRoute(s.from ?: return, s.to ?: return)
     }
 }

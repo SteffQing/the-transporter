@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,12 +27,17 @@ import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng as GoogleLatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.PolylineOptions
 import ng.transporter.model.LatLng
 import ng.transporter.model.PickupPoint
+import kotlin.math.pow
 
 private const val TAG = "TransporterMap"
+
+/** Google draws the world 256 wide at zoom 0. */
+private const val GOOGLE_TILE = 256.0
 private val LOKOJA = GoogleLatLng(7.8023, 6.7429)
 
 /**
@@ -54,12 +60,18 @@ internal fun GoogleTransporterMap(
     alternativeRoutes: List<List<LatLng>> = emptyList(),
     selectedRouteIndex: Int = 0,
     look: MapLook = MapLook(),
+    overlay: MapOverlay = MapOverlay(),
+    onPlace: (Int) -> Unit = {},
+    onSettled: (LatLng) -> Unit = {},
 ) {
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember(context) { MapView(context).also { it.onCreate(null) } }
+    val placeTapped by rememberUpdatedState(onPlace)
+    val settled by rememberUpdatedState(onSettled)
+    val numbers = remember(mapView) { mutableListOf<Marker>() }
     var googleMap by remember(mapView) { mutableStateOf<GoogleMap?>(null) }
     var mapStatus by remember(mapView) { mutableStateOf("Map loading") }
 
@@ -80,6 +92,11 @@ internal fun GoogleTransporterMap(
             map.uiSettings.isMapToolbarEnabled = false
             map.uiSettings.isCompassEnabled = false
             map.uiSettings.isMyLocationButtonEnabled = false
+            map.setOnMarkerClickListener { marker ->
+                val number = marker.tag as? Int
+                if (number != null) placeTapped(number)
+                number != null
+            }
             map.setOnMapLoadedCallback {
                 mapStatus = "Map loaded"
                 Log.i(TAG, "Google Maps Android SDK map loaded")
@@ -98,9 +115,10 @@ internal fun GoogleTransporterMap(
 
     AndroidView(factory = { mapView }, modifier = modifier.semantics { contentDescription = mapStatus })
 
-    LaunchedEffect(googleMap, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look) {
+    LaunchedEffect(googleMap, points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, overlay) {
         val map = googleMap ?: return@LaunchedEffect
         map.clear()
+        numbers.clear()
         if (look.living) {
             map.setMapStyle(MapStyleOptions(googleMapStyle(look.night)))
             // Also lifts Google's logo clear of the sheet, as its terms require.
@@ -129,6 +147,33 @@ internal fun GoogleTransporterMap(
             )
             bounds.include(point)
             hasBounds = true
+        }
+
+        overlay.me?.let {
+            map.addMarker(
+                MarkerOptions().position(GoogleLatLng(it.lat, it.lng)).anchor(0.5f, 0.5f)
+                    .icon(BitmapDescriptorFactory.fromBitmap(discBitmap(null, with(density) { TSize.mapMe.roundToPx() }))),
+            )
+        }
+        overlay.places.forEachIndexed { i, place ->
+            val icon = BitmapDescriptorFactory.fromBitmap(discBitmap(i + 1, with(density) { TSize.mapNumber.roundToPx() }))
+            map.addMarker(MarkerOptions().position(GoogleLatLng(place.lat, place.lng)).anchor(0.5f, 0.5f).icon(icon))?.let {
+                it.tag = i
+                numbers += it
+            }
+        }
+        if (overlay.places.isNotEmpty()) {
+            roomAround(overlay.places).forEach { bounds.include(GoogleLatLng(it.lat, it.lng)) }
+            hasBounds = true
+        }
+        fun spreadNumbers() {
+            val world = GOOGLE_TILE * 2.0.pow(map.cameraPosition.zoom.toDouble())
+            spreadPins(overlay.places, world, TSize.mapNumber.value.toDouble())
+                .zip(numbers) { at, marker -> marker.position = GoogleLatLng(at.lat, at.lng) }
+        }
+        map.setOnCameraIdleListener {
+            spreadNumbers()
+            map.cameraPosition.target.let { settled(LatLng(it.latitude, it.longitude)) }
         }
 
         points.forEach { point ->
@@ -186,12 +231,16 @@ internal fun GoogleTransporterMap(
                 if (built.northeast == built.southwest) {
                     map.moveCamera(CameraUpdateFactory.newLatLngZoom(built.center, 13f))
                 } else {
-                    map.moveCamera(CameraUpdateFactory.newLatLngBounds(built, 64))
+                    // Google throws when a sheet or the keyboard leaves almost no room for the bounds.
+                    runCatching { map.moveCamera(CameraUpdateFactory.newLatLngBounds(built, 64)) }
+                        .onFailure { map.moveCamera(CameraUpdateFactory.newLatLngZoom(built.center, 10f)) }
                 }
             }
             center != null -> map.moveCamera(CameraUpdateFactory.newLatLngZoom(GoogleLatLng(center.lat, center.lng), 12.5f))
             else -> map.moveCamera(CameraUpdateFactory.newLatLngZoom(LOKOJA, 12f))
         }
+
+        spreadNumbers()
 
         if (look.vehicle && route.size >= 2) {
             val start = GoogleLatLng(route.first().lat, route.first().lng)

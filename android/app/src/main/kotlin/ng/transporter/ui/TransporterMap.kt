@@ -11,6 +11,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import ng.transporter.app.BuildConfig
@@ -36,6 +37,7 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
@@ -62,10 +64,15 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import kotlin.math.pow
 
 // OpenFreeMap Positron: a clean, light basemap that lets our overlays stand out.
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/positron"
 private const val NIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
+private const val PLACES_LAYER = "places-art"
+
+/** MapLibre draws the world 512 wide at zoom 0. */
+private const val MAPLIBRE_TILE = 512.0
 private const val ATTRIBUTION = "© OpenStreetMap contributors"
 private val LOKOJA = MlLatLng(7.8023, 6.7429)
 
@@ -96,9 +103,12 @@ fun TransporterMap(
     alternativeRoutes: List<List<LatLng>> = emptyList(),
     selectedRouteIndex: Int = 0,
     look: MapLook = MapLook(),
+    overlay: MapOverlay = MapOverlay(),
+    onPlace: (Int) -> Unit = {},
+    onSettled: (LatLng) -> Unit = {},
 ) {
     if (BuildConfig.MAP_PROVIDER == "google") {
-        GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look)
+        GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, overlay, onPlace, onSettled)
         return
     }
     val context = LocalContext.current
@@ -112,6 +122,8 @@ fun TransporterMap(
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
     val holder = remember { MapHolder() }
+    val placeTapped by rememberUpdatedState(onPlace)
+    val settled by rememberUpdatedState(onSettled)
     holder.fitPadding = if (look.living) look.fitPadding(density) else null
     var mapStatus by remember(mapView) { mutableStateOf("Map loading") }
 
@@ -168,6 +180,8 @@ fun TransporterMap(
                         style.addSource(GeoJsonSource("points"))
                         style.addSource(GeoJsonSource("driver"))
                         style.addSource(GeoJsonSource("vehicle"))
+                        style.addSource(GeoJsonSource("me"))
+                        style.addSource(GeoJsonSource("places"))
                         style.addLayer(LineLayer("alternative-routes-layer", "alternative-routes").withProperties(
                             lineColor(TColor.textMuted.toArgb()), lineWidth(4f), lineOpacity(0.75f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
@@ -212,6 +226,26 @@ fun TransporterMap(
                             art("vehicle", Art.Car, TSize.mapVehicleWidth)
                             art("route-origin", Art.Pin, TSize.mapPinWidth)
                             art("driver", Art.Away, TSize.mapVehicleWidth)
+                            style.addImage("me", discBitmap(null, with(density) { TSize.mapMe.roundToPx() }))
+                            style.addLayer(SymbolLayer("me-art", "me").withProperties(
+                                iconImage("me"), iconAllowOverlap(true), iconIgnorePlacement(true),
+                            ))
+                            repeat(MAX_NUMBERED_PINS) { i ->
+                                style.addImage("place-$i", discBitmap(i + 1, with(density) { TSize.mapNumber.roundToPx() }))
+                            }
+                            style.addLayer(SymbolLayer(PLACES_LAYER, "places").withProperties(
+                                iconImage(Expression.get("icon")), iconAllowOverlap(true), iconIgnorePlacement(true),
+                            ))
+                            map.addOnMapClickListener { at ->
+                                val hit = map.queryRenderedFeatures(map.projection.toScreenLocation(at), PLACES_LAYER)
+                                    .firstOrNull()?.getNumberProperty("n")?.toInt()
+                                if (hit != null) placeTapped(hit)
+                                hit != null
+                            }
+                            map.addOnCameraIdleListener {
+                                holder.renderPlaces()
+                                map.cameraPosition.target?.let { settled(LatLng(it.latitude, it.longitude)) }
+                            }
                         }
                         holder.map = map
                         holder.render()
@@ -231,7 +265,8 @@ fun TransporterMap(
         )
     }
 
-    LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, mapStatus) {
+    LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, overlay, mapStatus) {
+        holder.overlay = overlay
         holder.points = points
         holder.selected = selectedIds
         holder.driver = driver
@@ -262,6 +297,8 @@ private class MapHolder {
     var selectedRouteIndex: Int = 0
     var requestedOrigin: LatLng? = null
     var requestedDestination: LatLng? = null
+    var overlay: MapOverlay = MapOverlay()
+    private var cameraPlaces: Any? = null
     private var cameraCenter: LatLng? = null
     private var cameraRoute: Any? = null
 
@@ -272,12 +309,42 @@ private class MapHolder {
         map?.style?.getSourceAs<GeoJsonSource>("vehicle")?.setGeoJson(pointsFeature(at))
     }
 
+    /** Zoom decides how far apart the numbers have to stand, so this runs again after every move. */
+    fun renderPlaces() {
+        val map = map ?: return
+        val source = map.style?.getSourceAs<GeoJsonSource>("places") ?: return
+        val world = MAPLIBRE_TILE * 2.0.pow(map.cameraPosition.zoom)
+        val at = spreadPins(overlay.places, world, TSize.mapNumber.value.toDouble())
+        source.setGeoJson(
+            FeatureCollection.fromFeatures(
+                at.mapIndexed { i, p ->
+                    Feature.fromGeometry(Point.fromLngLat(p.lng, p.lat)).apply {
+                        addStringProperty("icon", "place-$i")
+                        addNumberProperty("n", i)
+                    }
+                },
+            ),
+        )
+    }
+
+    private fun showPlaces() {
+        val placesKey = overlay.places to fitPadding?.toList()
+        if (placesKey == cameraPlaces) return
+        cameraPlaces = placesKey
+        cameraCenter = null
+        cameraRoute = null
+        val room = fitPadding ?: return
+        val bounds = LatLngBounds.Builder()
+        roomAround(overlay.places).forEach { bounds.include(MlLatLng(it.lat, it.lng)) }
+        map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), room[0], room[1], room[2], room[3]))
+    }
+
     fun render() {
         val style = map?.style ?: return
         val origin = routeOrigin
         val destination = routeDestination
         if (origin != null && destination != null) {
-            val routeKey = listOf(origin, destination, route, alternativeRoutes)
+            val routeKey = listOf(origin, destination, route, alternativeRoutes, fitPadding?.toList())
             if (cameraRoute != routeKey) {
                 cameraRoute = routeKey
                 // Fit the whole road route once it arrives, not just the two ends.
@@ -294,7 +361,11 @@ private class MapHolder {
                     else CameraUpdateFactory.newLatLngBounds(bounds.build(), room[0], room[1], room[2], room[3]),
                 )
             }
+        } else if (overlay.places.isNotEmpty()) {
+            showPlaces()
         } else {
+            cameraRoute = null
+            cameraPlaces = null
             center?.let { c ->
                 if (c != cameraCenter) {
                     cameraCenter = c
@@ -302,6 +373,8 @@ private class MapHolder {
                 }
             }
         }
+        renderPlaces()
+        style.getSourceAs<GeoJsonSource>("me")?.setGeoJson(pointsFeature(overlay.me))
         val shown = if (selected.isEmpty()) points else points.filter { it.id in selected }
         style.getSourceAs<GeoJsonSource>("points")?.setGeoJson(
             FeatureCollection.fromFeatures(shown.map { Feature.fromGeometry(Point.fromLngLat(it.lng, it.lat)) })

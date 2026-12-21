@@ -3,6 +3,8 @@ package ng.transporter.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -13,9 +15,14 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ng.transporter.model.LatLng
+import kotlin.math.PI
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sinh
 
 /** How a map is dressed. The default is the plain map the older screens use. */
 @Immutable
@@ -40,11 +47,23 @@ data class MapScene(
     val requestedDestination: LatLng? = null,
     val driver: LatLng? = null,
     val center: LatLng? = null,
+    val overlay: MapOverlay = MapOverlay(),
     val look: MapLook = MapLook(living = true),
 )
 
+/** What a search puts on the map: where the person is, and the places found, numbered like the list. */
+@Immutable
+data class MapOverlay(val me: LatLng? = null, val places: List<LatLng> = emptyList())
+
 @Composable
-fun LivingMap(scene: MapScene, modifier: Modifier = Modifier) {
+fun LivingMap(
+    scene: MapScene,
+    modifier: Modifier = Modifier,
+    /** A numbered pin was tapped: its position in [MapOverlay.places]. */
+    onPlace: (Int) -> Unit = {},
+    /** The map stopped moving with this point in its middle. */
+    onSettled: (LatLng) -> Unit = {},
+) {
     TransporterMap(
         points = emptyList(),
         modifier = modifier,
@@ -55,6 +74,9 @@ fun LivingMap(scene: MapScene, modifier: Modifier = Modifier) {
         route = scene.route,
         requestedOrigin = scene.requestedOrigin,
         requestedDestination = scene.requestedDestination,
+        overlay = scene.overlay,
+        onPlace = onPlace,
+        onSettled = onSettled,
         look = scene.look,
     )
 }
@@ -72,6 +94,78 @@ internal fun mapArt(context: Context, art: Art, widthPx: Int): Bitmap {
     return Bitmap.createScaledBitmap(source, widthPx, (source.height * widthPx / source.width.toFloat()).roundToInt(), true)
         .apply { density = context.resources.displayMetrics.densityDpi }
 }
+
+/** A blue disc with a white edge: the number of a search result, or nothing for "you are here". */
+internal fun discBitmap(number: Int?, sizePx: Int): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val middle = sizePx / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = TColor.onPrimary.toArgb()
+    canvas.drawCircle(middle, middle, middle, paint)
+    paint.color = TColor.primary.toArgb()
+    canvas.drawCircle(middle, middle, middle * TArt.discFill, paint)
+    if (number != null) {
+        paint.color = TColor.onPrimary.toArgb()
+        paint.textAlign = Paint.Align.CENTER
+        paint.isFakeBoldText = true
+        paint.textSize = middle
+        canvas.drawText("$number", middle, middle - (paint.ascent() + paint.descent()) / 2f, paint)
+    }
+    return bitmap
+}
+
+/**
+ * Moves pins that would cover each other apart, by at least [gap] on the
+ * screen, so every number can be read and tapped. [worldSize] is the width of
+ * the whole world at the map's zoom, in the same unit as [gap]. Run again when
+ * the zoom changes: the closer the look, the nearer each pin is to its place.
+ */
+internal fun spreadPins(places: List<LatLng>, worldSize: Double, gap: Double): List<LatLng> {
+    if (places.size < 2) return places
+    val x = DoubleArray(places.size) { (places[it].lng + 180) / 360 * worldSize }
+    val y = DoubleArray(places.size) {
+        val sin = sin(Math.toRadians(places[it].lat))
+        (0.5 - ln((1 + sin) / (1 - sin)) / (4 * PI)) * worldSize
+    }
+    var moved = true
+    var rounds = 0
+    while (moved && rounds++ < SPREAD_ROUNDS) {
+        moved = false
+        for (i in 1 until places.size) for (j in 0 until i) {
+            var dx = x[i] - x[j]
+            val dy = y[i] - y[j]
+            var distance = hypot(dx, dy)
+            if (distance >= gap - SPREAD_SLACK) continue
+            if (distance < SPREAD_SLACK) { // the same spot: any direction will do
+                dx = SPREAD_SLACK
+                distance = SPREAD_SLACK
+            }
+            val push = (gap - distance) / 2 / distance
+            x[i] += dx * push; x[j] -= dx * push
+            y[i] += dy * push; y[j] -= dy * push
+            moved = true
+        }
+    }
+    return places.indices.map {
+        LatLng(Math.toDegrees(atan(sinh(PI * (1 - 2 * y[it] / worldSize)))), x[it] / worldSize * 360 - 180)
+    }
+}
+
+/** Results past this many stay in the list only: more numbers than this can't be told apart on a phone. */
+const val MAX_NUMBERED_PINS = 8
+
+/** Corners around the places, with enough ground that a single one isn't shown from a rooftop. */
+internal fun roomAround(places: List<LatLng>): List<LatLng> {
+    val south = places.minOf { it.lat } - PLACE_ROOM
+    val north = places.maxOf { it.lat } + PLACE_ROOM
+    return listOf(LatLng(south, places.minOf { it.lng } - PLACE_ROOM), LatLng(north, places.maxOf { it.lng } + PLACE_ROOM))
+}
+
+private const val PLACE_ROOM = 0.02 // degrees, about 2 km
+
+private const val SPREAD_ROUNDS = 80
+private const val SPREAD_SLACK = 0.01
 
 /** Finds the point a given share of the way along a road. */
 class RoutePath(private val points: List<LatLng>) {

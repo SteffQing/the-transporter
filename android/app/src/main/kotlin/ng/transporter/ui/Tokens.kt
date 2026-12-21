@@ -171,6 +171,15 @@ object TSize {
     val sheetArtHeight = 170.dp
     val mapPinWidth = 30.dp
     val mapPadding = 28.dp
+    val mapNumber = 40.dp
+    val mapMe = 24.dp
+    val searchMapHeight = 330.dp
+    val choosePinWidth = 56.dp
+    val choosePinHeight = 82.dp
+    val placeArtWidth = 58.dp
+    val placeArtHeight = 50.dp
+    val numberBadge = 28.dp
+    val busArtHeight = 150.dp
     val mapVehicleWidth = 56.dp
     val mapTopInset = 72.dp
     val roadBarHeight = 26.dp
@@ -188,6 +197,7 @@ object TTouch {
 object TArt {
     const val sceneRatio = 0.921f
     const val sceneSolid = 0.58f
+    const val discFill = 0.82f
     const val nightBrightness = 0.6f
     const val nightSaturation = 0.8f
     const val restingAlpha = 0.35f
@@ -269,6 +279,8 @@ object TMotion {
         val peel = 80.dp
         /** Sideways shake of a wrong boarding code */
         val shake = 8.dp
+        /** Date and Seats hop once when a route has been picked */
+        val hop = 10.dp
     }
 
     object Lift {

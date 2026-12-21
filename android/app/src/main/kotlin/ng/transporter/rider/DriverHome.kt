@@ -57,7 +57,7 @@ fun DriverHome(
     s: DashboardState,
     vm: DashboardViewModel,
     access: LocationAccess,
-    onPickLocation: (LocationField, String) -> Unit,
+    onPickLocation: (LocationField, Boolean) -> Unit,
     onPublish: (TripSearch) -> Unit,
     onManage: (String) -> Unit,
     onOpenRoad: (String) -> Unit,
@@ -107,7 +107,8 @@ fun DriverHome(
         submit = "Publish a ride",
         submitIcon = AppIcon.Megaphone,
         actions = RideFormActions(
-            onPickLocation = onPickLocation,
+            onPickLocation = { onPickLocation(it, true) },
+            onHopped = vm::hopped,
             onSwap = vm::swap,
             onDate = { vm.selectDate(it) },
             onSeats = vm::offerSeats,
@@ -133,7 +134,11 @@ private const val CLOCK_TICK_MS = 30_000L
 private fun passengerSeats(n: Int) = if (n == 1) "1 passenger seat" else "$n passenger seats"
 
 @Composable
-private fun LocationOffCard(access: LocationAccess) {
+internal fun LocationOffCard(
+    access: LocationAccess,
+    title: String = "Your location is off",
+    message: String = "Riders can't see you coming, and you can't start a trip.",
+) {
     Row(
         Modifier.fillMaxWidth().background(TColor.coralTint, RoundedCornerShape(TRadius.panel)).padding(TSpace.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -141,9 +146,9 @@ private fun LocationOffCard(access: LocationAccess) {
     ) {
         ArtImage(Art.Pin, Modifier.size(TSize.avatarLarge))
         Column(Modifier.weight(1f)) {
-            Text("Your location is off", style = TText.bodyStrong.copy(color = TColor.coralInk))
+            Text(title, style = TText.bodyStrong.copy(color = TColor.coralInk))
             Text(
-                "Riders can't see you coming, and you can't start a trip.",
+                message,
                 style = TText.caption.copy(color = TColor.coralInk),
             )
         }
