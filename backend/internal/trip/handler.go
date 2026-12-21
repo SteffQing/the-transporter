@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
+	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
 type Handler struct{ svc *Service }
@@ -40,6 +42,8 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/admin/trips", g.Admin(httpx.Handler(h.adminTrips)))
 	mux.Handle("POST /v1/admin/trips/{id}/cancel", g.Admin(httpx.Handler(h.adminCancelTrip)))
 	mux.Handle("GET /v1/admin/trips/{id}/bookings", g.Admin(httpx.Handler(h.adminTripBookings)))
+	mux.Handle("POST /v1/admin/trips", g.Admin(httpx.Handler(h.adminTrips))) // the same list, searched
+	mux.Handle("POST /v1/admin/bookings/{id}/cancel", g.Admin(httpx.Handler(h.adminCancelBooking)))
 	mux.Handle("POST /v1/admin/bookings/{id}/refund-no-show-fee", g.SuperAdmin(httpx.Handler(h.adminRefundNoShowFee)))
 }
 
@@ -302,11 +306,15 @@ func (h *Handler) cancelTrip(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) adminTrips(w http.ResponseWriter, r *http.Request) error {
-	ts, err := h.svc.AdminTrips(r.Context(), r.URL.Query().Get("status"))
+	q, err := listing.Read(r, "status")
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"trips": ts})
+	ts, next, err := h.svc.AdminTrips(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"trips": ts, "next": next})
 }
 
 func (h *Handler) adminCancelTrip(w http.ResponseWriter, r *http.Request) error {
@@ -321,6 +329,27 @@ func (h *Handler) adminCancelTrip(w http.ResponseWriter, r *http.Request) error 
 	return httpx.JSON(w, http.StatusOK, t)
 }
 
+func (h *Handler) adminCancelBooking(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Reason     string `json:"reason"`
+		RefundKobo *int64 `json:"refund_kobo"`
+	}
+	if r.ContentLength != 0 {
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+	}
+	reason, err := restrict.CleanReason(in.Reason)
+	if err != nil {
+		return err
+	}
+	b, err := h.svc.AdminCancelBooking(r.Context(), caller(r).UserID, r.PathValue("id"), reason, in.RefundKobo)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, b)
+}
+
 func (h *Handler) adminTripBookings(w http.ResponseWriter, r *http.Request) error {
 	bs, err := h.svc.AdminTripBookings(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -330,7 +359,7 @@ func (h *Handler) adminTripBookings(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (h *Handler) adminRefundNoShowFee(w http.ResponseWriter, r *http.Request) error {
-	b, err := h.svc.AdminRefundNoShowFee(r.Context(), r.PathValue("id"))
+	b, err := h.svc.AdminRefundNoShowFee(r.Context(), caller(r).UserID, r.PathValue("id"))
 	if err != nil {
 		return err
 	}

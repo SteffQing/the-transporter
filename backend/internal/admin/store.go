@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/steffqing/the-transporter/backend/internal/money"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
 )
 
 // Reporting queries for the admin dashboard.
@@ -176,31 +177,33 @@ func (s *store) daily(ctx context.Context, n int) ([]Day, error) {
 	})
 }
 
-// movements lists money in and out, latest first: everyone's, or one person's.
-func (s *store) movements(ctx context.Context, userID string, limit int) ([]Movement, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT * FROM (
-			SELECT 'pay-' || p.id, NULL::bigint, u.id, 'payment', u.email, u.full_name, p.received_kobo,
-				CASE p.status WHEN 'awaiting' THEN 'part_paid' ELSE p.status END, NULL::text,
-				COALESCE(p.paid_at, p.closed_at, (SELECT max(received_at) FROM payment_receipts r WHERE r.payment_id = p.id))
+// moneyMoves is every naira in and out, as rows m. A part payment the bank only
+// reported as a total has no receipt, so its date falls back to when it was opened.
+const moneyMoves = `(
+			SELECT 'pay-' || p.id AS id, NULL::bigint AS transfer_id, u.id AS user_id, 'payment' AS kind, u.email::text AS email, u.full_name, u.phone, p.received_kobo AS amount_kobo,
+				CASE p.status WHEN 'awaiting' THEN 'part_paid' ELSE p.status END AS status, NULL::text AS error,
+				COALESCE(p.paid_at, p.closed_at, (SELECT max(received_at) FROM payment_receipts r WHERE r.payment_id = p.id), p.created_at) AS at
 			FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN users u ON u.id = b.passenger_id
-			WHERE p.received_kobo > 0 AND ($1 = '' OR u.id = NULLIF($1, '')::uuid)
+			WHERE p.received_kobo > 0
 			UNION ALL
-			SELECT 'tx-' || t.id, t.id, u.id, t.kind, u.email, u.full_name, t.amount_kobo, t.status, t.last_error, COALESCE(t.sent_at, t.created_at)
+			SELECT 'tx-' || t.id, t.id, u.id, t.kind, u.email::text, u.full_name, u.phone, t.amount_kobo, t.status, t.last_error, COALESCE(t.sent_at, t.created_at)
 			FROM transfers t JOIN users u ON u.id = t.user_id
-			WHERE $1 = '' OR u.id = NULLIF($1, '')::uuid
-		) m ORDER BY 10 DESC LIMIT $2`, userID, limit)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Movement, error) {
-		var m Movement
-		err := row.Scan(&m.ID, &m.TransferID, &m.UserID, &m.Kind, &m.Email, &m.FullName, &m.AmountKobo, &m.Status, &m.Error, &m.At)
-		return m, err
-	})
+		) m`
+
+const moveCols = `m.id, m.transfer_id, m.user_id::text, m.kind, m.email, m.full_name, m.amount_kobo, m.status, m.error, m.at`
+
+// movements lists money in and out, latest first: everyone's, one person's, or
+// that of people matching a search.
+func (s *store) movements(ctx context.Context, userID, q string, after listing.Cursor, limit int) ([]Movement, error) {
+	return list[Movement](ctx, s.pool, `SELECT `+moveCols+` FROM `+moneyMoves+`
+		WHERE ($1 = '' OR m.user_id = NULLIF($1, '')::uuid)
+			AND ($2 = '' OR m.full_name ILIKE '%' || $2 || '%' OR m.email ILIKE '%' || $2 || '%' OR ($3 <> '' AND m.phone LIKE $3))
+			AND ($4::timestamptz IS NULL OR (m.at, m.id) < ($4, $5))
+		ORDER BY m.at DESC, m.id DESC LIMIT $6`, userID, listing.Escape(q), listing.Phone(q), after.Time(), after.ID, limit)
 }
 
-func (s *store) users(ctx context.Context, role string) ([]UserRow, error) {
+// users is one page of people, newest first.
+func (s *store) users(ctx context.Context, q listing.Query) ([]UserRow, *string, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.email, u.full_name, u.phone, u.role, d.status,
 			(SELECT count(*) FROM bookings b WHERE b.passenger_id = u.id AND b.status = 'completed')
@@ -209,14 +212,21 @@ func (s *store) users(ctx context.Context, role string) ([]UserRow, error) {
 			EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL), u.created_at
 		FROM users u
 		LEFT JOIN drivers d ON d.user_id = u.id
-		WHERE ($1 = '' OR u.role = $1)
-		ORDER BY u.created_at DESC LIMIT 500`, role)
+		WHERE ($4 = '' OR u.role = $4) AND ($1 = '' OR (u.deleted_at IS NULL AND `+listing.Person+`))
+			AND ($5::timestamptz IS NULL OR (u.created_at, u.id) < ($5, NULLIF($6, '')::uuid))
+		ORDER BY u.created_at DESC, u.id DESC LIMIT $7`,
+		listing.Escape(q.Q), listing.Phone(q.Q), listing.Plate(q.Q), q.Filter, q.After.Time(), q.After.ID, listing.PageSize+1)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (UserRow, error) {
+	us, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (UserRow, error) {
 		var u UserRow
 		err := row.Scan(&u.ID, &u.Email, &u.FullName, &u.Phone, &u.Role, &u.DriverStatus, &u.Trips, &u.Verified, &u.BankOnFile, &u.Blocked, &u.CreatedAt)
 		return u, err
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	us, next := listing.Cut(us, func(u UserRow) listing.Cursor { return listing.Cursor{At: u.CreatedAt, ID: u.ID} })
+	return us, next, nil
 }

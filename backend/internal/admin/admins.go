@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
@@ -84,7 +85,10 @@ func (s *store) addAdmin(ctx context.Context, callerID, email, role string) erro
 		case blocked:
 			return httpx.Conflict("this person is blocked. Unblock them first")
 		}
-		return setRole(ctx, tx, id, role)
+		if err := setRole(ctx, tx, id, role); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: callerID, Action: activity.AdminAdded, PersonID: id, Detail: role})
 	})
 }
 
@@ -111,7 +115,9 @@ func (s *store) changeRole(ctx context.Context, callerID, id, role string) error
 		if now == httpx.RoleSuperAdmin && len(supers) < 2 {
 			return httpx.Conflict("there has to be at least one super admin")
 		}
+		entry := activity.Entry{AdminID: callerID, Action: activity.AdminChanged, PersonID: id, Detail: role}
 		if role == "" {
+			entry.Action, entry.Detail = activity.AdminRemoved, now
 			if _, err := tx.Exec(ctx, `DELETE FROM device_tokens WHERE user_id = $1 AND platform = 'web'`, id); err != nil {
 				return err
 			}
@@ -119,7 +125,10 @@ func (s *store) changeRole(ctx context.Context, callerID, id, role string) error
 				role = "driver"
 			}
 		}
-		return setRole(ctx, tx, id, role)
+		if err := setRole(ctx, tx, id, role); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, entry)
 	})
 }
 

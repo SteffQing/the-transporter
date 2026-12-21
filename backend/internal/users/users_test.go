@@ -147,6 +147,10 @@ func TestClosingAnAccount(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE transfers SET status = 'sent'`); err != nil {
 		t.Fatal(err)
 	}
+	// What an admin did about them stays in the log, and must not stop them leaving.
+	if _, err := pool.Exec(ctx, `INSERT INTO activity (admin_id, action, person_id, about, booking_id) VALUES ($1, 'booking.cancelled', $2, ARRAY[$2::uuid], $3)`, driver, b.PassengerID, b.ID); err != nil {
+		t.Fatal(err)
+	}
 	if w := call(h.closeAccount, b.PassengerID, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("close: HTTP %d %s", w.Code, w.Body)
 	}

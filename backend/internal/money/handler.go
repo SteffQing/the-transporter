@@ -117,7 +117,7 @@ func (h *Handler) sendBack(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	if err := h.svc.SendBack(r.Context(), r.PathValue("user_id"), in.TransferIDs, in.Note); err != nil {
+	if err := h.svc.SendBack(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("user_id"), in.TransferIDs, in.Note); err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
@@ -128,7 +128,7 @@ func (h *Handler) retry(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return httpx.NotFound("transfer not found")
 	}
-	if err := h.svc.Retry(r.Context(), id); err != nil {
+	if err := h.svc.Retry(r.Context(), httpx.Caller(r.Context()).UserID, id); err != nil {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "queued"})

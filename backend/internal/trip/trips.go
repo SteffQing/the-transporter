@@ -12,9 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
 	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 	"github.com/steffqing/the-transporter/backend/internal/routing"
 )
@@ -717,8 +719,9 @@ func (s *Service) DriverTrips(ctx context.Context, driverID string) ([]DriverTri
 	return out, nil
 }
 
-func (s *Service) AdminTrips(ctx context.Context, status string) ([]AdminTrip, error) {
-	return s.store.recentTrips(ctx, status)
+// AdminTrips is one page of trips for the admin site, and where the next starts.
+func (s *Service) AdminTrips(ctx context.Context, q listing.Query) ([]AdminTrip, *string, error) {
+	return s.store.adminTrips(ctx, q)
 }
 
 // ---------- running the trip ----------
@@ -809,6 +812,7 @@ type tripEnd struct {
 	completed        []string // passengers whose booking completed (or was settled as a no-show)
 	cancelled        []string // passengers whose booking was cancelled
 	reason           string
+	refunded         int64 // kobo owed back to passengers because of it (cancelTx only)
 }
 
 const notPickedUp = "not picked up"
@@ -921,7 +925,11 @@ func (s *Service) AdminCancelTrip(ctx context.Context, adminID, tripID, reason s
 			return err
 		}
 		off, err = s.cancelTx(ctx, tx, t, []TripStatus{Published, InProgress}, &adminID, reason)
-		return err
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.TripCancelled, PersonID: t.DriverID,
+			Others: off.cancelled, TripID: t.ID, AmountKobo: off.refunded, Reason: reason})
 	})
 	if err != nil {
 		return Trip{}, err
@@ -942,14 +950,11 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, t Trip, from []TripSt
 		return out, err
 	}
 	for _, b := range bs {
-		if _, err := s.store.moveBooking(ctx, tx, b.ID, b.Status, bookingChange{to: Cancelled, cancelledBy: by, reason: &reason}); err != nil {
+		refund, err := s.cancelBookingTx(ctx, tx, b, by, reason)
+		if err != nil {
 			return out, err
 		}
-		if b.Status == Confirmed {
-			if err := s.money.Refund(ctx, tx, b.ID, b.PassengerID); err != nil {
-				return out, err
-			}
-		}
+		out.refunded += refund
 		out.cancelled = append(out.cancelled, b.PassengerID)
 	}
 	// The trip never ran, so nobody keeps a fee for leaving it.
@@ -967,8 +972,27 @@ func (s *Service) cancelTx(ctx context.Context, tx pgx.Tx, t Trip, from []TripSt
 		if err := s.store.setCancelFee(ctx, tx, b.ID, 0); err != nil {
 			return out, err
 		}
+		out.refunded += b.CancelFeeKobo
 	}
 	return out, nil
+}
+
+// cancelBookingTx ends one booking the passenger didn't cancel themselves, and
+// owes them everything they paid, which it returns. Call with the trip row
+// locked. Money sent for a seat that isn't fully paid yet goes back when its
+// payment closes (money.closeEnded), within a minute.
+func (s *Service) cancelBookingTx(ctx context.Context, tx pgx.Tx, b Booking, by *string, reason string) (int64, error) {
+	refund, err := s.store.cancelRefund(ctx, tx, b.ID)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := s.store.moveBooking(ctx, tx, b.ID, b.Status, bookingChange{to: Cancelled, cancelledBy: by, reason: &reason}); err != nil {
+		return 0, err
+	}
+	if b.Status != Confirmed {
+		return refund, nil
+	}
+	return refund, s.money.Refund(ctx, tx, b.ID, b.PassengerID)
 }
 
 // afterCancel tells the passengers, and the driver too when it wasn't the

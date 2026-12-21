@@ -90,7 +90,7 @@ Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...],
 | GET | `/v1/trips/nearby?lat=&lng=&radius_km=&days=&limit=` | Upcoming published journeys whose stored driving route passes within `radius_km` of the passenger location (default 25 km, 1–100); looks ahead `days` (default 7, max 30), returns up to `limit` (default 20, max 50). Results include origin/destination, departure and estimated arrival, distance from the passenger to the route, available seats across the whole route, per-seat contribution and driver card. No pickup point is calculated or exposed by this discovery feed; pickup optimisation happens after the passenger selects a driver. Trips belonging to the caller and fully booked trips are excluded. Actual boarding/alighting points are still calculated by `/search` for a chosen destination. |
 | GET | `/v1/trips/search?from_city=&to_city=&date=YYYY-MM-DD&seats=&search_radius_km=&from_lat=&from_lng=&to_lat=&to_lng=` | Trips whose driving route passes the picked places in order (passengers board and get off anywhere along it, not only at stops). With coordinates (`from_lat`/`from_lng`, `to_lat`/`to_lng`; city names may then be blank), each picked place is projected onto the trip's route: the pickup must be within `search_radius_km` (default 25, 5–100) of the route and the drop-off within 25 km, with the drop-off further along and the pickup still ahead. Without coordinates, city names match the trip's origin/destination cities. Results: `approval` (`manual` or `auto`), `board` and `alight` points on the route (named after the picked places, `distance_from_start_m` = metres along the route, `at` interpolated from the drive time), driver card, `seats_left`, `price_kobo` per seat for that stretch |
 | GET | `/v1/trips/{id}?board_m=80000&alight_m=320000` | Route stops, driver card, and for the chosen stretch (metres along the route): seats left and price. `location` while in progress, for people on the trip |
-| POST | `/v1/trips/{id}/bookings` | `{board_m, alight_m, board_name?, alight_name?, seats}` (the positions and names from a search result; `seats` is 1 up to the trip's own seats, default 1) -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger |
+| POST | `/v1/trips/{id}/bookings` | `{board_m, alight_m, board_name?, alight_name?, seats}` (the positions and names from a search result; `seats` is 1 up to the trip's own seats, default 1) -> pending booking. On an `auto`-approval trip the booking is `approved` straight away with `pay_by` set (the seat is held; the boarding code is returned) and `booking.approved` is sent to the passenger. 409 `driver_unavailable` while the driver is suspended or blocked |
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
 | POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
@@ -104,7 +104,7 @@ Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...],
 | POST | `/v1/trips` | `{from: {name, area?, city?, lat, lng}, to: {name, area?, city?, lat, lng}, departure_at, seats, contribution_kobo, notes?, approval?, route_id?}` (`route_id` is the stable ID returned by `/v1/routes/alternatives`; the backend verifies it against freshly calculated alternatives and stores the selected geometry) — drivers don't list stops: the driving route between origin and destination is planned with the routing provider and stored (503 `routing_unavailable` if it can't be). Departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away). The origin and destination are the trip's two stops; arrival is the drive time the router reports |
 | GET | `/v1/driver/trips` | My trips with pending requests and seats confirmed |
 | GET | `/v1/trips/{id}/bookings` | Requests and bookings on my trip |
-| POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window |
+| POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window. 403 `driver_suspended` or `blocked` while you are |
 | POST | `/v1/bookings/{id}/decline` | |
 | POST | `/v1/trips/{id}/start` | From 2 hours before departure. Not started within 1 hour after departure: cancelled automatically, everyone refunded |
 | POST | `/v1/bookings/{id}/board` | `{code}`: the passenger's 4-digit boarding code, entered at pickup while the trip is in progress. 400 if it doesn't match; 429 after 5 wrong codes |
@@ -163,29 +163,40 @@ There are two roles, `admin` and `super_admin`. The server reads the caller's
 role from the database on every request here, so taking a role away works at
 once. Rows marked **super** answer 403 to an admin.
 
+Every action is written to the activity log in the same transaction as the
+action itself. The database refuses to change or delete an entry.
+
+Long lists come 50 rows at a time with `next`: send it back as `after` to get
+the rows that follow, and stop when it is null. To search, POST to the same path
+with `{q, after, status or role}`: the text stays out of URLs that way.
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/v1/admin/checks` | Checks waiting for review, with the person's details |
 | GET | `/v1/admin/checks/{id}/files/{name}` | An uploaded image (deleted after review) |
 | POST | `/v1/admin/checks/{id}/approve` | |
 | POST | `/v1/admin/checks/{id}/reject` | `{note}`, required: tells the person what to fix |
-| GET | `/v1/admin/drivers?status=pending` | |
+| GET, POST | `/v1/admin/drivers?status=&after=` | Drivers, newest first; with `pending` the longest wait first -> `{drivers, next}`. Search: name, email, phone or plate |
+| GET | `/v1/admin/drivers/low-rated` | Drivers under 4.0 with at least 5 ratings from passengers, lowest first |
 | POST | `/v1/admin/drivers/{id}/approve` | Also lifts a suspension. 409 if already approved |
-| POST | `/v1/admin/drivers/{id}/suspend` | `{reason}`, required, up to 300 characters and kept. They can't publish; trips already published stay until an admin cancels them. 409 if already suspended |
-| GET | `/v1/admin/trips?status=` | Latest 100 |
-| GET | `/v1/admin/trips/{id}/bookings` | Everyone on the trip, with status, boarding and no-show details |
+| POST | `/v1/admin/drivers/{id}/suspend` | `{reason}`, required, up to 300 characters and kept. They can't publish, and trips already published take no new bookings: they are left out of search and nearby, a request answers 409 `driver_unavailable`, and approving a waiting one answers 403 `driver_suspended`. Seats people already hold stay, and can still be paid for, until an admin cancels them. 409 if already suspended |
+| GET, POST | `/v1/admin/trips?status=&after=` | Trips, latest departure first; with `published` the next to leave first -> `{trips, next}`. Search: a place on the way, the driver or the plate |
+| GET | `/v1/admin/trips/{id}/bookings` | Everyone on the trip, with status, boarding and no-show details. `admin_refund_kobo` is what they get back if you cancel their booking now, null when it can't be cancelled |
+| POST | `/v1/admin/bookings/{id}/cancel` | `{reason, refund_kobo?}`. Takes one passenger off an upcoming trip or one on the road. They are owed everything they paid; the refund waits for them to withdraw it. Passenger and driver are told. Send the refund you showed: 409 `refund_changed` if it is different by now |
 | POST | `/v1/admin/bookings/{id}/refund-no-show-fee` | **Super.** Dispute settled for the passenger: the kept fee goes back to them. The driver keeps their payout |
 | POST | `/v1/admin/trips/{id}/cancel` | `{reason?}`. Works on upcoming trips and trips on the road. Refunds every paid passenger; the driver is not paid |
 | GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out, `backup.last_at` (last good nightly backup) |
-| GET | `/v1/admin/users?role=rider\|driver\|admin\|super_admin` | People list with trip count, `blocked` and whether a bank account is saved |
-| GET | `/v1/admin/money` | Latest 300 payments in and transfers out, with `user_id` |
+| GET, POST | `/v1/admin/users?role=&after=` | People, newest first -> `{users, next}`. `role` is `rider`, `driver`, `admin` or `super_admin`. With trip count, `blocked` and whether a bank account is saved |
+| GET, POST | `/v1/admin/money?after=` | Payments in and transfers out, latest first, with `user_id` -> `{movements, next}`. Search: name, email or phone |
+| GET | `/v1/admin/money.csv?from=2026-12-01&to=2026-12-21` | **Super.** The same as a file, oldest first, both days included, Lagos time, amounts in naira. Goes in the log |
+| GET, POST | `/v1/admin/activity?after=` | **Super.** What admins did: who, to whom, when, why -> `{activity, next}`. Search: admin, person or reason. `reason` is empty once the person closed their account |
 | GET | `/v1/admin/withdrawals` | Withdrawals waiting for approval, one entry per person: bank account, total, and what each refund or payout is for. `account_number` is null for an admin, who gets `last4` |
 | POST | `/v1/admin/withdrawals/{user_id}/approve` | **Super.** `{transfer_ids, account_updated_at}` as listed. Sends them. 409 `withdrawal_changed` if the money or the bank account is no longer what was listed |
 | POST | `/v1/admin/withdrawals/{user_id}/send-back` | **Super.** `{transfer_ids, note}`. Back to `ready`; the person sees the note and can ask again |
 | POST | `/v1/admin/transfers/{id}/retry` | **Super.** Send a failed transfer again now (failed transfers also retry on their own, see trip-lifecycle.md) |
 | POST | `/v1/admin/search` | `{q}`, at least 3 characters: name, email, phone (`0803...` or `+234803...`) or plate number, spaces and dashes ignored -> `{people}`, at most 20. A POST so that names stay out of URLs |
-| GET | `/v1/admin/people/{id}` | One person: details, driver and vehicle, checks, trips driven, bookings, money, ratings, blocks and suspensions, bank account (`account_number` for super admins only). A closed account has `deleted_at` and nothing else |
-| POST | `/v1/admin/people/{id}/block` | `{reason}`, required. They can't book, publish or become a driver (403 `blocked`). Bookings stay and they can still withdraw. 409 for an admin |
+| GET | `/v1/admin/people/{id}` | One person: details, driver and vehicle, checks, trips driven, bookings, money, ratings, blocks and suspensions, `activity` (what admins did that concerns them), bank account (`account_number` for super admins only). A closed account has `deleted_at` and nothing else |
+| POST | `/v1/admin/people/{id}/block` | `{reason}`, required. They can't book, publish or become a driver (403 `blocked`), and their published trips take no new bookings, as with a suspension. Bookings stay and they can still withdraw. 409 for an admin |
 | POST | `/v1/admin/people/{id}/unblock` | |
 | GET | `/v1/admin/admins` | **Super.** `{admins: [{id, email, full_name, role, seen_at}]}` |
 | POST | `/v1/admin/admins` | **Super.** `{email, role}`. 404 until they have signed in once; 409 for a driver's account |

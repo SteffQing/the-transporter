@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
 	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/identity"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
@@ -330,6 +331,12 @@ func (s *Service) Decide(ctx context.Context, reviewerID string, id int64, appro
 		if _, err := tx.Exec(ctx, `UPDATE checks SET status = $2, note = $3, reviewed_by = NULLIF($4, '')::uuid, reviewed_at = now(), files = $5 WHERE id = $1`,
 			id, status, note, reviewerID, keep); err != nil {
 			return err
+		}
+		if reviewerID != "" {
+			action := map[bool]string{true: activity.CheckApproved, false: activity.CheckRejected}[approve]
+			if err := activity.Log(ctx, tx, activity.Entry{AdminID: reviewerID, Action: action, PersonID: c.UserID, Detail: c.Kind, Reason: note}); err != nil {
+				return err
+			}
 		}
 		if !approve {
 			return nil

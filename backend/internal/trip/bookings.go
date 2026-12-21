@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -13,10 +14,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
+	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
 // Booking flow (the order is shown to passengers before they commit):
@@ -94,6 +97,17 @@ func checkSeatsAsked(t *Trip, seats int) error {
 	return nil
 }
 
+// driverOpen refuses new passengers while the driver is suspended or blocked.
+// Seats people already hold are not affected. The passenger isn't told why.
+func driverOpen(ctx context.Context, q db.DBTX, driverID string) error {
+	err := restrict.CheckDriver(ctx, q, driverID)
+	var he *httpx.Error
+	if errors.As(err, &he) {
+		return &httpx.Error{Status: http.StatusConflict, Code: "driver_unavailable", Message: "This driver isn't taking bookings right now. Look for another trip"}
+	}
+	return err
+}
+
 func (s *Service) Request(ctx context.Context, passengerID, tripID string, in RequestInput) (Booking, error) {
 	if err := s.gate.CanBook(ctx, passengerID); err != nil {
 		return Booking{}, err
@@ -113,6 +127,9 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 		return Booking{}, httpx.Conflict("this trip isn't taking requests")
 	case t.DriverID == passengerID:
 		return Booking{}, httpx.BadRequest("you can't book your own trip")
+	}
+	if err := driverOpen(ctx, s.pool, t.DriverID); err != nil {
+		return Booking{}, err
 	}
 	if err := s.ensureRoute(ctx, &t); err != nil {
 		slog.Warn("booking: could not plan legacy trip route", "trip", t.ID, "err", err)
@@ -165,6 +182,9 @@ func (s *Service) requestApproved(ctx context.Context, passengerID, tripID strin
 		case t.Approval != ApprovalAuto:
 			return httpx.Conflict("this trip changed in the meantime; refresh and try again")
 		}
+		if err := driverOpen(ctx, tx, t.DriverID); err != nil {
+			return err
+		}
 		nb, err := s.newBookingRequest(&t, passengerID, in)
 		if err != nil {
 			return err
@@ -205,6 +225,9 @@ func (s *Service) Approve(ctx context.Context, driverID, bookingID string) (Book
 		}
 		if t.Status != Published {
 			return httpx.Conflict("this trip isn't taking requests")
+		}
+		if err := restrict.CheckDriver(ctx, tx, driverID); err != nil {
+			return err
 		}
 		holds, err := s.store.heldSeats(ctx, tx, t.ID)
 		if err != nil {
@@ -356,6 +379,55 @@ func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, book
 	return b, nil
 }
 
+// AdminCancelBooking takes one passenger off a trip, also when it is already on
+// the road. They get everything they paid back and the driver isn't paid for
+// them. shown is the refund the admin saw: if it has changed since, nothing
+// happens.
+func (s *Service) AdminCancelBooking(ctx context.Context, adminID, bookingID, reason string, shown *int64) (Booking, error) {
+	seen, err := s.store.getBooking(ctx, s.pool, bookingID, false)
+	if err != nil {
+		return Booking{}, err
+	}
+	var b Booking
+	var t Trip
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		// The trip first, as when a whole trip ends, so the two can't deadlock.
+		var err error
+		if t, err = s.store.getTrip(ctx, tx, seen.TripID, true); err != nil {
+			return err
+		}
+		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
+		if err != nil {
+			return err
+		}
+		if !canMove(cur.Status, Cancelled) || (t.Status != Published && t.Status != InProgress) {
+			return httpx.Conflict("this booking can no longer be cancelled")
+		}
+		refund, err := s.cancelBookingTx(ctx, tx, cur, &adminID, reason)
+		if err != nil {
+			return err
+		}
+		if shown != nil && refund != *shown {
+			return &httpx.Error{Status: http.StatusConflict, Code: "refund_changed", Message: "what they get back has changed. Look at the booking again before you cancel it"}
+		}
+		if err := activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.BookingCancelled, PersonID: cur.PassengerID,
+			Others: []string{t.DriverID}, TripID: t.ID, BookingID: cur.ID, AmountKobo: refund, Reason: reason}); err != nil {
+			return err
+		}
+		b, err = s.store.getBooking(ctx, tx, bookingID, false)
+		return err
+	})
+	if err != nil {
+		return Booking{}, err
+	}
+	s.track.drop(t.ID, b.PassengerID)
+	for _, who := range []string{b.PassengerID, t.DriverID} {
+		s.notify.Send(who, "booking.cancelled", map[string]string{"booking_id": b.ID, "trip_id": t.ID, "reason": reason})
+	}
+	b.BoardingCode = ""
+	return b, nil
+}
+
 // maxBoardAttempts stops a driver guessing a passenger's 4-digit code.
 const maxBoardAttempts = 5
 
@@ -472,7 +544,7 @@ func (s *Service) NoShow(ctx context.Context, driverID, bookingID string) (Booki
 // AdminRefundNoShowFee settles a no-show dispute in the passenger's favour:
 // the fee that was kept goes back to them. The driver keeps what they were
 // paid, so the platform carries the driver's share of it.
-func (s *Service) AdminRefundNoShowFee(ctx context.Context, bookingID string) (Booking, error) {
+func (s *Service) AdminRefundNoShowFee(ctx context.Context, adminID, bookingID string) (Booking, error) {
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		cur, err := s.store.getBooking(ctx, tx, bookingID, true)
 		if err != nil {
@@ -485,7 +557,11 @@ func (s *Service) AdminRefundNoShowFee(ctx context.Context, bookingID string) (B
 			return err
 		}
 		note := "no-show fee refunded by support"
-		return s.store.setNoShowFee(ctx, tx, cur.ID, 0, &note)
+		if err := s.store.setNoShowFee(ctx, tx, cur.ID, 0, &note); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.NoShowRefunded, PersonID: cur.PassengerID,
+			TripID: cur.TripID, BookingID: cur.ID, AmountKobo: cur.NoShowFeeKobo})
 	})
 	if err != nil {
 		return Booking{}, err
@@ -670,13 +746,36 @@ func (s *Service) TripRequests(ctx context.Context, driverID, tripID string) ([]
 	return s.requestViews(ctx, t)
 }
 
+// AdminBooking is a booking as support sees it.
+type AdminBooking struct {
+	RequestView
+	// What the passenger gets back if an admin cancels it now; null once it
+	// can't be cancelled.
+	AdminRefundKobo *int64 `json:"admin_refund_kobo"`
+}
+
 // AdminTripBookings is every booking on a trip, for support.
-func (s *Service) AdminTripBookings(ctx context.Context, tripID string) ([]RequestView, error) {
+func (s *Service) AdminTripBookings(ctx context.Context, tripID string) ([]AdminBooking, error) {
 	t, err := s.store.getTrip(ctx, s.pool, tripID, false)
 	if err != nil {
 		return nil, err
 	}
-	return s.requestViews(ctx, t)
+	views, err := s.requestViews(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AdminBooking, len(views))
+	for i, v := range views {
+		out[i].RequestView = v
+		if canMove(v.Status, Cancelled) && (t.Status == Published || t.Status == InProgress) {
+			refund, err := s.store.cancelRefund(ctx, s.pool, v.ID)
+			if err != nil {
+				return nil, err
+			}
+			out[i].AdminRefundKobo = &refund
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, error) {

@@ -2,6 +2,7 @@ package trip
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -46,6 +47,16 @@ func (t *tracker) end(driverID, tripID string) {
 	defer t.mu.Unlock()
 	t.byDriver[driverID] = nil
 	delete(t.byTrip, tripID)
+}
+
+// drop stops sending a trip's location to someone who is no longer on it.
+func (t *tracker) drop(tripID, rider string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if lt := t.byTrip[tripID]; lt != nil {
+		// A new slice: DriverLocation may still be reading the old one.
+		lt.riders = slices.DeleteFunc(slices.Clone(lt.riders), func(id string) bool { return id == rider })
+	}
 }
 
 func (t *tracker) last(tripID string) *Location {

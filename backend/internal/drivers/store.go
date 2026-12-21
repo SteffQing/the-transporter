@@ -7,8 +7,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
 	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
@@ -75,49 +77,113 @@ func (s *Store) Apply(ctx context.Context, d Driver) error {
 	})
 }
 
-func (s *Store) ListByStatus(ctx context.Context, status string) ([]Driver, error) {
-	rows, err := s.pool.Query(ctx, driverSelect+` WHERE ($1 = '' OR d.status = $1) ORDER BY d.created_at`, status)
+// List is one page of drivers, newest first. Those waiting for approval are the
+// other way round: the longest wait is on top.
+func (s *Store) List(ctx context.Context, q listing.Query) ([]Driver, *string, error) {
+	order, past := "DESC", "<"
+	if q.Filter == "pending" {
+		order, past = "ASC", ">"
+	}
+	rows, err := s.pool.Query(ctx, driverSelect+` WHERE ($4 = '' OR d.status = $4) AND ($1 = '' OR `+listing.Person+`)
+			AND ($5::timestamptz IS NULL OR (d.created_at, d.user_id) `+past+` ($5, NULLIF($6, '')::uuid))
+		ORDER BY d.created_at `+order+`, d.user_id `+order+` LIMIT $7`,
+		listing.Escape(q.Q), listing.Phone(q.Q), listing.Plate(q.Q), q.Filter, q.After.Time(), q.After.ID, listing.PageSize+1)
+	if err != nil {
+		return nil, nil, err
+	}
+	ds, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Driver, error) { return scanDriver(row) })
+	if err != nil {
+		return nil, nil, err
+	}
+	ds, next := listing.Cut(ds, func(d Driver) listing.Cursor { return listing.Cursor{At: d.CreatedAt, ID: d.UserID} })
+	return ds, next, nil
+}
+
+// LowRated is a driver whose passengers aren't happy.
+type LowRated struct {
+	UserID      string  `json:"user_id"`
+	FullName    string  `json:"full_name"`
+	Phone       *string `json:"phone"`
+	PlateNumber string  `json:"plate_number"`
+	Status      string  `json:"status"`
+	Blocked     bool    `json:"blocked"`
+	Rating      float64 `json:"rating"`
+	Ratings     int     `json:"ratings"`
+}
+
+// Under lowRating, with at least enoughRatings so one bad day doesn't count.
+const (
+	lowRating     = 4.0
+	enoughRatings = 5
+)
+
+// LowRated lists them, lowest first. Only what passengers gave them for driving
+// counts, not what other drivers gave them as a passenger.
+func (s *Store) LowRated(ctx context.Context) ([]LowRated, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.full_name, u.phone, d.plate_number, d.status,
+			EXISTS (SELECT 1 FROM restrictions x WHERE x.user_id = u.id AND x.kind = 'block' AND x.lifted_at IS NULL),
+			avg(r.stars)::float8, count(*)::int
+		FROM drivers d JOIN users u ON u.id = d.user_id
+			JOIN ratings r ON r.to_user = u.id JOIN bookings b ON b.id = r.booking_id AND b.passenger_id <> u.id
+		WHERE u.deleted_at IS NULL
+		GROUP BY u.id, d.user_id HAVING count(*) >= $1 AND avg(r.stars) < $2::float8
+		ORDER BY avg(r.stars), count(*) DESC, u.id LIMIT 200`, enoughRatings, lowRating)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Driver, error) { return scanDriver(row) })
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[LowRated])
+	if out == nil {
+		out = []LowRated{}
+	}
+	return out, err
 }
 
 // Approve lets a driver publish, and ends a suspension if there is one.
 func (s *Store) Approve(ctx context.Context, adminID, userID string) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := setStatus(ctx, tx, userID, "approved"); err != nil {
+		was, err := setStatus(ctx, tx, userID, "approved")
+		if err != nil {
 			return err
 		}
-		_, err := restrict.Lift(ctx, tx, userID, restrict.Suspension, adminID)
-		return err
+		if _, err := restrict.Lift(ctx, tx, userID, restrict.Suspension, adminID); err != nil {
+			return err
+		}
+		action := activity.DriverApproved
+		if was == "suspended" {
+			action = activity.DriverUnsuspended
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: action, PersonID: userID})
 	})
 }
 
-// Suspend stops a driver publishing new trips. The ones already published stay
-// until an admin cancels them.
+// Suspend stops a driver publishing trips, and the ones already published from
+// taking new bookings (restrict.CheckDriver). Those trips, and the seats people
+// already have on them, stay until an admin cancels them.
 func (s *Store) Suspend(ctx context.Context, adminID, userID, reason string) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := setStatus(ctx, tx, userID, "suspended"); err != nil {
+		if _, err := setStatus(ctx, tx, userID, "suspended"); err != nil {
 			return err
 		}
-		return restrict.Add(ctx, tx, userID, restrict.Suspension, reason, adminID)
+		if err := restrict.Add(ctx, tx, userID, restrict.Suspension, reason, adminID); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.DriverSuspended, PersonID: userID, Reason: reason})
 	})
 }
 
-func setStatus(ctx context.Context, tx pgx.Tx, userID, status string) error {
-	var now string
-	err := tx.QueryRow(ctx, `SELECT d.status FROM drivers d JOIN users u ON u.id = d.user_id
-		WHERE d.user_id = $1 AND u.deleted_at IS NULL FOR UPDATE OF d`, userID).Scan(&now)
+// setStatus returns the status it replaced.
+func setStatus(ctx context.Context, tx pgx.Tx, userID, status string) (was string, err error) {
+	err = tx.QueryRow(ctx, `SELECT d.status FROM drivers d JOIN users u ON u.id = d.user_id
+		WHERE d.user_id = $1 AND u.deleted_at IS NULL FOR UPDATE OF d`, userID).Scan(&was)
 	if db.IsNoRows(err) {
-		return httpx.NotFound("driver not found")
+		return "", httpx.NotFound("driver not found")
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if now == status {
-		return httpx.Conflict("this driver is already " + status)
+	if was == status {
+		return was, httpx.Conflict("this driver is already " + status)
 	}
 	_, err = tx.Exec(ctx, `UPDATE drivers SET status = $2 WHERE user_id = $1`, userID, status)
-	return err
+	return was, err
 }

@@ -3,14 +3,16 @@ package admin
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
+	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
 	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
@@ -29,48 +31,13 @@ type Found struct {
 
 const minSearch = 3
 
-var (
-	likeEscape = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	notPlate   = regexp.MustCompile(`[^A-Za-z0-9]+`)
-	phoneMarks = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", ".", "")
-)
-
-// phonePattern turns what someone typed into a LIKE pattern for numbers saved
-// as +2348031234567, or "" if it isn't a phone number. 0803 and +234803 find
-// the same people.
-func phonePattern(q string) string {
-	q = phoneMarks.Replace(q)
-	digits := strings.TrimPrefix(q, "+")
-	if digits == "" || strings.Trim(digits, "0123456789") != "" {
-		return ""
-	}
-	switch {
-	case q != digits:
-		return "+" + digits + "%"
-	case digits[0] == '0':
-		return "+234" + digits[1:] + "%"
-	}
-	return "%" + digits + "%"
-}
-
-// platePattern ignores spaces and dashes: kja-482 finds KJA 482 XA.
-func platePattern(q string) string {
-	if q = notPlate.ReplaceAllString(q, ""); len(q) < minSearch {
-		return ""
-	}
-	return "%" + q + "%"
-}
-
 func (s *store) search(ctx context.Context, q string) ([]Found, error) {
-	text := likeEscape.Replace(q)
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id::text, u.full_name, u.email::text, u.phone, u.role, d.status, COALESCE(d.plate_number, ''),
 			EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL)
 		FROM users u LEFT JOIN drivers d ON d.user_id = u.id
-		WHERE u.deleted_at IS NULL AND (u.full_name ILIKE '%' || $1::text || '%' OR u.email::text ILIKE '%' || $1::text || '%'
-			OR ($2::text <> '' AND u.phone LIKE $2::text)
-			OR ($3::text <> '' AND regexp_replace(d.plate_number, '[^A-Za-z0-9]', '', 'g') ILIKE $3::text))
-		ORDER BY (u.full_name ILIKE $1::text || '%') DESC, u.full_name, u.created_at LIMIT 20`, text, phonePattern(q), platePattern(q))
+		WHERE u.deleted_at IS NULL AND `+listing.Person+`
+		ORDER BY (u.full_name ILIKE $1::text || '%') DESC, u.full_name, u.created_at LIMIT 20`, listing.Escape(q), listing.Phone(q), listing.Plate(q))
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +93,7 @@ type Person struct {
 	Trips        []PersonTrip  `json:"trips"`        // they drove; what is still to come is first
 	Bookings     []PersonRide  `json:"bookings"`     // they made; live ones first
 	Money        []Movement    `json:"money"`        // latest first
+	Activity     []Activity    `json:"activity"`     // what admins did that concerns them, latest first
 	Ratings      []Rating      `json:"ratings"`      // they got, latest first
 }
 
@@ -191,6 +159,8 @@ type PersonRide struct {
 	DriverID     string    `json:"driver_id"`
 	DriverName   string    `json:"driver_name"`
 	CancelReason *string   `json:"cancel_reason"`
+	// What they get back if an admin cancels it now; null once it can't be cancelled.
+	AdminRefundKobo *int64 `json:"admin_refund_kobo"`
 }
 
 type Rating struct {
@@ -227,7 +197,7 @@ func (s *store) person(ctx context.Context, id string, fullAccount bool) (Person
 	}
 	if deleted != nil {
 		return Person{ID: p.ID, DeletedAt: deleted, Restrictions: []Restriction{}, Checks: []PersonCheck{}, Trips: []PersonTrip{},
-			Bookings: []PersonRide{}, Money: []Movement{}, Ratings: []Rating{}}, nil
+			Bookings: []PersonRide{}, Money: []Movement{}, Activity: []Activity{}, Ratings: []Rating{}}, nil
 	}
 	if err := s.pool.QueryRow(ctx, `SELECT u.created_at, u.email::text, u.full_name, u.phone, u.photo, u.role, u.id_verified_at,
 			EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL),
@@ -280,17 +250,18 @@ func (s *store) person(ctx context.Context, id string, fullAccount bool) (Person
 		return p, err
 	}
 	if p.Bookings, err = list[PersonRide](ctx, s.pool, `SELECT b.id::text, b.trip_id::text, b.board_name || ' to ' || b.alight_name, b.board_at,
-			b.status, b.seats, b.amount_kobo, t.driver_id::text, u.full_name, b.cancel_reason
+			b.status, b.seats, b.amount_kobo, t.driver_id::text, u.full_name, b.cancel_reason,
+			CASE WHEN b.status IN ('pending', 'approved', 'confirmed') AND t.status IN ('published', 'in_progress') THEN `+money.RefundIfCancelled+` END
 		FROM bookings b JOIN trips t ON t.id = b.trip_id JOIN users u ON u.id = t.driver_id
 		WHERE b.passenger_id = $1
 		ORDER BY (b.status IN ('pending', 'approved', 'confirmed')) DESC, b.board_at DESC LIMIT 100`, p.ID); err != nil {
 		return p, err
 	}
-	if p.Money, err = s.movements(ctx, p.ID, 100); err != nil {
+	if p.Money, err = s.movements(ctx, p.ID, "", listing.Cursor{}, 100); err != nil {
 		return p, err
 	}
-	if p.Money == nil {
-		p.Money = []Movement{}
+	if p.Activity, err = s.activity(ctx, p.ID, listing.Query{}, 100); err != nil {
+		return p, err
 	}
 	p.Ratings, err = list[Rating](ctx, s.pool, `SELECT r.id, r.stars, r.comment, CASE WHEN b.passenger_id = r.to_user THEN 'passenger' ELSE 'driver' END,
 			u.id::text, u.full_name, r.created_at
@@ -309,7 +280,8 @@ func (h *Handler) person(w http.ResponseWriter, r *http.Request) error {
 
 // ---------- blocking ----------
 
-// block stops someone booking, publishing and becoming a driver. What they
+// block stops someone booking, publishing and becoming a driver, and their
+// published trips from taking new bookings (restrict.CheckDriver). What they
 // already booked stays, and so does their money: they can still withdraw it.
 func (s *store) block(ctx context.Context, adminID, id, reason string) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -324,7 +296,23 @@ func (s *store) block(ctx context.Context, adminID, id, reason string) error {
 		if (httpx.Identity{Role: role}).IsAdmin() {
 			return httpx.Conflict("this person is an admin. A super admin has to remove them as an admin first")
 		}
-		return restrict.Add(ctx, tx, id, restrict.Block, reason, adminID)
+		if err := restrict.Add(ctx, tx, id, restrict.Block, reason, adminID); err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.PersonBlocked, PersonID: id, Reason: reason})
+	})
+}
+
+func (s *store) unblock(ctx context.Context, adminID, id string) error {
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		lifted, err := restrict.Lift(ctx, tx, id, restrict.Block, adminID)
+		if err != nil {
+			return err
+		}
+		if !lifted {
+			return httpx.Conflict("they aren't blocked. Reload the page")
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.PersonUnblocked, PersonID: id})
 	})
 }
 
@@ -340,12 +328,8 @@ func (h *Handler) block(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) unblock(w http.ResponseWriter, r *http.Request) error {
-	lifted, err := restrict.Lift(r.Context(), h.store.pool, r.PathValue("id"), restrict.Block, httpx.Caller(r.Context()).UserID)
-	if err != nil {
+	if err := h.store.unblock(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("id")); err != nil {
 		return err
-	}
-	if !lifted {
-		return httpx.Conflict("they aren't blocked. Reload the page")
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]bool{"blocked": false})
 }

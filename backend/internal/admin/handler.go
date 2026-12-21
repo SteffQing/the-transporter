@@ -1,5 +1,6 @@
 // Package admin serves the dashboard's overview, its people (list, search, one
-// person's page, blocking) and who the admins are. Other actions, such as
+// person's page, blocking), the money list and its download, the activity log
+// and who the admins are. Other actions, such as
 // approving drivers, live with their own features.
 package admin
 
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
 )
 
 type Handler struct {
@@ -24,6 +26,12 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/admin/overview", g.Admin(httpx.Handler(h.overview)))
 	mux.Handle("GET /v1/admin/users", g.Admin(httpx.Handler(h.users)))
 	mux.Handle("GET /v1/admin/money", g.Admin(httpx.Handler(h.money)))
+	// The same lists, searched: a POST keeps names out of URLs.
+	mux.Handle("POST /v1/admin/users", g.Admin(httpx.Handler(h.users)))
+	mux.Handle("POST /v1/admin/money", g.Admin(httpx.Handler(h.money)))
+	mux.Handle("GET /v1/admin/money.csv", g.SuperAdmin(httpx.Handler(h.moneyCSV)))
+	mux.Handle("GET /v1/admin/activity", g.SuperAdmin(httpx.Handler(h.activity)))
+	mux.Handle("POST /v1/admin/activity", g.SuperAdmin(httpx.Handler(h.activity)))
 	mux.Handle("POST /v1/admin/search", g.Admin(httpx.Handler(h.search)))
 	mux.Handle("GET /v1/admin/people/{id}", g.Admin(httpx.Handler(h.person)))
 	mux.Handle("POST /v1/admin/people/{id}/block", g.Admin(httpx.Handler(h.block)))
@@ -61,7 +69,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
 	if o.Daily, err = h.store.daily(ctx, 14); err != nil {
 		return err
 	}
-	if o.Recent, err = h.store.movements(ctx, "", 8); err != nil {
+	if o.Recent, err = h.store.movements(ctx, "", "", listing.Cursor{}, 8); err != nil {
 		return err
 	}
 	if o.Backup, err = h.store.backup(ctx); err != nil {
@@ -71,17 +79,26 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) users(w http.ResponseWriter, r *http.Request) error {
-	us, err := h.store.users(r.Context(), r.URL.Query().Get("role"))
+	q, err := listing.Read(r, "role")
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"users": us})
+	us, next, err := h.store.users(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"users": us, "next": next})
 }
 
 func (h *Handler) money(w http.ResponseWriter, r *http.Request) error {
-	ms, err := h.store.movements(r.Context(), "", 300)
+	q, err := listing.Read(r, "")
 	if err != nil {
 		return err
 	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"movements": ms})
+	ms, err := h.store.movements(r.Context(), "", q.Q, q.After, listing.PageSize+1)
+	if err != nil {
+		return err
+	}
+	ms, next := listing.Cut(ms, func(m Movement) listing.Cursor { return listing.Cursor{At: m.At, ID: m.ID} })
+	return httpx.JSON(w, http.StatusOK, map[string]any{"movements": ms, "next": next})
 }

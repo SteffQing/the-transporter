@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
@@ -485,6 +486,11 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, bookingID, passengerID 
 	return s.owe(ctx, tx, "refund", passengerID, &bookingID, nil, amount, "refund:booking:"+bookingID)
 }
 
+// RefundIfCancelled is SQL for what the passenger of a booking b gets back if we
+// cancel it: the fare if it is paid, or what has arrived of it so far.
+const RefundIfCancelled = `COALESCE((SELECT CASE rp.status WHEN 'paid' THEN rp.amount_kobo WHEN 'awaiting' THEN rp.received_kobo ELSE 0 END
+	FROM payments rp WHERE rp.booking_id = b.id), 0)::bigint`
+
 // RefundPart owes part of a paid booking's fare back to the passenger
 // (a no-show's refund, or the no-show fee returned after a dispute). why
 // names the occasion and keeps the transfer's reference unique per booking.
@@ -705,13 +711,22 @@ func (s *Service) checkPending(ctx context.Context) {
 }
 
 // Retry lets an admin send a transfer again after it ran out of attempts.
-func (s *Service) Retry(ctx context.Context, id int64) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE transfers SET status = 'queued', attempts = 0, next_attempt_at = now() WHERE id = $1 AND status = 'failed' AND approved_at IS NOT NULL`, id)
+func (s *Service) Retry(ctx context.Context, adminID string, id int64) error {
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var userID, kind string
+		var amount int64
+		err := tx.QueryRow(ctx, `UPDATE transfers SET status = 'queued', attempts = 0, next_attempt_at = now()
+			WHERE id = $1 AND status = 'failed' AND approved_at IS NOT NULL RETURNING user_id::text, kind, amount_kobo`, id).Scan(&userID, &kind, &amount)
+		if db.IsNoRows(err) {
+			return httpx.Conflict("only failed transfers can be retried")
+		}
+		if err != nil {
+			return err
+		}
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.WithdrawalRetried, PersonID: userID, AmountKobo: amount, Detail: kind})
+	})
 	if err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return httpx.Conflict("only failed transfers can be retried")
 	}
 	go s.SendQueued(context.WithoutCancel(context.Background()))
 	return nil

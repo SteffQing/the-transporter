@@ -155,8 +155,13 @@ after 8 tries (about a day) it waits for an admin retry.
   Reported no-shows are settled as above. Confirmed passengers who were
   neither boarded nor reported are cancelled ("not picked up") and refunded
   in full.
-- **Support can cancel** any upcoming or in-progress trip from the admin
-  dashboard: every paid passenger is refunded and the driver isn't paid.
+- **Support can cancel** any upcoming or in-progress trip, or one booking on
+  it, from the admin dashboard: whoever paid is refunded in full and the driver
+  isn't paid for them.
+- **A suspended or blocked driver's trips take no new bookings.** They leave
+  search and nearby, new requests are refused and waiting ones can't be
+  approved. Seats people already hold carry on, payment included, until support
+  cancels them. Lifting it opens the trips again.
 - **Ratings:** after completion, passenger and driver rate each other (1 to 5).
 
 ## Background rules

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/steffqing/the-transporter/backend/internal/activity"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
@@ -103,35 +104,41 @@ func (s *Service) Approve(ctx context.Context, adminID, userID string, ids []int
 		if !updated.Equal(account) {
 			return errWithdrawalChanged
 		}
-		tag, err := tx.Exec(ctx, `UPDATE transfers SET status = 'queued', approved_at = now(), approved_by = $1, next_attempt_at = now()
-			WHERE user_id = $2 AND id = ANY($3) AND status = 'requested'`, adminID, userID, ids)
-		if err != nil {
+		var moved int
+		var total int64
+		if err := tx.QueryRow(ctx, `WITH going AS (
+				UPDATE transfers SET status = 'queued', approved_at = now(), approved_by = $1, next_attempt_at = now()
+				WHERE user_id = $2 AND id = ANY($3) AND status = 'requested' RETURNING amount_kobo)
+			SELECT count(*)::int, COALESCE(SUM(amount_kobo), 0)::bigint FROM going`, adminID, userID, ids).Scan(&moved, &total); err != nil {
 			return err
 		}
-		if tag.RowsAffected() != int64(len(ids)) {
+		if moved != len(ids) {
 			return errWithdrawalChanged
 		}
-		return nil
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.WithdrawalApproved, PersonID: userID, AmountKobo: total})
 	})
 }
 
 // SendBack returns a withdrawal to the person with the reason. The money is
 // still theirs: they can put it right and ask again.
-func (s *Service) SendBack(ctx context.Context, userID string, ids []int64, note string) error {
+func (s *Service) SendBack(ctx context.Context, adminID, userID string, ids []int64, note string) error {
 	note = strings.TrimSpace(note)
 	if note == "" || len(note) > 300 {
 		return httpx.BadRequest("say why in at most 300 characters; they will see it")
 	}
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE transfers SET status = 'ready', review_note = $3
-			WHERE user_id = $1 AND id = ANY($2) AND status = 'requested'`, userID, ids, note)
-		if err != nil {
+		var moved int
+		var total int64
+		if err := tx.QueryRow(ctx, `WITH back AS (
+				UPDATE transfers SET status = 'ready', review_note = $3
+				WHERE user_id = $1 AND id = ANY($2) AND status = 'requested' RETURNING amount_kobo)
+			SELECT count(*)::int, COALESCE(SUM(amount_kobo), 0)::bigint FROM back`, userID, ids, note).Scan(&moved, &total); err != nil {
 			return err
 		}
-		if len(ids) == 0 || tag.RowsAffected() != int64(len(ids)) {
+		if len(ids) == 0 || moved != len(ids) {
 			return errWithdrawalChanged
 		}
-		return nil
+		return activity.Log(ctx, tx, activity.Entry{AdminID: adminID, Action: activity.WithdrawalSentBack, PersonID: userID, AmountKobo: total, Reason: note})
 	})
 	if err == nil {
 		s.tell(userID, "withdrawal.sent_back")

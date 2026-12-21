@@ -8,8 +8,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
+	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
 type store struct{ pool *pgxpool.Pool }
@@ -119,11 +122,11 @@ func (s *store) stops(ctx context.Context, q db.DBTX, t Trip) ([]Stop, error) {
 }
 
 // searchCandidates loads published trips departing in [from, to) with their
-// stops and stored route. The service matches the passenger's points along
-// each trip's route.
+// stops and stored route, except those of a suspended or blocked driver. The
+// service matches the passenger's points along each trip's route.
 func (s *store) searchCandidates(ctx context.Context, from, to time.Time) ([]Trip, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+tripCols+`, COALESCE(ST_AsGeoJSON(route), '') FROM trips
-		WHERE status = 'published' AND departure_at >= $1 AND departure_at < $2
+		WHERE status = 'published' AND departure_at >= $1 AND departure_at < $2 AND `+restrict.MayDrive("trips.driver_id")+`
 		ORDER BY departure_at`, from, to)
 	if err != nil {
 		return nil, err
@@ -155,7 +158,7 @@ func (s *store) nearbyCandidates(ctx context.Context, userID string, from, to ti
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+tripCols+", COALESCE(ST_AsGeoJSON(route), '') FROM trips "+
 			"WHERE status = 'published' AND driver_id <> $1 "+
-			"AND departure_at >= $2 AND departure_at < $3 "+
+			"AND departure_at >= $2 AND departure_at < $3 AND "+restrict.MayDrive("trips.driver_id")+" "+
 			"AND (route IS NULL OR ST_DWithin(route::geography, "+
 			"ST_SetSRID(ST_MakePoint($4, $5), 4326)::geography, $6)) "+
 			"ORDER BY departure_at LIMIT $7",
@@ -423,6 +426,13 @@ func (s *store) insertRating(ctx context.Context, bookingID, from, to string, st
 	return err
 }
 
+// cancelRefund is what a booking's passenger would get back if we cancelled it now.
+func (s *store) cancelRefund(ctx context.Context, q db.DBTX, bookingID string) (int64, error) {
+	var kobo int64
+	err := q.QueryRow(ctx, `SELECT `+money.RefundIfCancelled+` FROM bookings b WHERE b.id = $1`, bookingID).Scan(&kobo)
+	return kobo, err
+}
+
 // refund is everything coming back to a passenger for one booking.
 type refund struct {
 	kobo   int64
@@ -502,18 +512,29 @@ type AdminTrip struct {
 	PaidKobo        int64   `json:"paid_kobo"` // confirmed + completed bookings, plus no-show and late-cancellation fees
 }
 
-func (s *store) recentTrips(ctx context.Context, status string) ([]AdminTrip, error) {
+// adminTrips is one page of trips, latest departure first. Upcoming ones are
+// the other way round: the next to leave is on top. A search looks at places on
+// the way, the driver and the plate.
+func (s *store) adminTrips(ctx context.Context, q listing.Query) ([]AdminTrip, *string, error) {
+	order, past := "DESC", "<"
+	if q.Filter == string(Published) {
+		order, past = "ASC", ">"
+	}
 	rows, err := s.pool.Query(ctx, `SELECT trips.id, driver_id, trips.status, approval, departure_at, seats_total, contribution_kobo,
 			total_distance_m, notes, cancel_reason, u.full_name, u.phone,
 			COALESCE((SELECT SUM(seats) FROM bookings b WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show')), 0),
 			(SELECT count(*) FROM bookings b WHERE b.trip_id = trips.id AND b.status = 'pending'),
 			COALESCE((SELECT SUM(CASE b.status WHEN 'no_show' THEN b.no_show_fee_kobo WHEN 'cancelled' THEN b.cancel_fee_kobo ELSE b.amount_kobo END) FROM bookings b
 				WHERE b.trip_id = trips.id AND b.status IN ('confirmed', 'completed', 'no_show', 'cancelled')), 0)
-		FROM trips JOIN users u ON u.id = trips.driver_id
-		WHERE ($1 = '' OR trips.status = $1)
-		ORDER BY departure_at DESC LIMIT 100`, status)
+		FROM trips JOIN users u ON u.id = trips.driver_id LEFT JOIN drivers d ON d.user_id = u.id
+		WHERE ($4 = '' OR trips.status = $4)
+			AND ($1 = '' OR `+listing.Person+` OR EXISTS (SELECT 1 FROM trip_stops ts WHERE ts.trip_id = trips.id
+				AND (ts.name ILIKE '%' || $1 || '%' OR ts.area ILIKE '%' || $1 || '%' OR ts.city ILIKE '%' || $1 || '%')))
+			AND ($5::timestamptz IS NULL OR (departure_at, trips.id) `+past+` ($5, NULLIF($6, '')::uuid))
+		ORDER BY departure_at `+order+`, trips.id `+order+` LIMIT $7`,
+		listing.Escape(q.Q), listing.Phone(q.Q), listing.Plate(q.Q), q.Filter, q.After.Time(), q.After.ID, listing.PageSize+1)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	trips, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AdminTrip, error) {
 		var t AdminTrip
@@ -521,12 +542,13 @@ func (s *store) recentTrips(ctx context.Context, status string) ([]AdminTrip, er
 		return t, err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	trips, next := listing.Cut(trips, func(t AdminTrip) listing.Cursor { return listing.Cursor{At: t.DepartureAt, ID: t.ID} })
 	for i := range trips {
 		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i].Trip); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return trips, nil
+	return trips, next, nil
 }

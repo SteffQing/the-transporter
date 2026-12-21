@@ -350,10 +350,10 @@ func TestApprovalIsForTheAccountTheAdminSaw(t *testing.T) {
 	}
 
 	// Sent back with a reason: still theirs, and they can ask again.
-	if err := s.SendBack(ctx, user, ids, " "); err == nil {
+	if err := s.SendBack(ctx, admin, user, ids, " "); err == nil {
 		t.Fatal("sending back needs a reason")
 	}
-	if err := s.SendBack(ctx, user, ids, "Use an account in your own name."); err != nil {
+	if err := s.SendBack(ctx, admin, user, ids, "Use an account in your own name."); err != nil {
 		t.Fatal(err)
 	}
 	mine, err := s.MyTransfers(ctx, user)

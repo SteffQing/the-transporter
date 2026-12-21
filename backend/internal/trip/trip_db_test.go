@@ -383,7 +383,8 @@ func TestNoShowSplitsTheFare(t *testing.T) {
 	}
 
 	// Support sides with the passenger: the fee goes back too, once.
-	b, err := s.AdminRefundNoShowFee(ctx, missing.ID)
+	support := dbtest.User(t, pool, "Sam Support")
+	b, err := s.AdminRefundNoShowFee(ctx, support, missing.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,10 +394,10 @@ func TestNoShowSplitsTheFare(t *testing.T) {
 	if got := transferTo(t, pool, missing.PassengerID, "refund"); got != missing.AmountKobo {
 		t.Fatalf("total refunded after dispute = %d, want %d", got, missing.AmountKobo)
 	}
-	if _, err := s.AdminRefundNoShowFee(ctx, missing.ID); httpStatus(err) != http.StatusConflict {
+	if _, err := s.AdminRefundNoShowFee(ctx, support, missing.ID); httpStatus(err) != http.StatusConflict {
 		t.Fatalf("refunding the fee twice: %v, want a 409", err)
 	}
-	if _, err := s.AdminRefundNoShowFee(ctx, rode.ID); httpStatus(err) != http.StatusConflict {
+	if _, err := s.AdminRefundNoShowFee(ctx, support, rode.ID); httpStatus(err) != http.StatusConflict {
 		t.Fatalf("refunding a fee on a completed booking: %v, want a 409", err)
 	}
 }

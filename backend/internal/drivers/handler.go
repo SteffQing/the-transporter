@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
 	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
@@ -20,6 +21,8 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/driver/me", g.Driver(httpx.Handler(h.me)))
 
 	mux.Handle("GET /v1/admin/drivers", g.Admin(httpx.Handler(h.adminList)))
+	mux.Handle("POST /v1/admin/drivers", g.Admin(httpx.Handler(h.adminList))) // the same list, searched
+	mux.Handle("GET /v1/admin/drivers/low-rated", g.Admin(httpx.Handler(h.lowRated)))
 	mux.Handle("POST /v1/admin/drivers/{id}/approve", g.Admin(httpx.Handler(h.approve)))
 	mux.Handle("POST /v1/admin/drivers/{id}/suspend", g.Admin(httpx.Handler(h.suspend)))
 }
@@ -68,7 +71,19 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) error {
-	ds, err := h.store.ListByStatus(r.Context(), r.URL.Query().Get("status"))
+	q, err := listing.Read(r, "status")
+	if err != nil {
+		return err
+	}
+	ds, next, err := h.store.List(r.Context(), q)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"drivers": ds, "next": next})
+}
+
+func (h *Handler) lowRated(w http.ResponseWriter, r *http.Request) error {
+	ds, err := h.store.LowRated(r.Context())
 	if err != nil {
 		return err
 	}
