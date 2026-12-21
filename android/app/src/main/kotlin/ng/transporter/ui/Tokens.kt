@@ -163,6 +163,12 @@ object TSize {
     val rideArtHeight = 70.dp
     val rideCardMinHeight = 96.dp
     val rideCardOutline = 3.dp
+    val tripCircle = 66.dp
+    val tripArtWidth = 60.dp
+    val tripArtHeight = 56.dp
+    val tripRowMinHeight = 88.dp
+    val sheetArtWidth = 220.dp
+    val sheetArtHeight = 170.dp
     val mapPinWidth = 30.dp
     val mapPadding = 28.dp
     val mapVehicleWidth = 56.dp
@@ -182,6 +188,8 @@ object TArt {
     const val nightBrightness = 0.6f
     const val nightSaturation = 0.8f
     const val restingAlpha = 0.35f
+    const val pastAlpha = 0.7f
+    const val pastSaturation = 0.15f
     const val noteTilt = -1.6f
 }
 

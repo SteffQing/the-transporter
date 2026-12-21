@@ -60,7 +60,18 @@ data class PassengerBooking(
     val alight: PlannedStop = PlannedStop(),
     @SerialName("trip_status") val tripStatus: String = "",
     val driver: PlannedDriverCard = PlannedDriverCard(),
+    /** When an approved seat is given up if it hasn't been paid for. */
+    @SerialName("pay_by") val payBy: String? = null,
+    /** What was kept after a no-show; the rest went back. */
+    @SerialName("no_show_fee_kobo") val noShowFeeKobo: Long? = null,
 ) {
+    /**
+     * What came back to the rider, or null when the API doesn't say. It only does
+     * for a no-show: a cancelled booking doesn't tell if it had been paid for.
+     */
+    val refundedKobo: Long?
+        get() = if (status == "no_show" && noShowFeeKobo != null) amountKobo - noShowFeeKobo else null
+
     /** Still ahead: the driver hasn't answered yet, the seat is held, or it's paid. */
     val isUpcoming: Boolean
         get() = status in setOf("pending", "approved", "confirmed") && tripStatus in setOf("published", "in_progress")
@@ -97,6 +108,8 @@ data class DriverPublishedTrip(
     @SerialName("pending_requests") val pendingRequests: Int = 0,
     @SerialName("seats_confirmed") val seatsConfirmed: Int = 0,
 ) {
+    /** Published or under way, so not in the past yet. */
+    val isAhead: Boolean get() = status == "published" || status == "in_progress"
     val title: String get() = "${origin?.place.orEmpty()} to ${destination?.place.orEmpty()}"
     val origin: PlannedStop? get() = stops.minByOrNull { it.seq }
     val destination: PlannedStop? get() = stops.maxByOrNull { it.seq }
@@ -212,6 +225,12 @@ fun formatTripWhen(iso: String, today: LocalDate = LocalDate.now()): String {
         else -> at.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
     }
     return "$day, " + at.format(DateTimeFormatter.ofPattern("HH:mm"))
+}
+
+/** "Pay by 14:20", or "Pay by 22 Dec, 14:20" when that isn't today, in the device's time zone. */
+fun formatPayBy(iso: String, today: LocalDate = LocalDate.now()): String {
+    val at = parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault()) ?: return ""
+    return "Pay by " + if (at.toLocalDate() == today) formatStopTime(iso) else formatRideWhen(iso)
 }
 
 /** A driver can start a trip from this long before it leaves (docs/api.md). */

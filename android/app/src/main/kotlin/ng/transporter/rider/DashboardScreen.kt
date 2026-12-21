@@ -7,8 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -49,20 +46,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalTime
-import ng.transporter.model.DriverPublishedTrip
-import ng.transporter.model.PassengerBooking
-import ng.transporter.model.formatNaira
-import ng.transporter.model.formatRideMonth
-import ng.transporter.model.formatRideWhen
-import ng.transporter.model.parseStopTime
 import ng.transporter.onboarding.OnboardingValidation
 import ng.transporter.ui.AppIcon
-import ng.transporter.ui.Badge
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
@@ -75,7 +63,6 @@ import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TType
-import ng.transporter.ui.Tone
 
 /** The three tabs of the bottom nav: Home, Trips, Profile. */
 enum class DashboardTab(val label: String, val icon: AppIcon, val activeIcon: AppIcon) {
@@ -142,11 +129,36 @@ fun DashboardScreen(
                     driverMode = driverMode,
                     onDriverMode = { driverMode = it },
                 )
-                DashboardTab.TRIPS -> if (driverMode) DriverTripsTab(s, onOpenDriverRequests) else TripsTab(s, onFindTrip = { tabName = DashboardTab.HOME.name })
+                DashboardTab.TRIPS -> if (driverMode) {
+                    MyDrives(
+                        s,
+                        onPublish = { tabName = DashboardTab.HOME.name },
+                        onBecomeDriver = onDrive,
+                        onManage = onOpenDriverRequests,
+                        onOpenRoad = onOpenRoad,
+                        onPublishAgain = { onPublishTrip(s.publishAgain(it)) },
+                        onRetry = { vm.load() },
+                    )
+                } else {
+                    MyRides(
+                        s,
+                        onFindRide = { tabName = DashboardTab.HOME.name },
+                        onBookAgain = { vm.bookAgain(it); tabName = DashboardTab.HOME.name },
+                        onRetry = { vm.load() },
+                    )
+                }
                 DashboardTab.PROFILE -> ProfileTab(s, vm::signOut, onBecomeDriver = onDrive)
             }
         }
-        DashboardBottomBar(selected = tab, onSelect = { tabName = it.name }, modifier = Modifier.align(Alignment.BottomCenter))
+        DashboardBottomBar(
+            selected = tab,
+            onSelect = {
+                // Payment windows and answers move on while the app sits open.
+                if (it == DashboardTab.TRIPS && it != tab) vm.load()
+                tabName = it.name
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 }
 
@@ -159,12 +171,6 @@ private fun greetingFor(hour: Int): String = when (hour) {
     in 0..11 -> "Good morning"
     in 12..16 -> "Good afternoon"
     else -> "Good evening"
-}
-
-private fun statusTone(status: String): Tone = when (status) {
-    "confirmed" -> Tone.Success
-    "approved" -> Tone.Primary
-    else -> Tone.Neutral
 }
 
 @Composable
@@ -250,125 +256,6 @@ private fun HomeTab(
         if (pastHeader) {
             Box(Modifier.fillMaxWidth().background(TColor.background).windowInsetsPadding(WindowInsets.statusBars))
         }
-    }
-}
-
-@Composable
-private fun PublishedJourneyCard(trip: DriverPublishedTrip, onClick: (() -> Unit)? = null) {
-    val from = trip.origin?.name.orEmpty()
-    val to = trip.destination?.name.orEmpty()
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(TRadius.card))
-            .background(TColor.surface)
-            .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(TSpace.md),
-        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Your published trip", style = TText.bodyStrong, modifier = Modifier.weight(1f))
-            Badge(if (trip.status == "in_progress") "In progress" else "Published", if (trip.status == "in_progress") Tone.Success else Tone.Primary)
-        }
-        Text("$from  →  $to", style = TText.lead)
-        Text(formatRideWhen(trip.departureAt), style = TText.caption.copy(color = TColor.textMuted))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("${trip.seatsConfirmed} / ${trip.seatsTotal} seats confirmed", style = TText.body)
-            if (trip.pendingRequests > 0) {
-                Text("${trip.pendingRequests} pending requests", style = TText.bodyStrong.copy(color = TColor.primary))
-            }
-        }
-        Text(formatNaira(trip.contributionKobo) + " per seat", style = TText.bodyStrong)
-    }
-}
-
-@Composable
-private fun TripsTab(s: DashboardState, onFindTrip: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = TSpace.screen)
-            .padding(top = TSpace.md)
-            .clearOfBottomBar(),
-    ) {
-        Text("My rides", style = TText.heading)
-        ErrorText(s.error)
-        if (s.bookings.isEmpty()) {
-            Spacer(Modifier.height(TSpace.md))
-            Text("No trips yet. Find a seat on a trip going your way.", style = TText.body.copy(color = TColor.textMuted))
-            Spacer(Modifier.height(TSpace.md))
-            SecondaryButton("Find a trip", onFindTrip)
-        } else {
-            val rides = s.bookings.sortedByDescending { parseStopTime(it.board.at)?.toInstant()?.toEpochMilli() ?: 0L }
-            rides.groupBy { formatRideMonth(it.board.at) }.forEach { (month, list) ->
-                if (month.isNotBlank()) {
-                    Text(
-                        month,
-                        style = TText.bodyStrong,
-                        modifier = Modifier.padding(top = TSpace.lg, bottom = TSpace.xs),
-                    )
-                }
-                list.forEach { b -> RideRow(b) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DriverTripsTab(s: DashboardState, onOpenDriverRequests: (String) -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = TSpace.screen)
-            .padding(top = TSpace.md)
-            .clearOfBottomBar(),
-        verticalArrangement = Arrangement.spacedBy(TSpace.md),
-    ) {
-        Text("Your published trips", style = TText.heading)
-        if (s.driverTrips.isEmpty()) {
-            Text(
-                if (s.isDriver) "You haven't published a journey yet."
-                else "This is a preview. Published journeys will appear here when you're using a driver account.",
-                style = TText.body.copy(color = TColor.textMuted),
-            )
-        } else {
-            s.driverTrips.forEach { trip -> PublishedJourneyCard(trip, onClick = { onOpenDriverRequests(trip.id) }) }
-        }
-    }
-}
-
-@Composable
-private fun RideRow(b: PassengerBooking) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = TSpace.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(TSpace.xl + TSpace.md).background(TColor.surface, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppIcon(AppIcon.Car, tint = TColor.text, modifier = Modifier.size(TSpace.lg))
-            }
-            Spacer(Modifier.width(TSpace.md))
-            Column(Modifier.weight(1f)) {
-                val route = listOf(b.board.city.ifBlank { b.board.name }, b.alight.city.ifBlank { b.alight.name })
-                    .filter { it.isNotBlank() }.joinToString(" → ")
-                Text(
-                    route,
-                    style = TText.lead.copy(fontWeight = TType.bodyStrong.weight),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(formatRideWhen(b.board.at), style = TText.caption)
-            }
-            Spacer(Modifier.width(TSpace.sm))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(TSpace.xs / 2)) {
-                Text(formatNaira(b.amountKobo), style = TText.lead.copy(fontWeight = TType.bodyStrong.weight))
-                Badge(b.statusLabel, statusTone(b.status))
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(TColor.border))
     }
 }
 

@@ -3,6 +3,7 @@ package ng.transporter.model
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -104,6 +105,23 @@ class PlannedTripsTest {
         assertFalse(b("completed", "completed").isUpcoming)
         assertFalse(b("declined").isUpcoming)
         assertFalse(b("confirmed", "cancelled").isUpcoming)
+    }
+
+    @Test
+    fun payBy_namesTheDayOnlyWhenItIsNotToday() {
+        val today = LocalDate.of(2026, 12, 21)
+        assertEquals("Pay by 14:20", formatPayBy("2026-12-21T14:20:00Z", today))
+        assertEquals("Pay by 22 Dec, 14:20", formatPayBy("2026-12-22T14:20:00Z", today))
+        assertEquals("", formatPayBy("soon", today))
+    }
+
+    @Test
+    fun refund_isOnlyKnownWhenTheApiSaysSo() {
+        val b = PassengerBooking(id = "b", amountKobo = 750000)
+        assertEquals(450000L, b.copy(status = "no_show", noShowFeeKobo = 300000).refundedKobo)
+        assertNull(b.copy(status = "no_show").refundedKobo)
+        assertNull(b.copy(status = "cancelled").refundedKobo)
+        assertNull(b.copy(status = "completed").refundedKobo)
     }
 
     @Test

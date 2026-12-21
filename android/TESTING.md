@@ -96,6 +96,8 @@ Decided so far:
   seats.
 - `rider/DashboardScreenTest` (15) — scene and Ride/Drive switch, form, calendar and seats
   sheets, Find my ride, ticket, trips near you in every state, tabs, sign out.
+- `rider/MyTripsTest` (16) — My rides and My drives: order, labels, detail sheets, refund only
+  after a no-show, no earnings, book or publish again, loading, empty and error states.
 - `rider/DriverHomeTest` (14) — Upcoming Trip note (peel off, swipe, stick back, Manage,
   Start trip, refusal, Continue), publish form, location off, requests in every state,
   non-drivers.

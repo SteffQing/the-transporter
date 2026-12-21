@@ -301,10 +301,9 @@ class DashboardScreenTest {
         compose.onNodeWithText("Trips").performClick()
         waitForText("My rides")
         compose.waitForIdle()
-        // My rides groups by month: car circle, route, when, price and status.
-        compose.onNodeWithText("December 2026").assertExists()
+        compose.onNodeWithText("Coming up").assertExists()
         compose.onNodeWithText("₦7,500").assertExists()
-        compose.onNodeWithText("Abuja → Lokoja").assertExists()
+        compose.onNodeWithText("Lokoja").assertExists()
 
         compose.onNodeWithText("Profile").performClick()
         waitForText("Sign out")
@@ -336,8 +335,8 @@ class DashboardScreenTest {
         waitForText("Where to today?")
         compose.onNodeWithText("Trips").performClick()
         waitForText("My rides")
-        compose.onNodeWithText("No trips yet. Find a seat on a trip going your way.").assertExists()
-        compose.onNodeWithText("Find a trip").performClick()
+        waitForText("Your first trip is waiting")
+        compose.onNodeWithText("Find my ride").performClick()
         waitForText("Where to today?")
     }
 

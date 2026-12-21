@@ -129,6 +129,18 @@ data class DashboardState(
     val canSearch: Boolean get() = from.isNotBlank() && to.isNotBlank() && seats in 1..MAX_BOOKING_SEATS
     val canSwap: Boolean get() = to.isNotBlank()
 
+    /** The same road again, on the day the form shows. */
+    fun publishAgain(t: DriverPublishedTrip): TripSearch {
+        val from = t.origin
+        val to = t.destination
+        return TripSearch(
+            from?.name?.ifBlank { from.city }.orEmpty(), to?.name?.ifBlank { to.city }.orEmpty(), date.toString(),
+            t.seatsTotal.coerceIn(1, maxOffer),
+            from?.lat?.takeIf { from.hasCoords }, from?.lng?.takeIf { from.hasCoords },
+            to?.lat?.takeIf { to.hasCoords }, to?.lng?.takeIf { to.hasCoords },
+        )
+    }
+
     /** Everything Search results needs, including the picked coordinates. */
     fun searchQuery(): TripSearch =
         TripSearch(from.trim(), to.trim(), date.toString(), seats, fromLat, fromLng, toLat, toLng)
@@ -185,6 +197,8 @@ class DashboardViewModel @Inject constructor(
                     userPhone = me.phone.orEmpty(),
                     role = me.role,
                     bookings = bookings,
+                    // The driver's own trips come next: until then "none yet" would be a guess.
+                    requests = it.requests.copy(loading = me.role == "driver"),
                 )
             }
             if (me.role == "driver") {
@@ -262,6 +276,15 @@ class DashboardViewModel @Inject constructor(
                 refreshDriver()
             }
         }
+    }
+
+    /** Fills the form with a trip already taken; the rider only picks the day. */
+    fun bookAgain(b: PassengerBooking) {
+        val from = b.board
+        val to = b.alight
+        chooseLocation(LocationField.FROM, from.name.ifBlank { from.city }, from.lat.takeIf { from.hasCoords }, from.lng.takeIf { from.hasCoords })
+        chooseLocation(LocationField.TO, to.name.ifBlank { to.city }, to.lat.takeIf { to.hasCoords }, to.lng.takeIf { to.hasCoords })
+        _state.update { it.copy(seats = b.seats.coerceIn(1, MAX_BOOKING_SEATS)) }
     }
 
     fun offerSeats(seats: Int) = _state.update { it.copy(offeredSeats = seats.coerceIn(1, it.maxOffer)) }
