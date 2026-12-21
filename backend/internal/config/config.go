@@ -28,6 +28,7 @@ type Config struct {
 
 	// Payments: "mock" (default) or "kuda".
 	PaymentProvider string
+	PaystackKey     string // real account names while payments are "mock"
 	KudaBaseURL     string
 	KudaEmail       string
 	KudaAPIKey      string
@@ -50,6 +51,9 @@ type Config struct {
 
 	// Where verification uploads are stored (outside any web root)
 	UploadDir string
+	// Or in an S3-compatible bucket, when UploadBucket is set. The names match
+	// what Neon Object Storage gives you.
+	UploadBucket, S3Endpoint, S3Region, S3KeyID, S3Secret string
 	// Who checks identity: "ninja" (hosted NIN + selfie + liveness) or
 	// "manual" (NIN slip uploads reviewed in the admin dashboard).
 	IdentityProvider string
@@ -125,6 +129,9 @@ func Load() (Config, error) {
 		LateCancelRefund: get("LATE_CANCEL_REFUND", ""),
 		CommissionPct:    int64(num("COMMISSION_PCT", 5)),
 		MaxKoboPerKm:     int64(num("MAX_KOBO_PER_KM", 15000)), // N150 per km per seat
+		UploadBucket:     get("UPLOAD_BUCKET", ""), S3Endpoint: get("AWS_ENDPOINT_URL_S3", ""), S3Region: get("AWS_REGION", ""),
+		S3KeyID: get("AWS_ACCESS_KEY_ID", ""), S3Secret: get("AWS_SECRET_ACCESS_KEY", ""),
+		PaystackKey:      get("PAYSTACK_SECRET_KEY", ""),
 		UploadDir:        get("UPLOAD_DIR", "./data/uploads"),
 		IdentityProvider: get("IDENTITY_PROVIDER", "manual"),
 		NinjaBaseURL:     get("NINJA_BASE_URL", "https://api.sandbox.ninja.boucloud.io"),

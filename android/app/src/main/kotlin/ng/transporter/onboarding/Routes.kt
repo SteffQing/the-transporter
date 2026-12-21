@@ -72,6 +72,7 @@ object Routes {
 
     // Opened from Profile and from the driver's checklist on Home.
     const val DRIVER_IDENTITY = "account/id"
+    const val DRIVER_NIN = "account/id/upload"
     const val DRIVER_LICENCE = "account/licence"
     const val DRIVER_VEHICLE_PAPERS = "account/vehicle-papers"
     const val BANK_ACCOUNT = "account/bank"

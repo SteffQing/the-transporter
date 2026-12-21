@@ -318,6 +318,8 @@ class FakeTransporterApi : TransporterApi {
     var onDriverMe: suspend () -> DriverMe = { testDriverMe() }
     var onGoOnline: suspend (LatLngBody) -> Unit = {}
     var onGoOffline: suspend () -> Unit = {}
+    var onSubmitNin: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "nin") }
+    override suspend fun submitNin(parts: List<MultipartBody.Part>): VerificationCheck = onSubmitNin(parts)
     var onSubmitLicence: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "licence") }
     var onSubmitVehiclePapers: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "vehicle") }
     var onBanks: suspend () -> BanksResponse = { BanksResponse() }

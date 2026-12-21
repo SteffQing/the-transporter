@@ -19,12 +19,12 @@ package verification
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,6 +34,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/identity"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/files"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 )
@@ -74,25 +75,22 @@ type Check struct {
 }
 
 type Config struct {
-	UploadDir string
-	Hosted    identity.Provider // nil = manual NIN review
-	Prod      bool              // ignore sandbox webhooks in production
+	Files  files.Store
+	Hosted identity.Provider // nil = manual NIN review
+	Prod   bool              // ignore sandbox webhooks in production
 }
 
 type Service struct {
 	pool     *pgxpool.Pool
-	dir      string
+	files    files.Store
 	consents *consent.Service
 	box      *secret.Box
 	hosted   identity.Provider
 	prod     bool
 }
 
-func NewService(cfg Config, pool *pgxpool.Pool, consents *consent.Service, box *secret.Box) (*Service, error) {
-	if err := os.MkdirAll(cfg.UploadDir, 0o700); err != nil {
-		return nil, fmt.Errorf("upload dir: %w", err)
-	}
-	return &Service{pool: pool, dir: cfg.UploadDir, consents: consents, box: box, hosted: cfg.Hosted, prod: cfg.Prod}, nil
+func NewService(cfg Config, pool *pgxpool.Pool, consents *consent.Service, box *secret.Box) *Service {
+	return &Service{pool: pool, files: cfg.Files, consents: consents, box: box, hosted: cfg.Hosted, prod: cfg.Prod}
 }
 
 // validNIN: 11 digits.
@@ -156,16 +154,16 @@ func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *m
 			userID, kind, details).Scan(&c.ID, &c.SubmittedAt); err != nil {
 			return err
 		}
-		names, err := s.saveFiles(c.ID, form, append(spec.files, spec.optional...))
+		names, err := s.saveFiles(ctx, c.ID, form, append(spec.files, spec.optional...))
+		c.Files = names
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE checks SET files = $2 WHERE id = $1`, c.ID, names)
-		c.Files = names
 		return err
 	})
 	if err != nil {
-		_ = os.RemoveAll(s.checkDir(c.ID))
+		s.remove(ctx, c.ID, c.Files)
 		return Check{}, err
 	}
 	c.UserID, c.Kind, c.Status, c.Details = userID, kind, "submitted", details
@@ -189,45 +187,41 @@ func (s *Service) saveNIN(ctx context.Context, tx pgx.Tx, userID, nin string) er
 	return err
 }
 
-func (s *Service) checkDir(id int64) string { return filepath.Join(s.dir, fmt.Sprint(id)) }
+func fileKey(id int64, name string) string { return fmt.Sprintf("%d/%s", id, name) }
 
-func (s *Service) saveFiles(id int64, form *multipart.Form, fields []string) ([]string, error) {
-	dir := s.checkDir(id)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
+var fileTypes = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf"}
+
+// saveFiles returns the names it stored, also when it fails part of the way,
+// so the caller can remove them.
+func (s *Service) saveFiles(ctx context.Context, id int64, form *multipart.Form, fields []string) ([]string, error) {
 	var names []string
 	for _, field := range fields {
 		fhs := form.File[field]
 		if len(fhs) == 0 {
 			continue
 		}
-		fh := fhs[0]
-		if fh.Size > maxFile {
-			return nil, httpx.BadRequest(field + " is larger than 5MB")
+		if fhs[0].Size > maxFile {
+			return names, httpx.BadRequest(field + " is larger than 5MB")
 		}
-		f, err := fh.Open()
+		f, err := fhs[0].Open()
 		if err != nil {
-			return nil, err
+			return names, err
 		}
-		head := make([]byte, 512)
-		n, _ := io.ReadFull(f, head)
-		ext, ok := map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf"}[http.DetectContentType(head[:n])]
-		if !ok {
-			f.Close()
-			return nil, httpx.BadRequest(field + " must be a JPG, PNG, WebP or PDF")
-		}
-		name := field + ext
-		out, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err == nil {
-			_, err = io.Copy(out, io.MultiReader(strings.NewReader(string(head[:n])), f))
-			out.Close()
-		}
+		data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
 		f.Close()
 		if err != nil {
-			return nil, err
+			return names, err
 		}
+		kind := http.DetectContentType(data)
+		ext, ok := fileTypes[kind]
+		if !ok {
+			return names, httpx.BadRequest(field + " must be a JPG, PNG, WebP or PDF")
+		}
+		name := field + ext
 		names = append(names, name)
+		if err := s.files.Put(ctx, fileKey(id, name), kind, data); err != nil {
+			return names, fmt.Errorf("store %s: %w", field, err)
+		}
 	}
 	return names, nil
 }
@@ -281,18 +275,22 @@ func (s *Service) Queue(ctx context.Context) ([]QueueItem, error) {
 	})
 }
 
-// FilePath returns the on-disk path of an uploaded file, if it still exists.
-func (s *Service) FilePath(ctx context.Context, id int64, name string) (string, error) {
-	var files []string
-	if err := s.pool.QueryRow(ctx, `SELECT files FROM checks WHERE id = $1`, id).Scan(&files); err != nil {
-		return "", httpx.NotFound("check not found")
+// File opens an uploaded file, if it still exists.
+func (s *Service) File(ctx context.Context, id int64, name string) (io.ReadCloser, error) {
+	var names []string
+	if err := s.pool.QueryRow(ctx, `SELECT files FROM checks WHERE id = $1`, id).Scan(&names); err != nil {
+		return nil, httpx.NotFound("check not found")
 	}
-	for _, f := range files {
+	for _, f := range names {
 		if f == name { // only names we stored: no path traversal
-			return filepath.Join(s.checkDir(id), f), nil
+			r, err := s.files.Get(ctx, fileKey(id, f))
+			if !errors.Is(err, files.ErrNotFound) {
+				return r, err
+			}
+			break
 		}
 	}
-	return "", httpx.NotFound("file not found (files are deleted after review)")
+	return nil, httpx.NotFound("file not found (files are deleted after review)")
 }
 
 // Decide approves or rejects a check, updates the person's verified status,
@@ -343,19 +341,32 @@ func (s *Service) Decide(ctx context.Context, reviewerID string, id int64, appro
 	if err != nil {
 		return err
 	}
-	s.deleteUploads(c)
+	s.deleteUploads(ctx, c)
 	return nil
 }
 
-func (s *Service) deleteUploads(c Check) {
+func (s *Service) deleteUploads(ctx context.Context, c Check) {
 	keepPrefix := kinds[c.Kind].keep
+	var gone []string
 	for _, f := range c.Files {
 		if keepPrefix != "" && strings.HasPrefix(f, keepPrefix) {
 			continue
 		}
-		_ = os.Remove(filepath.Join(s.checkDir(c.ID), f))
+		gone = append(gone, f)
 	}
-	_ = os.Remove(s.checkDir(c.ID)) // only succeeds if empty
+	s.remove(ctx, c.ID, gone)
+}
+
+// remove finishes even if the request that asked has gone: these are people's
+// identity papers.
+func (s *Service) remove(ctx context.Context, id int64, names []string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	for _, name := range names {
+		if err := s.files.Delete(ctx, fileKey(id, name)); err != nil {
+			slog.Error("an uploaded file was not deleted", "check", id, "file", name, "err", err)
+		}
+	}
 }
 
 func first(v []string) string {

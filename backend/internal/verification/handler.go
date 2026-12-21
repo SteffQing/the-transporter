@@ -1,6 +1,7 @@
 package verification
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -81,13 +82,20 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return httpx.BadRequest("invalid id")
 	}
-	path, err := h.svc.FilePath(r.Context(), id, r.PathValue("name"))
+	name := r.PathValue("name")
+	f, err := h.svc.File(r.Context(), id, name)
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 	w.Header().Set("Cache-Control", "no-store") // identity documents never sit in a browser cache
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, path)
+	for kind, ext := range fileTypes {
+		if strings.HasSuffix(name, ext) {
+			w.Header().Set("Content-Type", kind)
+		}
+	}
+	_, _ = io.Copy(w, f) // a reviewer closing the page is not an error
 	return nil
 }
 

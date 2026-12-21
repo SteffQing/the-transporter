@@ -164,6 +164,8 @@ interface TransporterApi {
     @POST("v1/verification/nin/start") suspend fun startNin(): NinLink
 
     // One part per file, plus text fields. Files are JPG, PNG, WebP or PDF, at most 5 MB each.
+    @Multipart @POST("v1/verification/nin")
+    suspend fun submitNin(@Part parts: List<MultipartBody.Part>): VerificationCheck
     @Multipart @POST("v1/verification/licence")
     suspend fun submitLicence(@Part parts: List<MultipartBody.Part>): VerificationCheck
     @Multipart @POST("v1/verification/vehicle")

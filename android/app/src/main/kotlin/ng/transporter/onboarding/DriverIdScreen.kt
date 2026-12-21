@@ -51,8 +51,10 @@ fun DriverIdScreen(
     onDoLater: () -> Unit,
     onOpenUrl: (String) -> Unit,
     vm: DriverIdViewModel = hiltViewModel(),
+    onUpload: () -> Unit = {},
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.openUpload.collect { onUpload() } }
     LaunchedEffect(Unit) { vm.openUrl.collect(onOpenUrl) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -83,6 +85,7 @@ fun DriverIdScreen(
     val (title, text) = when (s.step) {
         IdCheckStep.APPROVED -> "ID verified" to "That's the hard part done."
         IdCheckStep.REJECTED -> "We couldn't verify your ID" to s.note.ifBlank { "Try again in good light, facing the camera." }
+        IdCheckStep.SUBMITTED -> "We're checking your ID" to "You can carry on. We'll show the answer on your Home."
         IdCheckStep.WAITING ->
             "Finish in your browser" to "We opened a secure page for your NIN and selfie. Come back here when you're done."
         else -> "Let's check your ID" to
@@ -92,12 +95,12 @@ fun DriverIdScreen(
         centred = true,
         footer = {
             when (s.step) {
-                IdCheckStep.APPROVED -> RaisedButton("Continue", onContinue)
+                IdCheckStep.APPROVED, IdCheckStep.SUBMITTED -> RaisedButton("Continue", onContinue)
                 IdCheckStep.REJECTED -> RaisedButton("Try again", vm::tryAgain, loading = s.loading)
                 IdCheckStep.WAITING -> RaisedButton("Check status", { vm.checkStatus() }, loading = s.loading)
                 else -> RaisedButton("Verify my ID", { vm.verify() }, loading = s.loading)
             }
-            if (s.step != IdCheckStep.APPROVED) TextAction("Do it later", onDoLater, enabled = !s.loading)
+            if (s.step != IdCheckStep.APPROVED && s.step != IdCheckStep.SUBMITTED) TextAction("Do it later", onDoLater, enabled = !s.loading)
         },
     ) {
         ArtImage(Art.IdCard, Modifier.width(TSize.launchArtWidth).height(TSize.launchArtHeight))

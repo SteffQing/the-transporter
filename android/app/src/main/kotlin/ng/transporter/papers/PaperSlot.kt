@@ -5,6 +5,8 @@ package ng.transporter.papers
  * what the person sees and what TalkBack reads ("Front, not added").
  */
 enum class PaperSlot(val label: String, val part: String, val allowsPdf: Boolean) {
+    NinSlip("NIN slip", "nin_slip", true),
+    Selfie("Selfie", "selfie", false),
     Licence("Front of your licence", "licence_photo", false),
     Front("Front", "photo_front", false),
     Back("Back", "photo_back", false),

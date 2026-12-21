@@ -194,4 +194,23 @@ class DriverIdViewModelTest {
         assertEquals(IdCheckStep.WAITING, vm.state.value.step)
         return vm
     }
+
+    @Test
+    fun checkedByHand_goesToTheUploadForm_andCarriesOnOnceItIsSent() = runTest(dispatcher) {
+        var nin: String? = null
+        api.onVerification = { VerificationStatus(listOfNotNull(nin?.let { testCheck(status = it) }), ninMethod = "upload") }
+        api.onStartNin = { error("there is no partner to send them to") }
+        val vm = vm()
+        vm.verify()
+        runCurrent()
+        vm.openUpload.first()
+        assertEquals("they may come back without sending", IdCheckStep.INTRO, vm.state.value.step)
+        vm.onResumed()
+        runCurrent()
+        assertEquals(IdCheckStep.INTRO, vm.state.value.step)
+        nin = "submitted"
+        vm.onResumed()
+        runCurrent()
+        assertEquals(IdCheckStep.SUBMITTED, vm.state.value.step)
+    }
 }

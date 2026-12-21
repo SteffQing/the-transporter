@@ -66,6 +66,7 @@ import ng.transporter.onboarding.SplashScreen
 import ng.transporter.onboarding.WelcomeScreen
 import ng.transporter.onboarding.YourCarScreen
 import ng.transporter.papers.LicenceScreen
+import ng.transporter.papers.NinScreen
 import ng.transporter.papers.VehiclePapersScreen
 import ng.transporter.push.AskToNotify
 import ng.transporter.push.PushRegistrar
@@ -298,6 +299,7 @@ private fun AppNavHost(
                 onOpenUrl = { url ->
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
+                onUpload = { nav.navigate(Routes.DRIVER_NIN) },
             )
         }
         composable(Routes.DRIVER_CAR) {
@@ -313,6 +315,7 @@ private fun AppNavHost(
                 onOpenUrl = { url ->
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
+                onUpload = { nav.navigate(Routes.DRIVER_NIN) },
             )
         }
         composable(Routes.DRIVER_SETUP_CAR) {
@@ -483,8 +486,10 @@ private fun AppNavHost(
                 onOpenUrl = { url ->
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 },
+                onUpload = { nav.navigate(Routes.DRIVER_NIN) },
             )
         }
+        composable(Routes.DRIVER_NIN) { NinScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.DRIVER_LICENCE) { LicenceScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.DRIVER_VEHICLE_PAPERS) { VehiclePapersScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.BANK_ACCOUNT) { BankAccountScreen(onBack = { nav.popBackStack() }) }

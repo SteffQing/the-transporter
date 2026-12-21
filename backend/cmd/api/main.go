@@ -24,6 +24,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/files"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/mail"
 	"github.com/steffqing/the-transporter/backend/internal/platform/observe"
@@ -84,6 +85,9 @@ func run() error {
 		err := pool.QueryRow(ctx, `SELECT full_name FROM users WHERE phone = '+234' || $1`, acct).Scan(&name)
 		return name, err == nil
 	}}
+	if cfg.PaystackKey != "" && cfg.PaymentProvider == "mock" {
+		provider = &payment.PaystackNames{Provider: provider, SecretKey: cfg.PaystackKey}
+	}
 	if cfg.PaymentProvider == "kuda" {
 		if cfg.KudaEmail == "" || cfg.KudaAPIKey == "" || cfg.KudaHookUser == "" || cfg.KudaHookPass == "" {
 			return errors.New("PAYMENT_PROVIDER=kuda needs KUDA_EMAIL, KUDA_API_KEY, KUDA_WEBHOOK_USERNAME and KUDA_WEBHOOK_PASSWORD")
@@ -156,12 +160,16 @@ func run() error {
 	default:
 		return errors.New("IDENTITY_PROVIDER must be ninja or manual")
 	}
-	checks, err := verification.NewService(verification.Config{
-		UploadDir: cfg.UploadDir, Hosted: hosted, Prod: cfg.Env == "prod",
-	}, pool, consents, box)
-	if err != nil {
-		return err
+	var uploads files.Store = files.Dir(cfg.UploadDir)
+	if cfg.UploadBucket != "" {
+		if cfg.S3Endpoint == "" || cfg.S3Region == "" || cfg.S3KeyID == "" || cfg.S3Secret == "" {
+			return errors.New("UPLOAD_BUCKET needs AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY")
+		}
+		uploads = &files.S3{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.UploadBucket, KeyID: cfg.S3KeyID, Secret: cfg.S3Secret, Prefix: "verification"}
 	}
+	checks := verification.NewService(verification.Config{
+		Files: uploads, Hosted: hosted, Prod: cfg.Env == "prod",
+	}, pool, consents, box)
 	hub := realtime.NewHub(origins)
 	fcm, err := push.NewFCM(cfg.FirebaseAccount)
 	if err != nil {

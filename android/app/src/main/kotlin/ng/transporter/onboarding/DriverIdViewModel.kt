@@ -15,7 +15,7 @@ import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
 import javax.inject.Inject
 
-enum class IdCheckStep { INTRO, CONSENT, STARTING, WAITING, APPROVED, REJECTED }
+enum class IdCheckStep { INTRO, CONSENT, STARTING, WAITING, SUBMITTED, APPROVED, REJECTED }
 
 data class DriverIdState(
     val step: IdCheckStep = IdCheckStep.INTRO,
@@ -33,12 +33,30 @@ class DriverIdViewModel @Inject constructor(private val api: TransporterApi) : V
     private val _openUrl = Channel<String>(Channel.BUFFERED)
     val openUrl = _openUrl.receiveAsFlow()
 
+    private val _openUpload = Channel<Unit>(Channel.BUFFERED)
+
+    /** The team checks IDs by hand: go to the slip and selfie form. */
+    val openUpload = _openUpload.receiveAsFlow()
+    private var uploading = false
+
     /** "Verify my ID": fetch the identity-check consent text to show first. */
     fun verify() = viewModelScope.launch {
         if (_state.value.loading) return@launch
         _state.update { it.copy(loading = true, error = null) }
-        runCatching { api.legalDocument(OnboardingValidation.IDENTITY_DOCUMENT) }
-            .onSuccess { doc -> _state.update { it.copy(step = IdCheckStep.CONSENT, consent = doc) } }
+        runCatching {
+            val status = api.verification()
+            if (status.ninMethod == METHOD_UPLOAD) {
+                val nin = status.checks.firstOrNull { it.kind == "nin" }?.status
+                if (!settled(nin)) {
+                    uploading = true
+                    _openUpload.trySend(Unit)
+                }
+            } else {
+                // The form asks for consent itself; the partner's page can't.
+                val doc = api.legalDocument(OnboardingValidation.IDENTITY_DOCUMENT)
+                _state.update { it.copy(step = IdCheckStep.CONSENT, consent = doc) }
+            }
+        }
             .onFailure { e -> _state.update { it.copy(error = e.userMessage()) } }
         _state.update { it.copy(loading = false) }
     }
@@ -86,8 +104,31 @@ class DriverIdViewModel @Inject constructor(private val api: TransporterApi) : V
         _state.update { it.copy(loading = false) }
     }
 
+    /** Sent or approved means there is nothing left to do here. */
+    private fun settled(nin: String?): Boolean {
+        val step = when (nin) {
+            "approved" -> IdCheckStep.APPROVED
+            "submitted" -> IdCheckStep.SUBMITTED
+            else -> return false
+        }
+        _state.update { it.copy(step = step) }
+        return true
+    }
+
     fun onResumed() {
         if (_state.value.step == IdCheckStep.WAITING) checkStatus()
+        if (uploading) backFromUpload()
+    }
+
+    private fun backFromUpload() = viewModelScope.launch {
+        // If this fails they can tap Verify my ID again, which asks the same thing.
+        runCatching { api.verification() }.onSuccess { status ->
+            if (settled(status.checks.firstOrNull { it.kind == "nin" }?.status)) uploading = false
+        }
+    }
+
+    private companion object {
+        const val METHOD_UPLOAD = "upload" // the server's word
     }
 
     fun tryAgain() {
