@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "transporter-admin",
+  "compatibility_date": "2026-11-01",
+  // Static-only Worker: the API does all the checking, this only serves files.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  // Under transporter.robin-syndicate.xyz because that is the PASSKEY_RP_ID:
+  // passkeys only work on that domain and what is below it.
+  "routes": [{ "pattern": "admin.transporter.robin-syndicate.xyz", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

@@ -1,7 +1,7 @@
 # Admin dashboard
 
-Vite + React + TypeScript single-page app. Builds to static files that Caddy
-serves, so it costs no RAM on the server. Built phone-first: bottom tabs on
+Vite + React + TypeScript single-page app. Builds to static files that Cloudflare
+serves, so it costs nothing on our server. Built phone-first: bottom tabs on
 phones, a left rail on wider screens.
 
 ```
@@ -61,4 +61,19 @@ To make yourself admin: sign in once with an email code (you'll be told the
 account isn't an admin), then run
 `UPDATE users SET role = 'admin' WHERE email = 'you@example.com';` and sign in again.
 
-`npm run build` type-checks and writes `dist/`, which goes to `/srv/admin` on the server.
+## Deploy
+
+Lives at https://admin.transporter.robin-syndicate.xyz as the Cloudflare Worker
+`transporter-admin`.
+
+```bash
+npm run deploy    # tokens -> type-check -> build -> wrangler deploy
+```
+
+Pushes to `main` that touch `web/admin/` or `packages/tokens/` deploy by
+themselves once the repo is connected in Cloudflare (Worker > Settings > Builds):
+root directory `web/admin`, build command `npm run build`, deploy command
+`npx wrangler deploy`, watch paths `web/admin/*` and `packages/tokens/*`.
+
+The API must allow it, in `backend/.env`: add the address to `CORS_ORIGINS` and
+`PASSKEY_ORIGINS`.
