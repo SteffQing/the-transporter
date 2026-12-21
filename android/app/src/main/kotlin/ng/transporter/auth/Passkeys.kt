@@ -2,6 +2,7 @@ package ng.transporter.auth
 
 import android.app.Activity
 import android.os.Build
+import android.util.Log
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
@@ -46,7 +47,12 @@ open class Passkeys @Inject constructor(private val api: TransporterApi) {
     /** Shows the system sheet of saved passkeys; returns a session, or null if the user backed out. */
     open suspend fun signIn(activity: Activity): Session? {
         val begin = api.passkeyLoginBegin()
-        val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(begin.options.toString())))
+        // Only passkeys already on this phone. Otherwise a phone without one may offer to scan
+        // another device, or never answer, instead of saying at once that there is none.
+        val request = GetCredentialRequest(
+            credentialOptions = listOf(GetPublicKeyCredentialOption(begin.options.toString())),
+            preferImmediatelyAvailableCredentials = true,
+        )
         val credential = try {
             withTimeoutOrNull(PROMPT_TIMEOUT_MS) {
                 CredentialManager.create(activity).getCredential(activity, request).credential
@@ -58,6 +64,7 @@ open class Passkeys @Inject constructor(private val api: TransporterApi) {
         } catch (_: NoCredentialException) {
             throw PasskeyException(NO_PASSKEY_MESSAGE)
         } catch (e: GetCredentialException) {
+            Log.w(TAG, "sign-in refused: ${e.type}", e)
             throw PasskeyException(passkeySignInErrorMessage(e))
         } catch (e: CancellationException) {
             throw e
@@ -82,6 +89,7 @@ open class Passkeys @Inject constructor(private val api: TransporterApi) {
         } catch (_: CreateCredentialCancellationException) {
             return false
         } catch (e: CreateCredentialException) {
+            Log.w(TAG, "create refused: ${e.type}", e)
             throw PasskeyException(passkeyCreateErrorMessage(e))
         } catch (e: CancellationException) {
             throw e
@@ -95,6 +103,7 @@ open class Passkeys @Inject constructor(private val api: TransporterApi) {
     }
 
     private companion object {
+        const val TAG = "Passkeys"
         val JSON = "application/json".toMediaType()
 
         /** How long the system passkey sheet may stay unanswered before we fail with a message. */
