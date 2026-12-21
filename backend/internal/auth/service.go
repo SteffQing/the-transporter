@@ -7,7 +7,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
+	"log/slog"
 	"math/big"
+	"net/http"
 	"net/mail"
 	"strings"
 	"time"
@@ -73,11 +75,20 @@ func (s *Service) RequestOTP(ctx context.Context, rawEmail string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.store.insertOTP(ctx, email, s.hashOTP(email, code), time.Now().Add(s.cfg.OTPTTL)); err != nil {
+	hash := s.hashOTP(email, code)
+	if err := s.store.insertOTP(ctx, email, hash, time.Now().Add(s.cfg.OTPTTL)); err != nil {
 		return err
 	}
 	body := fmt.Sprintf("Your sign-in code is %s. It expires in %d minutes.", code, int(s.cfg.OTPTTL.Minutes()))
-	return s.mail.Send(ctx, email, "Your sign-in code", body)
+	if err := s.mail.Send(ctx, email, "Your sign-in code", body); err != nil {
+		slog.Error("sign-in code not sent", "err", err)
+		// Nobody got this code, so it must not make them wait a minute for the next.
+		if derr := s.store.deleteOTP(ctx, email, hash); derr != nil {
+			slog.Error("remove unsent code", "err", derr)
+		}
+		return &httpx.Error{Status: http.StatusServiceUnavailable, Code: "email_not_sent", Message: "We couldn't send your code. Please try again."}
+	}
+	return nil
 }
 
 // VerifyOTP checks the code and signs the user in, creating the account if new.

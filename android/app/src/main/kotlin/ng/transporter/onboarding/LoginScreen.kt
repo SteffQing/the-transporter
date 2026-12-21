@@ -37,7 +37,7 @@ fun LoginScreen(onNavigate: (String) -> Unit, onCreateAccount: () -> Unit, vm: L
     val activity = LocalContext.current as Activity
     LaunchedEffect(Unit) { vm.navigate.collect(onNavigate) }
 
-    RoadScreen(position = LOGIN_POSITION, centred = true, footer = { TextAction("New here? Create an account", onCreateAccount) }) {
+    RoadScreen(position = LOGIN_POSITION, centred = true, footer = { TextAction("New here? Create an account", onCreateAccount, enabled = !s.loading) }) {
         ArtImage(Art.Passkey, Modifier.width(TSize.launchArtWidth).height(TSize.launchArtHeight))
         Text("Welcome back", style = TText.heading, modifier = Modifier.semantics { heading() })
         Text(

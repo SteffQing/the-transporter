@@ -34,6 +34,11 @@ func (s *store) insertOTP(ctx context.Context, email string, hash []byte, expire
 	return err
 }
 
+func (s *store) deleteOTP(ctx context.Context, email string, hash []byte) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM otp_codes WHERE email = $1 AND code_hash = $2`, email, hash)
+	return err
+}
+
 // activeOTP returns the newest unconsumed, unexpired code for the email.
 func (s *store) activeOTP(ctx context.Context, email string) (otpRow, error) {
 	var o otpRow

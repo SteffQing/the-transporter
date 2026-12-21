@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import ng.transporter.auth.PasskeyException
 import ng.transporter.network.EmailBody
 import ng.transporter.testing.FakeIntroStore
@@ -240,8 +241,29 @@ class OnboardingEntryScreensTest {
         assertEquals(EmailBody("tunde@example.com"), sentTo)
         assertEquals("tunde@example.com", draft.email)
 
+        compose.waitForIdle()
         compose.onNodeWithText("New here? Create an account").performClick()
         assertTrue(created)
+    }
+
+    @Test
+    fun login_whileThePasskeySheetIsOpen_nothingElseCanBeTapped() {
+        val api = FakeTransporterApi()
+        val answer = CompletableDeferred<Unit>()
+        val passkeys = FakePasskeys(api)
+        passkeys.onSignIn = { answer.await(); null }
+        val vm = LoginViewModel(api, InMemorySessionStore(), passkeys, OnboardingDraft())
+        compose.setContent { TransporterTheme { LoginScreen(onNavigate = {}, onCreateAccount = {}, vm = vm) } }
+        compose.onNodeWithTag("field:Email address").performTextInput("tunde@example.com")
+
+        compose.onNodeWithText("Sign in with a passkey").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("New here? Create an account").assertIsNotEnabled()
+        compose.onNodeWithText("Email me a code").assertIsNotEnabled()
+
+        answer.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithText("New here? Create an account").assertIsEnabled()
     }
 
     @Test
