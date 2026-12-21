@@ -12,7 +12,7 @@ plugins {
 // -Ptransporter.apiBaseUrl=https://..., or (for CI-release builds) edit the GitHub
 // repository variable TRANSPORTER_API_BASE_URL. Retrofit needs a trailing slash,
 // so add one if it's missing.
-val mapProvider = providers.gradleProperty("transporter.mapProvider").getOrElse("google").trim().lowercase()
+val mapProvider = providers.gradleProperty("transporter.mapProvider").orElse(providers.environmentVariable("TRANSPORTER_MAP_PROVIDER")).getOrElse("openmap").trim().lowercase()
 require(mapProvider == "google" || mapProvider == "openmap") { "transporter.mapProvider must be google or openmap" }
 val googleMapsApiKey = providers.gradleProperty("transporter.googleMapsApiKey").getOrElse("").trim()
 val placesProvider = providers.gradleProperty("transporter.placesProvider").getOrElse("pelias").trim().lowercase()
