@@ -157,4 +157,49 @@ class SearchResultsViewModelTest {
         assertNull(s.error)
         assertEquals(1, s.results.size)
     }
+
+    @Test
+    fun results_openWithTheFirstRideChosen_andSortingChoosesTheNewFirst() = runTest(dispatcher) {
+        val early = result().copy(tripId = "early", priceKobo = 900000)
+        val cheap = result().copy(tripId = "cheap", priceKobo = 500000, board = early.board.copy(at = "2026-12-21T09:30:00+01:00"))
+        api.onSearchTrips = { _, _, _, _, _, _, _, _, _ -> SearchResultsResponse(listOf(cheap, early)) }
+        val vm = vm()
+        runCurrent()
+        assertEquals("early", vm.state.value.selectedTrip?.tripId)
+        // Without a picked start there is nothing to be close to.
+        assertEquals(listOf(RideSort.EARLIEST, RideSort.CHEAPEST), vm.state.value.sorts)
+        vm.sortBy(RideSort.CHEAPEST)
+        runCurrent()
+        assertEquals(listOf("cheap", "early"), vm.state.value.rides.map { it.tripId })
+        assertEquals("cheap", vm.state.value.selectedTrip?.tripId)
+    }
+
+    @Test
+    fun closest_sortsByDistanceToThePickup() {
+        val near = result().copy(tripId = "near", board = PlannedStop(lat = 7.81, lng = 6.7))
+        val far = result().copy(tripId = "far", board = PlannedStop(lat = 8.5, lng = 6.7))
+        val unknown = result().copy(tripId = "unknown")
+        val s = SearchResultsState(fromLat = 7.8, fromLng = 6.7, results = listOf(unknown, far, near), sort = RideSort.CLOSEST)
+        assertEquals(listOf("near", "far", "unknown"), s.rides.map { it.tripId })
+        assertEquals(1112, s.pickupDistanceM(near))
+        assertNull(s.pickupDistanceM(unknown))
+    }
+
+    @Test
+    fun tryNextDay_searchesTheDayAfter_andStopsAtTheEndOfTheWindow() = runTest(dispatcher) {
+        val today = java.time.LocalDate.now()
+        val days = mutableListOf<String>()
+        api.onSearchTrips = { _, _, date, _, _, _, _, _, _ -> days += date; SearchResultsResponse() }
+        val vm = SearchResultsViewModel(
+            SavedStateHandle(mapOf("from" to "Abuja", "to" to "Lokoja", "date" to today.plusDays(28).toString(), "seats" to 2)),
+            api,
+        )
+        runCurrent()
+        vm.tryNextDay()
+        runCurrent()
+        assertNull(vm.state.value.nextDay())
+        vm.tryNextDay()
+        runCurrent()
+        assertEquals(listOf(today.plusDays(28).toString(), today.plusDays(29).toString()), days)
+    }
 }

@@ -10,11 +10,26 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ng.transporter.model.LatLng
 import ng.transporter.model.RouteResponse
 import ng.transporter.model.SearchResult
+import ng.transporter.model.parseStopTime
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
+import java.time.Instant
+import java.time.LocalDate
 import javax.inject.Inject
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+enum class RideSort(val label: String) { EARLIEST("Earliest"), CHEAPEST("Cheapest"), CLOSEST("Closest") }
+
+/** How far from the rider's start to look for a pick-up, in km. */
+val SEARCH_RADII_KM = listOf(25, 50, 75, 100)
 
 data class SearchResultsState(
     val from: String = "",
@@ -33,9 +48,42 @@ data class SearchResultsState(
     val routeLoading: Boolean = false,
     val routeError: String? = null,
     val error: String? = null,
+    val sort: RideSort = RideSort.EARLIEST,
 ) {
-    /** "Abuja to Lokoja" for the summary pill, like the booking mock. */
     val routeTitle: String get() = "$from to $to"
+
+    val origin: LatLng? get() = if (fromLat != null && fromLng != null) LatLng(fromLat, fromLng) else null
+    val destination: LatLng? get() = if (toLat != null && toLng != null) LatLng(toLat, toLng) else null
+
+    /** "Closest" needs to know where the rider starts. */
+    val sorts: List<RideSort> get() = RideSort.entries.filter { it != RideSort.CLOSEST || origin != null }
+
+    val rides: List<SearchResult>
+        get() = when (sort) {
+            RideSort.EARLIEST -> results.sortedBy { parseStopTime(it.board.at)?.toInstant() ?: Instant.MAX }
+            RideSort.CHEAPEST -> results.sortedBy { it.priceKobo }
+            RideSort.CLOSEST -> results.sortedBy { pickupDistanceM(it) ?: Int.MAX_VALUE }
+        }
+
+    fun pickupDistanceM(ride: SearchResult): Int? {
+        val from = origin ?: return null
+        return if (ride.board.hasCoords) distanceBetween(from, LatLng(ride.board.lat, ride.board.lng)) else null
+    }
+
+    /** The day after this one, while it can still be searched. */
+    fun nextDay(today: LocalDate = LocalDate.now()): LocalDate? =
+        runCatching { LocalDate.parse(date).plusDays(1) }.getOrNull()?.takeIf { it in searchWindow(today) }
+}
+
+/** Metres between two points over the ground. */
+fun distanceBetween(a: LatLng, b: LatLng): Int {
+    val earthRadiusM = 6_371_000.0
+    val lat1 = Math.toRadians(a.lat)
+    val lat2 = Math.toRadians(b.lat)
+    val dLat = Math.toRadians(b.lat - a.lat)
+    val dLng = Math.toRadians(b.lng - a.lng)
+    val h = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLng / 2).pow(2)
+    return (2 * earthRadiusM * asin(sqrt(h.coerceIn(0.0, 1.0)))).roundToInt()
 }
 
 @HiltViewModel
@@ -62,8 +110,21 @@ class SearchResultsViewModel @Inject constructor(
     init { load() }
 
     fun setSearchRadius(km: Int) {
-        if (km !in listOf(25, 50, 75, 100) || km == _state.value.searchRadiusKm) return
+        if (km !in SEARCH_RADII_KM || km == _state.value.searchRadiusKm) return
         _state.update { it.copy(searchRadiusKm = km) }
+        load()
+    }
+
+    /** Re-orders the list and picks its first ride, so the map always shows a ride the rider can see. */
+    fun sortBy(sort: RideSort) {
+        if (sort == _state.value.sort) return
+        _state.update { it.copy(sort = sort) }
+        _state.value.rides.firstOrNull()?.let(::selectTrip)
+    }
+
+    fun tryNextDay() {
+        val next = _state.value.nextDay() ?: return
+        _state.update { it.copy(date = next.toString()) }
         load()
     }
 
@@ -92,14 +153,12 @@ class SearchResultsViewModel @Inject constructor(
         }
     }
 
-    fun clearSelectedTrip() {
-        routeJob?.cancel()
-        _state.update { it.copy(selectedTrip = null, selectedRoute = null, routeLoading = false, routeError = null) }
-    }
-
     fun load() = viewModelScope.launch {
         val s = _state.value
-        _state.update { it.copy(loading = true, error = null) }
+        routeJob?.cancel()
+        _state.update {
+            it.copy(loading = true, error = null, selectedTrip = null, selectedRoute = null, routeLoading = false, routeError = null)
+        }
         runCatching {
             api.searchTrips(
                 fromCity = s.from, toCity = s.to, date = s.date, seats = s.seats,
@@ -107,7 +166,10 @@ class SearchResultsViewModel @Inject constructor(
                 searchRadiusKm = s.searchRadiusKm,
             )
         }
-            .onSuccess { r -> _state.update { it.copy(loading = false, results = r.results, error = null) } }
+            .onSuccess { r ->
+                _state.update { it.copy(loading = false, results = r.results, error = null) }
+                _state.value.rides.firstOrNull()?.let(::selectTrip)
+            }
             .onFailure { e -> _state.update { it.copy(loading = false, results = emptyList(), error = e.userMessage()) } }
     }
 }

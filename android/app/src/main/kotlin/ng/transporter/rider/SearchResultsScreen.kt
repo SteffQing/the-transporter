@@ -8,80 +8,97 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.model.LatLng
+import ng.transporter.model.PlannedStop
+import ng.transporter.model.RouteStand
 import ng.transporter.model.SearchResult
-import ng.transporter.model.formatNaira
-import ng.transporter.model.parseStopTime
 import ng.transporter.model.formatDistance
+import ng.transporter.model.formatNaira
+import ng.transporter.model.formatStopTime
 import ng.transporter.ui.AppIcon
+import ng.transporter.ui.Art
+import ng.transporter.ui.ArtImage
 import ng.transporter.ui.BackButton
-import ng.transporter.ui.CircleIconButton
 import ng.transporter.ui.ErrorText
+import ng.transporter.ui.LivingMap
 import ng.transporter.ui.LocalReducedMotion
+import ng.transporter.ui.MapLook
+import ng.transporter.ui.MapScene
 import ng.transporter.ui.Motion
-import ng.transporter.ui.SecondaryButton
 import ng.transporter.ui.SkeletonBlock
 import ng.transporter.ui.TColor
+import ng.transporter.ui.TGradient
 import ng.transporter.ui.TMotion
 import ng.transporter.ui.TRadius
+import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
+import ng.transporter.ui.TTouch
 import ng.transporter.ui.TType
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import kotlin.math.*
-import ng.transporter.ui.TransporterMap
+import ng.transporter.ui.verticalGradientBrush
+import java.time.LocalDate
 
 private enum class ResultsMode { Loading, Error, Empty, Results }
 
 /**
- * Search results and selected-driver pickup preview share one draggable sheet.
- * The first stage is a compact trip picker; the second stage is the map-led
- * rendezvous preview shown only after a driver is selected.
+ * Choose a ride: a living map of the chosen ride's road over a sheet of rides.
+ * Tapping a ride moves its pick-up and drop-off on the map. The first ride is
+ * already chosen, so the map is never empty.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchResultsScreen(onBack: () -> Unit, vm: SearchResultsViewModel = hiltViewModel()) {
+fun SearchResultsScreen(
+    onBack: () -> Unit,
+    vm: SearchResultsViewModel = hiltViewModel(),
+    // A slot, so tests never load a real map.
+    map: @Composable (MapScene, Modifier) -> Unit = { scene, modifier -> LivingMap(scene, modifier) },
+) {
     val s by vm.state.collectAsStateWithLifecycle()
     val reduced = LocalReducedMotion.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val spec = tween<Float>(
-        durationMillis = if (reduced) TMotion.Duration.fast else TMotion.Duration.base,
-        easing = Motion.standard,
-    )
     val mode = when {
         s.loading -> ResultsMode.Loading
         s.error != null -> ResultsMode.Error
@@ -89,251 +106,257 @@ fun SearchResultsScreen(onBack: () -> Unit, vm: SearchResultsViewModel = hiltVie
         else -> ResultsMode.Results
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onBack,
-        sheetState = sheetState,
-        containerColor = TColor.background,
-        dragHandle = {
-            Box(Modifier.fillMaxWidth().padding(top = TSpace.sm, bottom = TSpace.xs), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.width(TSpace.xl + TSpace.xs).height(TSpace.xs / 2)
-                        .background(TColor.border, RoundedCornerShape(TRadius.pill)),
-                )
-            }
-        },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(TColor.mapGround)) {
+        // On a short screen (landscape) the list keeps most of the room.
+        val mapHeight = min(TSize.livingMapHeight, maxHeight * MAP_SHARE)
+        map(rideScene(s), Modifier.fillMaxWidth().height(mapHeight + TRadius.sheet))
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(0.9f)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = TSpace.screen),
+            Modifier.fillMaxSize().padding(top = mapHeight)
+                .clip(RoundedCornerShape(topStart = TRadius.sheet, topEnd = TRadius.sheet))
+                .background(verticalGradientBrush(TGradient.leaf)),
         ) {
-            if (s.selectedTrip == null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Select a trip", style = TText.heading, modifier = Modifier.weight(1f))
-                    CircleIconButton(AppIcon.Close, "Close", onClick = onBack)
-                }
-                Spacer(Modifier.height(TSpace.md))
-                Row(
-                    Modifier.fillMaxWidth()
-                        .background(TColor.surface, RoundedCornerShape(TRadius.card))
-                        .padding(horizontal = TSpace.md, vertical = TSpace.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIcon(AppIcon.Search, tint = TColor.textMuted, modifier = Modifier.size(TSpace.lg))
-                    Spacer(Modifier.width(TSpace.sm))
-                    Text(s.routeTitle, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.height(TSpace.md))
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(TColor.surface, RoundedCornerShape(TRadius.card))
-                        .padding(TSpace.md),
-                    verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Pickup radius", style = TText.bodyStrong)
-                            Text("Distance from your selected origin", style = TText.caption.copy(color = TColor.textMuted))
-                        }
-                        Text("${s.searchRadiusKm} km", style = TText.bodyStrong.copy(color = TColor.primary))
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
-                        listOf(25, 50, 75, 100).forEach { km ->
-                            val selected = s.searchRadiusKm == km
-                            Box(
-                                Modifier.weight(1f)
-                                    .clip(RoundedCornerShape(TRadius.button))
-                                    .background(if (selected) TColor.primaryTint else TColor.background)
-                                    .border(1.dp, if (selected) TColor.primary else TColor.border, RoundedCornerShape(TRadius.button))
-                                    .clickable { vm.setSearchRadius(km) }
-                                    .padding(vertical = TSpace.sm),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    "${km}",
-                                    style = TText.bodyStrong.copy(color = if (selected) TColor.primary else TColor.text),
-                                )
-                            }
-                        }
-                    }
-                    Text("Kilometres", style = TText.caption.copy(color = TColor.textMuted))
-                }
-                Spacer(Modifier.height(TSpace.md))
-                AnimatedContent(
-                    targetState = mode,
-                    transitionSpec = { fadeIn(spec) togetherWith fadeOut(spec) },
-                    label = "searchResults",
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) { m ->
-                    when (m) {
-                        ResultsMode.Loading -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-                            repeat(4) { SkeletonResultCard() }
-                        }
-                        ResultsMode.Error -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-                            ErrorText(s.error)
-                            SecondaryButton("Try again", vm::load)
-                        }
-                        ResultsMode.Empty -> Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
-                            Text("No trips found for this route yet.", style = TText.body.copy(color = TColor.textMuted))
-                            Text("Try another date or nearby town.", style = TText.caption)
-                            Spacer(Modifier.height(TSpace.xs))
-                            SecondaryButton("Change search", onBack)
-                        }
-                        ResultsMode.Results -> LazyColumn(
-                            Modifier.fillMaxSize().testTag("search_results"),
-                            verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-                        ) {
-                            items(s.results, key = { it.tripId.ifBlank { "${it.board.at}|${it.priceKobo}" } }) { r ->
-                                ResultCard(r, onClick = { vm.selectTrip(r) })
-                            }
-                        }
-                    }
-                }
-            } else {
-                Box(Modifier.fillMaxWidth().height(TSpace.xl + TSpace.sm), contentAlignment = Alignment.Center) {
-                    Text("Pickup point", style = TText.heading)
-                    Box(Modifier.align(Alignment.CenterStart)) {
-                        BackButton(onClick = vm::clearSelectedTrip)
-                    }
-                    Box(Modifier.align(Alignment.CenterEnd)) {
-                        CircleIconButton(AppIcon.Close, "Close", onClick = onBack)
-                    }
-                }
-                SelectedTripPreview(
-                    state = s,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+            Column(
+                Modifier.fillMaxWidth().padding(top = TSpace.md),
+                verticalArrangement = Arrangement.spacedBy(TSpace.xxs),
+            ) {
+                Text(
+                    s.routeTitle, style = TText.price, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = TSpace.screen).semantics { heading() },
                 )
+                Text(summary(s, mode), style = TText.caption, modifier = Modifier.padding(horizontal = TSpace.screen))
+                Filters(s, vm)
             }
-            Spacer(Modifier.height(TSpace.sm))
-        }
-    }
-}
-
-@Composable
-private fun SelectedTripPreview(
-    state: SearchResultsState,
-    modifier: Modifier = Modifier,
-) {
-    val selected = state.selectedTrip ?: return
-    val route = state.selectedRoute
-    val board = selected.board
-    val alight = selected.alight
-    val adjustedPickup = route?.from?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
-        ?: board.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
-    val adjustedDropoff = route?.to?.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
-        ?: alight.takeIf { it.hasCoords }?.let { LatLng(it.lat, it.lng) }
-    val requestedOrigin = if (state.fromLat != null && state.fromLng != null) LatLng(state.fromLat, state.fromLng) else null
-    val requestedDestination = if (state.toLat != null && state.toLng != null) LatLng(state.toLat, state.toLng) else null
-    val pickupDistance = requestedOrigin?.let { origin -> adjustedPickup?.let { distanceBetween(origin, it) } }
-    val dropoffDistance = requestedDestination?.let { destination -> adjustedDropoff?.let { distanceBetween(destination, it) } }
-
-    Column(modifier) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth()
-                .clip(RoundedCornerShape(TRadius.card))
-                .background(TColor.surface),
-        ) {
-            TransporterMap(
-                points = emptyList(),
-                center = requestedOrigin,
-                routeOrigin = if (route != null) adjustedPickup else null,
-                routeDestination = if (route != null) adjustedDropoff else null,
-                route = route?.geometry?.map { LatLng(it.lat, it.lng) } ?: emptyList(),
-                requestedOrigin = requestedOrigin,
-                requestedDestination = requestedDestination,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        if (state.routeLoading) {
-            Text("Finding a practical meeting point along this driver's route…", style = TText.caption)
-        }
-        state.routeError?.let { ErrorText(it) }
-        Spacer(Modifier.height(TSpace.md))
-        Column(
-            Modifier.fillMaxWidth()
-                .background(TColor.surface, RoundedCornerShape(TRadius.card))
-                .padding(TSpace.md),
-            verticalArrangement = Arrangement.spacedBy(TSpace.sm),
-        ) {
-            Text(
-                pickupDistance?.let { "Pickup ${formatDistance(it)} from selected origin" } ?: "Pickup point near selected origin",
-                style = TText.bodyStrong,
-            )
-            Box(Modifier.fillMaxWidth().height(1.dp).background(TColor.border))
-            Text(
-                dropoffDistance?.let { "Drop-off ${formatDistance(it)} from selected destination" } ?: "Drop-off point near selected destination",
-                style = TText.bodyStrong,
-            )
-        }
-    }
-}
-
-private fun distanceBetween(a: LatLng, b: LatLng): Int {
-    val earthRadiusM = 6_371_000.0
-    val lat1 = Math.toRadians(a.lat)
-    val lat2 = Math.toRadians(b.lat)
-    val dLat = Math.toRadians(b.lat - a.lat)
-    val dLng = Math.toRadians(b.lng - a.lng)
-    val h = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLng / 2).pow(2)
-    return (2 * earthRadiusM * asin(sqrt(h.coerceIn(0.0, 1.0)))).roundToInt()
-}
-
-private fun formatTripTime(iso: String): String =
-    parseStopTime(iso)?.atZoneSameInstant(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("h:mm a")) ?: ""
-
-@Composable
-private fun ResultCard(r: SearchResult, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 84.dp)
-            .clip(RoundedCornerShape(TRadius.card))
-            .clickable(onClick = onClick)
-            .background(TColor.surface)
-            .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
-            .padding(TSpace.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
-            val window = listOf(formatTripTime(r.board.at), formatTripTime(r.alight.at))
-                .filter { it.isNotBlank() }.joinToString(" – ")
-            if (window.isNotBlank()) {
-                Text(window, style = TText.lead.copy(fontWeight = TType.bodyStrong.weight))
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = {
+                    val ms = if (reduced) TMotion.Duration.fast else TMotion.Duration.base
+                    fadeIn(tween(ms, easing = Motion.standard)) togetherWith fadeOut(tween(ms, easing = Motion.exit))
+                },
+                label = "searchResults",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { m ->
+                when (m) {
+                    ResultsMode.Results -> LazyColumn(
+                        Modifier.fillMaxSize().padding(horizontal = TSpace.md).testTag("search_results"),
+                        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+                    ) {
+                        items(s.rides, key = { it.tripId.ifBlank { "${it.board.at}|${it.priceKobo}" } }) { ride ->
+                            RideCard(ride, s, chosen = ride == s.selectedTrip) { vm.selectTrip(ride) }
+                        }
+                        item { Spacer(Modifier.height(TSpace.xs)) }
+                    }
+                    else -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = TSpace.md),
+                        verticalArrangement = Arrangement.spacedBy(TSpace.sm),
+                    ) {
+                        when (m) {
+                            ResultsMode.Loading -> repeat(3) { SkeletonRideCard() }
+                            ResultsMode.Error -> SoftPanel(
+                                Art.Quiet, "We couldn't look for rides", s.error.orEmpty(), "Try again", { vm.load() },
+                                background = TColor.background,
+                            )
+                            else -> NoRides(s, onNextDay = vm::tryNextDay, onChange = onBack)
+                        }
+                    }
+                }
             }
-            Text(
-                "${r.driver.name} · ${if (r.seatsLeft == 1) "1 seat left" else "${r.seatsLeft} seats left"}",
-                style = TText.caption,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val chosen = s.selectedTrip
+            if (mode == ResultsMode.Results && chosen != null) ChosenRideBar(chosen, s.seats)
         }
-        Box(
-            Modifier.width(104.dp).height(56.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                formatNaira(r.priceKobo),
-                style = TText.lead.copy(fontWeight = TType.bodyStrong.weight, color = TColor.primary),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+        BackButton(
+            onClick = onBack,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(TSpace.md)
+                .shadow(TSize.shadowSmall, CircleShape),
+        )
+    }
+}
+
+private const val MAP_SHARE = 0.38f
+
+private fun PlannedStop.point(): LatLng? = if (hasCoords) LatLng(lat, lng) else null
+private fun RouteStand.point(): LatLng? = if (hasCoords) LatLng(lat, lng) else null
+
+private fun pickupOf(s: SearchResultsState): LatLng? = s.selectedRoute?.from?.point() ?: s.selectedTrip?.board?.point()
+private fun dropoffOf(s: SearchResultsState): LatLng? = s.selectedRoute?.to?.point() ?: s.selectedTrip?.alight?.point()
+
+private fun rideScene(s: SearchResultsState): MapScene {
+    val route = s.selectedRoute
+    return MapScene(
+        // No straight-line guess while the road loads: pins appear with it.
+        route = route?.geometry?.map { LatLng(it.lat, it.lng) }.orEmpty(),
+        pickup = if (route != null) pickupOf(s) else null,
+        dropoff = if (route != null) dropoffOf(s) else null,
+        requestedOrigin = s.origin,
+        requestedDestination = s.destination,
+        center = s.origin,
+        look = MapLook(living = true, vehicle = true, topInset = TSize.mapTopInset, bottomInset = TRadius.sheet),
+    )
+}
+
+private fun summary(s: SearchResultsState, mode: ResultsMode): String {
+    val day = runCatching { dateLabel(LocalDate.parse(s.date)) }.getOrDefault("")
+    val rides = when {
+        mode != ResultsMode.Results -> ""
+        s.results.size == 1 -> "1 ride going your way"
+        else -> "${s.results.size} rides going your way"
+    }
+    return listOf(day, seatLabel(s.seats), rides).filter { it.isNotBlank() }.joinToString(", ")
+}
+
+@Composable
+private fun Filters(s: SearchResultsState, vm: SearchResultsViewModel) {
+    var radiusOpen by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = TSpace.md, vertical = TSpace.xxs),
+        horizontalArrangement = Arrangement.spacedBy(TSpace.xs),
+    ) {
+        s.sorts.forEach { sort -> Chip(sort.label, active = s.sort == sort) { vm.sortBy(sort) } }
+        // How far from the start a pick-up may be. Only means something when we know the start.
+        if (s.origin != null) {
+            Box {
+                Chip("Within ${s.searchRadiusKm} km", active = false) { radiusOpen = true }
+                DropdownMenu(expanded = radiusOpen, onDismissRequest = { radiusOpen = false }, containerColor = TColor.background) {
+                    SEARCH_RADII_KM.forEach { km ->
+                        DropdownMenuItem(
+                            text = { Text("Up to $km km away", style = if (km == s.searchRadiusKm) TText.bodyStrong else TText.body) },
+                            onClick = { radiusOpen = false; vm.setSearchRadius(km) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SkeletonResultCard() {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(TColor.background, RoundedCornerShape(TRadius.card))
-            .border(1.dp, TColor.border, RoundedCornerShape(TRadius.card))
-            .padding(TSpace.md)
-            .testTag("result_skeleton"),
-        verticalAlignment = Alignment.CenterVertically,
+private fun Chip(text: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(CircleShape).background(if (active) TColor.chipActive else TColor.background)
+            .selectable(selected = active, role = Role.Button, onClick = onClick)
+            .heightIn(min = TTouch.min).padding(horizontal = TSpace.md),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = TText.bodyStrong, maxLines = 1) }
+}
+
+@Composable
+private fun RideCard(ride: SearchResult, s: SearchResultsState, chosen: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(TRadius.panel)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(TColor.background)
+            .border(TSize.rideCardOutline, if (chosen) TColor.primary else TColor.background, shape)
+            .selectable(selected = chosen, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = TSize.rideCardMinHeight)
+            .padding(TSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(TSpace.xs),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
-            SkeletonBlock(Modifier.fillMaxWidth(0.6f).height(TSpace.md))
-            SkeletonBlock(Modifier.fillMaxWidth(0.45f).height(TSpace.sm))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.sm)) {
+            // The API doesn't say what kind of vehicle it is, so every ride shows a car.
+            ArtImage(Art.Car, Modifier.width(TSize.rideArtWidth).height(TSize.rideArtHeight))
+            Column(Modifier.weight(1f)) {
+                val times = listOf(formatStopTime(ride.board.at), formatStopTime(ride.alight.at)).filter { it.isNotBlank() }
+                if (times.isNotEmpty()) Text(times.joinToString(" to "), style = TText.lead.copy(fontWeight = TType.price.weight))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xxs)) {
+                    Text(
+                        ride.driver.name, style = TText.caption.copy(color = TColor.text), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    ride.driver.rating?.let { rating ->
+                        AppIcon(AppIcon.Star, tint = TColor.sun, modifier = Modifier.size(TSize.iconSmall))
+                        Text("%.1f".format(rating), style = TText.caption.copy(color = TColor.text))
+                    }
+                }
+                s.pickupDistanceM(ride)?.let { Text("Pick-up ${formatDistance(it)} away", style = TText.caption) }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(TSpace.xxs)) {
+                Text(formatNaira(ride.priceKobo), style = TText.lead.copy(fontWeight = TType.price.weight))
+                if (ride.instantApproval) SoftBadge("Instant", AppIcon.Lightning, TColor.leafTint, TColor.leafInk)
+                Text("${ride.seatsLeft} left", style = TText.caption)
+            }
         }
-        Spacer(Modifier.width(TSpace.sm))
-        SkeletonBlock(Modifier.width(TSpace.xl + TSpace.md).height(TSpace.md))
+        if (chosen) MeetingPoints(s)
+    }
+}
+
+/** Where the rider really gets in and out along the chosen driver's road. */
+@Composable
+private fun MeetingPoints(s: SearchResultsState) {
+    if (s.routeLoading) {
+        Text("Finding a practical meeting point along this driver's route…", style = TText.caption)
+        return
+    }
+    ErrorText(s.routeError)
+    val pickup = s.origin?.let { from -> pickupOf(s)?.let { distanceBetween(from, it) } }
+    val dropoff = s.destination?.let { to -> dropoffOf(s)?.let { distanceBetween(to, it) } }
+    val ride = s.selectedTrip ?: return
+    MeetingRow(Art.Pin, "Get in", ride.board.name.ifBlank { ride.board.city }, pickup?.let { "${formatDistance(it)} from your start" })
+    MeetingRow(
+        Art.PinGo, "Get out", ride.alight.name.ifBlank { ride.alight.city },
+        dropoff?.let { "${formatDistance(it)} from where you're going" },
+    )
+}
+
+@Composable
+private fun MeetingRow(art: Art, label: String, place: String, distance: String?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+        ArtImage(art, Modifier.size(TSize.navIcon))
+        Column(Modifier.weight(1f)) {
+            Text("$label at $place", style = TText.caption.copy(color = TColor.text, fontWeight = TType.bodyStrong.weight))
+            if (distance != null) Text(distance, style = TText.caption)
+        }
+    }
+}
+
+/**
+ * What the chosen ride costs altogether and how it is confirmed. There is no
+ * button: the app can't take a booking yet, and a dead button would lie.
+ */
+@Composable
+private fun ChosenRideBar(ride: SearchResult, seats: Int) {
+    Column(
+        Modifier.fillMaxWidth().background(TColor.background)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = TSpace.screen, vertical = TSpace.sm),
+    ) {
+        Text("${formatNaira(ride.priceKobo * seats)} for ${seatLabel(seats)}", style = TText.price)
+        Text(
+            if (ride.instantApproval) "${ride.driver.name} accepts riders instantly" else "${ride.driver.name} answers each rider first",
+            style = TText.caption,
+        )
+    }
+}
+
+@Composable
+private fun NoRides(s: SearchResultsState, onNextDay: () -> Unit, onChange: () -> Unit) {
+    val next = s.nextDay()
+    SoftPanel(
+        Art.Quiet,
+        "No rides on this day yet",
+        if (s.seats > 4) "Groups this size fill a car early. Another day may have more room."
+        else "Drivers often publish a day or two before they leave.",
+        next?.let { day -> "Try " + dateLabel(day).let { if (it == "Tomorrow") "tomorrow" else it } },
+        onNextDay,
+        background = TColor.background,
+    )
+    Box(
+        Modifier.fillMaxWidth().clip(CircleShape).clickable(role = Role.Button, onClick = onChange).heightIn(min = TTouch.min),
+        contentAlignment = Alignment.Center,
+    ) { Text("Change search", style = TText.bodyStrong.copy(color = TColor.primary)) }
+}
+
+@Composable
+private fun SkeletonRideCard() {
+    Row(
+        Modifier.fillMaxWidth().background(TColor.background, RoundedCornerShape(TRadius.panel))
+            .heightIn(min = TSize.rideCardMinHeight).padding(TSpace.sm).testTag("result_skeleton"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TSpace.sm),
+    ) {
+        SkeletonBlock(Modifier.width(TSize.rideArtWidth).height(TSize.rideArtHeight))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+            SkeletonBlock(Modifier.fillMaxWidth(0.7f).height(TSpace.md))
+            SkeletonBlock(Modifier.fillMaxWidth(0.5f).height(TSpace.sm))
+        }
     }
 }
