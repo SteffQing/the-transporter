@@ -60,7 +60,6 @@ object Routes {
         "rider/ride/${enc(id)}?boardM=$boardM&alightM=$alightM&board=${enc(board)}&alight=${enc(alight)}&seats=$seats"
     const val BOOKING_PATTERN = "rider/booking/{id}"
     fun booking(id: String) = "rider/booking/${enc(id)}"
-    const val RIDER_TRIP_PATTERN = "rider/trip/{id}"
     const val DRIVER_PUBLISH_ROUTE_PATTERN =
         "driver/publish/route?from={from}&to={to}&fromLat={fromLat}&fromLng={fromLng}&toLat={toLat}&toLng={toLng}&date={date}&seats={seats}"
     const val DRIVER_REQUESTS_PATTERN = "driver/trips/{id}/requests"

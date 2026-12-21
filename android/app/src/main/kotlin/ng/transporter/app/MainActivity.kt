@@ -76,7 +76,6 @@ import ng.transporter.rider.LocationField
 import ng.transporter.rider.LocationSearchScreen
 import ng.transporter.rider.DashboardScreen
 import ng.transporter.rider.SearchResultsScreen
-import ng.transporter.rider.TripScreen
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
 import ng.transporter.ui.TMotion
@@ -494,12 +493,6 @@ private fun AppNavHost(
             MoneyHistoryScreen(onBack = { nav.popBackStack() }, onAddBank = { nav.navigate(Routes.BANK_ACCOUNT) })
         }
 
-        composable(Routes.RIDER_TRIP_PATTERN) { entry ->
-            TripScreen(
-                tripId = entry.arguments?.getString("id").orEmpty(),
-                onDone = { nav.popBackStack(Routes.RIDER_HOME, inclusive = false) },
-            )
-        }
         composable(Routes.DRIVER_TRIP_PATTERN) {
             val homeEntry = nav.getBackStackEntry(Routes.RIDER_HOME)
             val dashboardVm: DashboardViewModel = hiltViewModel(homeEntry)

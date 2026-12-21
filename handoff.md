@@ -11,19 +11,20 @@ Start here to continue the build. The plan is in [plan.md](docs/plan.md).
 | Splash, intro, sign up, sign in, driver checklist, vehicle type (plan step 1) | In the app | |
 | Licence, vehicle papers, bank details, money history (plan step 3) | In the app, reached from Profile and the checklist | |
 | Server: no fixed seat cap, vehicle types, refund and rating fields | Written, with tests | `server.md`, items 1 to 3 |
-| Server: phone notifications | Not started | `server.md`, item 4 |
-| App: booking and payment (plan step 2) | Only the data fields, the booking event and the road car art. No screens | `booking.md` |
-| Payment screen look | **A "The ticket" chosen**, not built | `lab/pay.html` |
+| Booking, payment ("The ticket"), cancelling, refund state, vehicle art (plan step 2) | In the app: package `booking` | |
+| Withdrawals approved by hand, late-cancellation penalties | Server, admin page and app. Penalties are off until the numbers are set | |
+| Phone notifications, ratings (plan step 4) | Server and app. Push is off until the two Firebase secrets are in place | |
 
 The briefs are in `.claude-design/briefs/`, one per helper, and are complete
-instructions. `search.md` and `launch.md` are done.
+instructions. All of them are done.
 
 ### Not tried on a real phone yet
 
 - The numbered pins, the pin under the moving map and both map providers. Tests use an empty map.
 - The system splash handing over to ours on Android 12 and later, and the older one below it.
 - Taking a photo of a paper on a phone with little memory.
-- Saving a real bank account, which needs Kuda.
+- Saving a real bank account, paying for a booking and sending a withdrawal, which need Kuda.
+- Push notifications, which need the two Firebase secrets below.
 
 ## Design specs (`.claude-design/lab/`)
 
@@ -66,10 +67,10 @@ Open the HTML files in a browser.
 
 ## Next steps, in order
 
-1. Build `booking.md` (plan step 2), the biggest gap.
-2. Build `server.md` item 4, and notifications in the app. Everything must work without them until the keys arrive.
-3. Ratings, refund status and vehicle art in the app (plan step 4).
-4. One full trip on two phones (plan step 5).
+1. One full trip on two phones (plan step 5): the owner runs the API and the tunnel. Fix what comes out of it.
+2. The owner sets the late-cancellation numbers (`LATE_CANCEL_REFUND`, see `backend/.env.example`).
+3. Delete `.claude-design/` once the owner is happy with the look on a phone.
+4. Tidy up: the API client and `RealtimeClient` still have the old on-demand ride calls and events. No screen uses them.
 
 There may be no Android SDK where you work: GitHub Actions is the build. `docs/api.md` and
 `docs/trip-lifecycle.md` describe the server. `DESIGN.md` has the design rules, with the settled look

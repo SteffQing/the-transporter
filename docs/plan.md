@@ -10,7 +10,7 @@ Yes, the design language is settled. Home, Search, Trips, On the road and first 
 - **Driver checklist on Home:** shows what is left before the first trip.
 - Write the design language into `DESIGN.md` and update the onboarding doc.
 
-## 2. Book and pay (the biggest gap)
+## 2. Book and pay (built 21 December, not tried on a phone yet)
 - **Trip details, then Ask for a seat**, or Book when the driver accepts automatically.
 - **Pay by bank transfer, the only payment method:** account number, exact amount, countdown, then "Seat confirmed". I'll show you this screen in the lab first.
 - **Cancel a booking**, with what happens to your money made clear.
@@ -19,9 +19,9 @@ Yes, the design language is settled. Home, Search, Trips, On the road and first 
 
 ## 3. Let drivers go live (built 21 December, not tried on a phone yet)
 - **Licence and vehicle papers:** photo uploads with "being checked", "approved" and "fix this" states. Without them, no driver can publish from the app alone.
-- **Bank details and money history** in Profile. Riders and drivers withdraw refunds and payouts with a button; nothing is sent by itself.
+- **Bank details and money history** in Profile. Riders and drivers withdraw refunds and payouts with a button, and an admin approves each one.
 
-## 4. Finish the edges
+## 4. Finish the edges (built 21 December, push needs the Firebase keys)
 - **Ratings** after a trip, which needs a small server change so nobody is asked twice.
 - **Vehicle type and refund status** from the server, so minibuses look right and cancelled trips say what was refunded.
 - **Phone notifications** for approvals and payment deadlines. The groundwork starts now, alongside step 1. You create the Firebase account.
