@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
 type Handler struct{ store *Store }
@@ -19,8 +20,8 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/driver/me", g.Driver(httpx.Handler(h.me)))
 
 	mux.Handle("GET /v1/admin/drivers", g.Admin(httpx.Handler(h.adminList)))
-	mux.Handle("POST /v1/admin/drivers/{id}/approve", g.Admin(httpx.Handler(h.setStatus("approved"))))
-	mux.Handle("POST /v1/admin/drivers/{id}/suspend", g.Admin(httpx.Handler(h.setStatus("suspended"))))
+	mux.Handle("POST /v1/admin/drivers/{id}/approve", g.Admin(httpx.Handler(h.approve)))
+	mux.Handle("POST /v1/admin/drivers/{id}/suspend", g.Admin(httpx.Handler(h.suspend)))
 }
 
 func (h *Handler) apply(w http.ResponseWriter, r *http.Request) error {
@@ -74,12 +75,21 @@ func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusOK, map[string]any{"drivers": ds})
 }
 
-func (h *Handler) setStatus(status string) httpx.Handler {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		id := r.PathValue("id")
-		if err := h.store.SetStatus(r.Context(), id, status); err != nil {
-			return err
-		}
-		return httpx.JSON(w, http.StatusOK, map[string]string{"status": status})
+// approve also lifts a suspension.
+func (h *Handler) approve(w http.ResponseWriter, r *http.Request) error {
+	if err := h.store.Approve(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("id")); err != nil {
+		return err
 	}
+	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "approved"})
+}
+
+func (h *Handler) suspend(w http.ResponseWriter, r *http.Request) error {
+	reason, err := restrict.DecodeReason(r)
+	if err != nil {
+		return err
+	}
+	if err := h.store.Suspend(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("id"), reason); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]string{"status": "suspended"})
 }

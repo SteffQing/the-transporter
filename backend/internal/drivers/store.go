@@ -9,6 +9,7 @@ import (
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
 type Driver struct {
@@ -55,6 +56,9 @@ func (s *Store) Get(ctx context.Context, userID string) (Driver, error) {
 // Apply creates or updates a pending driver profile and marks the user a driver.
 func (s *Store) Apply(ctx context.Context, d Driver) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := restrict.CheckBlocked(ctx, tx, d.UserID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO drivers (user_id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -79,10 +83,41 @@ func (s *Store) ListByStatus(ctx context.Context, status string) ([]Driver, erro
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Driver, error) { return scanDriver(row) })
 }
 
-func (s *Store) SetStatus(ctx context.Context, userID, status string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE drivers SET status = $2 WHERE user_id = $1`, userID, status)
-	if err == nil && tag.RowsAffected() == 0 {
+// Approve lets a driver publish, and ends a suspension if there is one.
+func (s *Store) Approve(ctx context.Context, adminID, userID string) error {
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := setStatus(ctx, tx, userID, "approved"); err != nil {
+			return err
+		}
+		_, err := restrict.Lift(ctx, tx, userID, restrict.Suspension, adminID)
+		return err
+	})
+}
+
+// Suspend stops a driver publishing new trips. The ones already published stay
+// until an admin cancels them.
+func (s *Store) Suspend(ctx context.Context, adminID, userID, reason string) error {
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := setStatus(ctx, tx, userID, "suspended"); err != nil {
+			return err
+		}
+		return restrict.Add(ctx, tx, userID, restrict.Suspension, reason, adminID)
+	})
+}
+
+func setStatus(ctx context.Context, tx pgx.Tx, userID, status string) error {
+	var now string
+	err := tx.QueryRow(ctx, `SELECT d.status FROM drivers d JOIN users u ON u.id = d.user_id
+		WHERE d.user_id = $1 AND u.deleted_at IS NULL FOR UPDATE OF d`, userID).Scan(&now)
+	if db.IsNoRows(err) {
 		return httpx.NotFound("driver not found")
 	}
+	if err != nil {
+		return err
+	}
+	if now == status {
+		return httpx.Conflict("this driver is already " + status)
+	}
+	_, err = tx.Exec(ctx, `UPDATE drivers SET status = $2 WHERE user_id = $1`, userID, status)
 	return err
 }

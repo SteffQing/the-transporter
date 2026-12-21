@@ -53,6 +53,7 @@ type Service struct {
 	rates    pricing.Rates
 	bookings Bookings
 	notify   Notifier
+	alerts   Alerts
 }
 
 // UnlockAccounts turns account numbers that were saved encrypted into plain
@@ -97,6 +98,17 @@ type Notifier interface {
 }
 
 func (s *Service) SetNotifier(n Notifier) { s.notify = n }
+
+// Alerts tells super admins that a withdrawal is waiting for them. Optional.
+type Alerts interface{ WithdrawalWaiting() }
+
+func (s *Service) SetAlerts(a Alerts) { s.alerts = a }
+
+func (s *Service) waiting() {
+	if s.alerts != nil {
+		s.alerts.WithdrawalWaiting()
+	}
+}
 
 func (s *Service) tell(userID, event string) {
 	if s.notify != nil {
@@ -166,6 +178,7 @@ func (s *Service) SetBankAccount(ctx context.Context, userID, bankCode, acct str
 			Message: "this account is in the name " + holder + ". Use an account in your own name."}
 	}
 	// Saving an account sends nothing: the person withdraws when they want to.
+	var again bool
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_number, last4, account_name)
 			VALUES ($1, $2, $3, $4, $5, $6)
@@ -175,12 +188,16 @@ func (s *Service) SetBankAccount(ctx context.Context, userID, bankCode, acct str
 			return err
 		}
 		// Approval was for the old account. Anything not with the bank yet is checked again.
-		_, err := tx.Exec(ctx, `UPDATE transfers SET status = 'requested', approved_at = NULL, approved_by = NULL, attempts = 0
+		tag, err := tx.Exec(ctx, `UPDATE transfers SET status = 'requested', approved_at = NULL, approved_by = NULL, attempts = 0, alerted_at = NULL
 			WHERE user_id = $1 AND status IN ('queued', 'failed')`, userID)
+		again = tag.RowsAffected() > 0
 		return err
 	})
 	if err != nil {
 		return BankAccount{}, err
+	}
+	if again {
+		s.waiting()
 	}
 	b, err := s.BankAccount(ctx, userID)
 	if err != nil || b == nil {
@@ -518,7 +535,7 @@ func (s *Service) Withdraw(ctx context.Context, userID string) (int64, error) {
 	}
 	var total int64
 	err = s.pool.QueryRow(ctx, `WITH going AS (
-			UPDATE transfers SET status = 'requested', requested_at = now(), review_note = NULL
+			UPDATE transfers SET status = 'requested', requested_at = now(), review_note = NULL, alerted_at = NULL
 			WHERE user_id = $1 AND status = 'ready' RETURNING amount_kobo)
 		SELECT COALESCE(SUM(amount_kobo), 0)::bigint FROM going`, userID).Scan(&total)
 	if err != nil {
@@ -527,6 +544,7 @@ func (s *Service) Withdraw(ctx context.Context, userID string) (int64, error) {
 	if total == 0 {
 		return 0, &httpx.Error{Status: http.StatusConflict, Code: "nothing_to_withdraw", Message: "there is nothing to withdraw right now"}
 	}
+	s.waiting()
 	return total, nil
 }
 

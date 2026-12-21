@@ -79,6 +79,18 @@ type Identity struct {
 	Role   string
 }
 
+// Roles that may use the admin site. Super admins also handle money, full
+// account numbers and who the admins are.
+const (
+	RoleAdmin      = "admin"
+	RoleSuperAdmin = "super_admin"
+)
+
+// IsAdmin is true for both kinds of admin.
+func (id Identity) IsAdmin() bool { return id.Role == RoleAdmin || id.Role == RoleSuperAdmin }
+
+func (id Identity) IsSuperAdmin() bool { return id.Role == RoleSuperAdmin }
+
 type ctxKey struct{}
 
 func WithIdentity(ctx context.Context, id Identity) context.Context {
@@ -95,5 +107,8 @@ func Caller(ctx context.Context) Identity {
 type Guards struct {
 	User   func(http.Handler) http.Handler // any signed-in user
 	Driver func(http.Handler) http.Handler
-	Admin  func(http.Handler) http.Handler
+	// These two read the caller's role from the database on every request, so
+	// taking a role away works at once and not when the token runs out.
+	Admin      func(http.Handler) http.Handler // admins and super admins
+	SuperAdmin func(http.Handler) http.Handler
 }

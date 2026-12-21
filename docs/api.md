@@ -142,7 +142,7 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/banks` | user | Banks to choose from |
 | GET | `/v1/me/bank-account` | user | `{bank_account}` (masked: bank, last4, account name) or null |
 | PUT | `/v1/me/bank-account` | user | `{bank_code, account_number}`. Runs name enquiry; 422 `name_mismatch` if it isn't in your name |
-| POST | `/v1/me/devices` | user | `{token, platform: "android"}`: this phone gets push notifications for you. Call after signing in and when Firebase changes the token. 204 |
+| POST | `/v1/me/devices` | user | `{token, platform}`: `android` for a phone that gets push notifications for you, `web` for an admin's browser that gets alerts. Call after signing in and when Firebase changes the token. 204 |
 | DELETE | `/v1/me/devices/{token}` | user | Call when signing out. 204 |
 | GET | `/v1/me/notifications` | user | The last 50: `{notifications: [{id, type, title, body, booking_id, trip_id, read, created_at}], unread}`. Saved even when push is off; kept 90 days. The socket sends `notification.new` when there is one |
 | POST | `/v1/me/notifications/read` | user | Marks them all read. 204 |
@@ -159,6 +159,10 @@ A driver is approved automatically once their identity, licence and vehicle chec
 
 ## Admin
 
+There are two roles, `admin` and `super_admin`. The server reads the caller's
+role from the database on every request here, so taking a role away works at
+once. Rows marked **super** answer 403 to an admin.
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/v1/admin/checks` | Checks waiting for review, with the person's details |
@@ -166,21 +170,33 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | POST | `/v1/admin/checks/{id}/approve` | |
 | POST | `/v1/admin/checks/{id}/reject` | `{note}`, required: tells the person what to fix |
 | GET | `/v1/admin/drivers?status=pending` | |
-| POST | `/v1/admin/drivers/{id}/approve` | |
-| POST | `/v1/admin/drivers/{id}/suspend` | Also takes them offline |
+| POST | `/v1/admin/drivers/{id}/approve` | Also lifts a suspension. 409 if already approved |
+| POST | `/v1/admin/drivers/{id}/suspend` | `{reason}`, required, up to 300 characters and kept. They can't publish; trips already published stay until an admin cancels them. 409 if already suspended |
 | GET | `/v1/admin/trips?status=` | Latest 100 |
 | GET | `/v1/admin/trips/{id}/bookings` | Everyone on the trip, with status, boarding and no-show details |
-| POST | `/v1/admin/bookings/{id}/refund-no-show-fee` | Dispute settled for the passenger: the kept fee goes back to them. The driver keeps their payout |
+| POST | `/v1/admin/bookings/{id}/refund-no-show-fee` | **Super.** Dispute settled for the passenger: the kept fee goes back to them. The driver keeps their payout |
 | POST | `/v1/admin/trips/{id}/cancel` | `{reason?}`. Works on upcoming trips and trips on the road. Refunds every paid passenger; the driver is not paid |
 | GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out, `backup.last_at` (last good nightly backup) |
-| GET | `/v1/admin/users?role=rider\|driver\|admin` | People list with trip count and balance |
-| GET | `/v1/admin/money` | Latest 300 payments in and transfers out |
-| GET | `/v1/admin/withdrawals` | Withdrawals waiting for approval, one entry per person: bank account, total, and what each refund or payout is for |
-| POST | `/v1/admin/withdrawals/{user_id}/approve` | `{transfer_ids, account_updated_at}` as listed. Sends them. 409 `withdrawal_changed` if the money or the bank account is no longer what was listed |
-| POST | `/v1/admin/withdrawals/{user_id}/send-back` | `{transfer_ids, note}`. Back to `ready`; the person sees the note and can ask again |
-| POST | `/v1/admin/transfers/{id}/retry` | Send a failed transfer again now (failed transfers also retry on their own, see trip-lifecycle.md) |
+| GET | `/v1/admin/users?role=rider\|driver\|admin\|super_admin` | People list with trip count, `blocked` and whether a bank account is saved |
+| GET | `/v1/admin/money` | Latest 300 payments in and transfers out, with `user_id` |
+| GET | `/v1/admin/withdrawals` | Withdrawals waiting for approval, one entry per person: bank account, total, and what each refund or payout is for. `account_number` is null for an admin, who gets `last4` |
+| POST | `/v1/admin/withdrawals/{user_id}/approve` | **Super.** `{transfer_ids, account_updated_at}` as listed. Sends them. 409 `withdrawal_changed` if the money or the bank account is no longer what was listed |
+| POST | `/v1/admin/withdrawals/{user_id}/send-back` | **Super.** `{transfer_ids, note}`. Back to `ready`; the person sees the note and can ask again |
+| POST | `/v1/admin/transfers/{id}/retry` | **Super.** Send a failed transfer again now (failed transfers also retry on their own, see trip-lifecycle.md) |
+| POST | `/v1/admin/search` | `{q}`, at least 3 characters: name, email, phone (`0803...` or `+234803...`) or plate number, spaces and dashes ignored -> `{people}`, at most 20. A POST so that names stay out of URLs |
+| GET | `/v1/admin/people/{id}` | One person: details, driver and vehicle, checks, trips driven, bookings, money, ratings, blocks and suspensions, bank account (`account_number` for super admins only). A closed account has `deleted_at` and nothing else |
+| POST | `/v1/admin/people/{id}/block` | `{reason}`, required. They can't book, publish or become a driver (403 `blocked`). Bookings stay and they can still withdraw. 409 for an admin |
+| POST | `/v1/admin/people/{id}/unblock` | |
+| GET | `/v1/admin/admins` | **Super.** `{admins: [{id, email, full_name, role, seen_at}]}` |
+| POST | `/v1/admin/admins` | **Super.** `{email, role}`. 404 until they have signed in once; 409 for a driver's account |
+| PUT | `/v1/admin/admins/{id}` | **Super.** `{role}`. Signs them out everywhere. 409 for your own role or the last super admin |
+| DELETE | `/v1/admin/admins/{id}` | **Super.** Back to an ordinary account, signed out everywhere |
 
-To make yourself admin: `UPDATE users SET role = 'admin' WHERE email = '...';` then refresh your session.
+When a check or a withdrawal starts waiting, admins hear about it: in browsers
+registered as `web` at once, otherwise by email, at most one round every 15
+minutes and 50 emails a day. Withdrawals go to super admins only.
+
+To make yourself admin: `UPDATE users SET role = 'super_admin' WHERE email = '...';` then refresh your session.
 
 ## Realtime (WebSocket)
 

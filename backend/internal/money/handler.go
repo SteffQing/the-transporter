@@ -20,9 +20,9 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/me/transfers", g.User(httpx.Handler(h.transfers)))
 	mux.Handle("POST /v1/me/transfers/withdraw", g.User(httpx.Handler(h.withdraw)))
 	mux.Handle("GET /v1/admin/withdrawals", g.Admin(httpx.Handler(h.withdrawals)))
-	mux.Handle("POST /v1/admin/withdrawals/{user_id}/approve", g.Admin(httpx.Handler(h.approve)))
-	mux.Handle("POST /v1/admin/withdrawals/{user_id}/send-back", g.Admin(httpx.Handler(h.sendBack)))
-	mux.Handle("POST /v1/admin/transfers/{id}/retry", g.Admin(httpx.Handler(h.retry)))
+	mux.Handle("POST /v1/admin/withdrawals/{user_id}/approve", g.SuperAdmin(httpx.Handler(h.approve)))
+	mux.Handle("POST /v1/admin/withdrawals/{user_id}/send-back", g.SuperAdmin(httpx.Handler(h.sendBack)))
+	mux.Handle("POST /v1/admin/transfers/{id}/retry", g.SuperAdmin(httpx.Handler(h.retry)))
 	// Called by the bank, not the app. Authenticity is checked inside the
 	// provider's ParseWebhook.
 	mux.Handle("POST /v1/webhooks/payments", httpx.Handler(h.webhook))
@@ -85,6 +85,11 @@ func (h *Handler) withdrawals(w http.ResponseWriter, r *http.Request) error {
 	ws, err := h.svc.Withdrawals(r.Context())
 	if err != nil {
 		return err
+	}
+	if !httpx.Caller(r.Context()).IsSuperAdmin() {
+		for i := range ws {
+			ws[i].AccountNumber = nil // last4 is enough to follow what is waiting
+		}
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"withdrawals": ws})
 }

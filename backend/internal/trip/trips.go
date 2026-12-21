@@ -672,7 +672,7 @@ func (s *Service) Detail(ctx context.Context, caller httpx.Identity, tripID stri
 }
 
 func (s *Service) onTrip(ctx context.Context, caller httpx.Identity, t Trip) bool {
-	if caller.UserID == t.DriverID || caller.Role == "admin" {
+	if caller.UserID == t.DriverID || caller.IsAdmin() {
 		return true
 	}
 	bs, err := s.store.tripBookings(ctx, s.pool, t.ID, Confirmed)

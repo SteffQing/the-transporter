@@ -1,5 +1,6 @@
-// Package admin serves the dashboard's overview and people list. Actions
-// (approve drivers, edit points) live with their own features.
+// Package admin serves the dashboard's overview, its people (list, search, one
+// person's page, blocking) and who the admins are. Other actions, such as
+// approving drivers, live with their own features.
 package admin
 
 import (
@@ -23,6 +24,14 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/admin/overview", g.Admin(httpx.Handler(h.overview)))
 	mux.Handle("GET /v1/admin/users", g.Admin(httpx.Handler(h.users)))
 	mux.Handle("GET /v1/admin/money", g.Admin(httpx.Handler(h.money)))
+	mux.Handle("POST /v1/admin/search", g.Admin(httpx.Handler(h.search)))
+	mux.Handle("GET /v1/admin/people/{id}", g.Admin(httpx.Handler(h.person)))
+	mux.Handle("POST /v1/admin/people/{id}/block", g.Admin(httpx.Handler(h.block)))
+	mux.Handle("POST /v1/admin/people/{id}/unblock", g.Admin(httpx.Handler(h.unblock)))
+	mux.Handle("GET /v1/admin/admins", g.SuperAdmin(httpx.Handler(h.admins)))
+	mux.Handle("POST /v1/admin/admins", g.SuperAdmin(httpx.Handler(h.addAdmin)))
+	mux.Handle("PUT /v1/admin/admins/{id}", g.SuperAdmin(httpx.Handler(h.changeAdmin)))
+	mux.Handle("DELETE /v1/admin/admins/{id}", g.SuperAdmin(httpx.Handler(h.removeAdmin)))
 }
 
 type overview struct {
@@ -52,7 +61,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) error {
 	if o.Daily, err = h.store.daily(ctx, 14); err != nil {
 		return err
 	}
-	if o.Recent, err = h.store.movements(ctx, 8); err != nil {
+	if o.Recent, err = h.store.movements(ctx, "", 8); err != nil {
 		return err
 	}
 	if o.Backup, err = h.store.backup(ctx); err != nil {
@@ -70,7 +79,7 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) money(w http.ResponseWriter, r *http.Request) error {
-	ms, err := h.store.movements(r.Context(), 300)
+	ms, err := h.store.movements(r.Context(), "", 300)
 	if err != nil {
 		return err
 	}

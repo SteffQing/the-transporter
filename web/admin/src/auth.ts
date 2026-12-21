@@ -1,9 +1,9 @@
 // Sign-in: passkey first, email code as the fallback. Only admins get in.
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { api, ApiError, session, type Session } from "./api";
+import { api, ApiError, isAdmin, session, type Session } from "./api";
 
 function accept(s: Session) {
-  if (s.role !== "admin") throw new ApiError(403, "This account isn't an admin.");
+  if (!isAdmin(s.role)) throw new ApiError(403, "This account isn't an admin.");
   session.set(s);
 }
 

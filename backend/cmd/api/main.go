@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/steffqing/the-transporter/backend/internal/admin"
+	"github.com/steffqing/the-transporter/backend/internal/alerts"
 	"github.com/steffqing/the-transporter/backend/internal/auth"
 	"github.com/steffqing/the-transporter/backend/internal/config"
 	"github.com/steffqing/the-transporter/backend/internal/consent"
@@ -186,6 +187,10 @@ func run() error {
 	notifier := push.New(pool, hub, fcm)
 	notifier.Run(ctx)
 	moneySvc.SetNotifier(notifier)
+	alerter := alerts.New(pool, notifier, mailer, cfg.AdminURL)
+	moneySvc.SetAlerts(alerter)
+	checks.SetAlerts(alerter)
+	go alerter.Run(ctx)
 	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates},
 		pool, moneySvc, notifier, verification.NewGate(pool, consents), router)
 	moneySvc.SetBookings(tripSvc)
@@ -201,9 +206,10 @@ func run() error {
 
 	// ---- routes ----
 	guards := httpx.Guards{
-		User:   tokens.Require(),
-		Driver: tokens.Require("driver"),
-		Admin:  tokens.Require("admin"),
+		User:       tokens.Require(),
+		Driver:     tokens.Require("driver"),
+		Admin:      authSvc.RequireNow(httpx.RoleAdmin, httpx.RoleSuperAdmin),
+		SuperAdmin: authSvc.RequireNow(httpx.RoleSuperAdmin),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

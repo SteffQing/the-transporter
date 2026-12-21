@@ -26,20 +26,23 @@ func (h *Handler) closeAccount(w http.ResponseWriter, r *http.Request) error {
 	var photo *string
 	err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
 		var role string
-		var suspended, ahead, owed bool
+		var suspended, blocked, ahead, owed bool
 		if err := tx.QueryRow(ctx, `SELECT u.role, u.photo,
 				EXISTS (SELECT 1 FROM drivers WHERE user_id = u.id AND status = 'suspended'),
+				EXISTS (SELECT 1 FROM restrictions WHERE user_id = u.id AND kind = 'block' AND lifted_at IS NULL),
 				EXISTS (SELECT 1 FROM trips WHERE driver_id = u.id AND status IN ('published', 'in_progress'))
 					OR EXISTS (SELECT 1 FROM bookings WHERE passenger_id = u.id AND status IN ('pending', 'approved', 'confirmed')),
 				EXISTS (SELECT 1 FROM transfers WHERE user_id = u.id AND status <> 'sent')
-			FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL FOR UPDATE`, id).Scan(&role, &photo, &suspended, &ahead, &owed); err != nil {
+			FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL FOR UPDATE`, id).Scan(&role, &photo, &suspended, &blocked, &ahead, &owed); err != nil {
 			return err
 		}
 		switch {
-		case role == "admin":
+		case httpx.Identity{Role: role}.IsAdmin():
 			return httpx.Conflict("an admin account can't be deleted from the app")
 		case suspended:
 			return httpx.Conflict("your driver account is suspended. Message support to delete it")
+		case blocked:
+			return httpx.Conflict("your account is blocked. Message support to delete it")
 		case ahead:
 			return httpx.Conflict("you have a trip or booking coming up. Finish or cancel it first")
 		case owed:
@@ -53,6 +56,7 @@ func (h *Handler) closeAccount(w http.ResponseWriter, r *http.Request) error {
 			`DELETE FROM notifications WHERE user_id = $1`,
 			`DELETE FROM bank_accounts WHERE user_id = $1`,
 			`DELETE FROM checks WHERE user_id = $1`,
+			`DELETE FROM restrictions WHERE user_id = $1`,
 			// What they agreed to and when stays as proof; where they were doesn't.
 			`UPDATE consents SET ip = '', user_agent = '' WHERE user_id = $1`,
 			// Past riders' bookings still need this row to load.

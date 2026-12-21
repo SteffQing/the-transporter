@@ -5,6 +5,7 @@ import * as Sentry from "@sentry/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Route, Switch } from "wouter";
+import { isAdmin } from "./api";
 import { Shell } from "./components/Shell";
 import { useSession } from "./hooks";
 import { Overview } from "./pages/Overview";
@@ -19,7 +20,7 @@ if (dsn) Sentry.init({ dsn, environment: import.meta.env.MODE, tracesSampleRate:
 
 function App() {
   const session = useSession();
-  if (!session || session.role !== "admin") return <SignIn />;
+  if (!session || !isAdmin(session.role)) return <SignIn />;
   return (
     <Shell>
       <Switch>

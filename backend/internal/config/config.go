@@ -39,6 +39,8 @@ type Config struct {
 
 	// Push notifications: a Firebase service account as JSON, base64 or a file path. Blank: off.
 	FirebaseAccount string
+	// Where the admin site lives; alert emails link to it.
+	AdminURL string
 	// Shown on Support in the app. Blank ones are left out.
 	SupportEmail, SupportWhatsApp string
 
@@ -126,6 +128,7 @@ func Load() (Config, error) {
 		KudaEmail:        get("KUDA_EMAIL", ""),
 		KudaAPIKey:       get("KUDA_API_KEY", ""),
 		FirebaseAccount:  get("FIREBASE_SERVICE_ACCOUNT_JSON", ""),
+		AdminURL:         get("ADMIN_URL", "https://admin.transporter.robin-syndicate.xyz"),
 		SupportEmail:     get("SUPPORT_EMAIL", ""),
 		SupportWhatsApp:  get("SUPPORT_WHATSAPP", ""),
 		PayWindow:        dur("PAY_WINDOW", 30*time.Minute),

@@ -76,7 +76,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Conflict("push is off on the server: FIREBASE_SERVICE_ACCOUNT_JSON isn't set")
 	}
 	var phones, recent int
-	if err := s.pool.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM device_tokens WHERE user_id = $1),
+	if err := s.pool.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM device_tokens WHERE user_id = $1 AND platform = 'android'),
 		(SELECT count(*) FROM notifications WHERE user_id = $1 AND type = $2 AND created_at > now() - interval '15 seconds')`,
 		id, testEvent).Scan(&phones, &recent); err != nil {
 		return err

@@ -7,6 +7,9 @@ export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "
 
 export type Session = { access_token: string; refresh_token: string; user_id: string; role: string };
 
+/** Both can use this site. What each may do is decided by the server. */
+export const isAdmin = (role: string | undefined) => role === "admin" || role === "super_admin";
+
 export type Overview = {
   money: {
     gross_today_kobo: number; // fares from bookings completed today
@@ -79,7 +82,7 @@ export type Person = {
   email: string;
   full_name: string;
   phone: string | null;
-  role: "rider" | "driver" | "admin";
+  role: "rider" | "driver" | "admin" | "super_admin";
   driver_status: "pending" | "approved" | "suspended" | null;
   trips: number;
   verified: boolean;

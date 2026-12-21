@@ -87,6 +87,18 @@ type Service struct {
 	box      *secret.Box
 	hosted   identity.Provider
 	prod     bool
+	alerts   Alerts
+}
+
+// Alerts tells admins that a check is waiting for them. Optional.
+type Alerts interface{ CheckWaiting() }
+
+func (s *Service) SetAlerts(a Alerts) { s.alerts = a }
+
+func (s *Service) waiting() {
+	if s.alerts != nil {
+		s.alerts.CheckWaiting()
+	}
 }
 
 func NewService(cfg Config, pool *pgxpool.Pool, consents *consent.Service, box *secret.Box) *Service {
@@ -167,6 +179,7 @@ func (s *Service) Submit(ctx context.Context, userID, role, kind string, form *m
 		return Check{}, err
 	}
 	c.UserID, c.Kind, c.Status, c.Details = userID, kind, "submitted", details
+	s.waiting()
 	return c, nil
 }
 

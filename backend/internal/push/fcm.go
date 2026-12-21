@@ -127,12 +127,23 @@ func (f *FCM) forgetToken() {
 type Message struct {
 	Title, Body, Channel string
 	Data                 map[string]string
+	// Web is for browsers of the admin site. Path is the page a tap opens.
+	Web  bool
+	Path string
 }
 
-// Send delivers to one phone. It tries once more when Google is busy or the
-// OAuth token was refused.
-func (f *FCM) Send(ctx context.Context, device string, m Message) error {
-	body, err := json.Marshal(map[string]any{"message": map[string]any{
+// payload is what Firebase gets. A browser gets data only: the site's own
+// service worker (web/admin/public/sw.js) shows it, and Path replaces an older
+// alert for the same page instead of piling up.
+func (m Message) payload(device string) map[string]any {
+	if m.Web {
+		return map[string]any{
+			"token":   device,
+			"data":    map[string]string{"title": m.Title, "body": m.Body, "path": m.Path},
+			"webpush": map[string]any{"headers": map[string]string{"Urgency": "high", "TTL": "86400"}},
+		}
+	}
+	return map[string]any{
 		"token":        device,
 		"notification": map[string]string{"title": m.Title, "body": m.Body},
 		"data":         m.Data,
@@ -140,7 +151,13 @@ func (f *FCM) Send(ctx context.Context, device string, m Message) error {
 			"priority":     "HIGH",
 			"notification": map[string]string{"channel_id": m.Channel},
 		},
-	}})
+	}
+}
+
+// Send delivers to one phone. It tries once more when Google is busy or the
+// OAuth token was refused.
+func (f *FCM) Send(ctx context.Context, device string, m Message) error {
+	body, err := json.Marshal(map[string]any{"message": m.payload(device)})
 	if err != nil {
 		return err
 	}

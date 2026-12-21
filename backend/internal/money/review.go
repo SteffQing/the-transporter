@@ -21,7 +21,7 @@ type Withdrawal struct {
 	BankName         *string          `json:"bank_name"`
 	AccountName      *string          `json:"account_name"`
 	Last4            *string          `json:"last4"`
-	AccountNumber    *string          `json:"account_number"`     // in full, so the admin can check or pay it by hand
+	AccountNumber    *string          `json:"account_number"`     // in full, for super admins only (see Handler.withdrawals)
 	AccountUpdatedAt *time.Time       `json:"account_updated_at"` // send back when approving
 	TotalKobo        int64            `json:"total_kobo"`
 	RequestedAt      time.Time        `json:"requested_at"` // the oldest part

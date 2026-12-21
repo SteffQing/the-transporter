@@ -10,7 +10,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/money"
 )
 
-// Read-only reporting queries for the admin dashboard.
+// Reporting queries for the admin dashboard.
 type store struct{ pool *pgxpool.Pool }
 
 type Money struct {
@@ -68,6 +68,7 @@ type Day struct {
 type Movement struct {
 	ID         string    `json:"id"` // "pay-12" or "tx-7"
 	TransferID *int64    `json:"transfer_id"`
+	UserID     string    `json:"user_id"`
 	Kind       string    `json:"kind"` // payment | refund | payout
 	Email      string    `json:"email"`
 	FullName   string    `json:"full_name"`
@@ -87,6 +88,7 @@ type UserRow struct {
 	Trips        int       `json:"trips"`
 	Verified     bool      `json:"verified"`
 	BankOnFile   bool      `json:"bank_on_file"`
+	Blocked      bool      `json:"blocked"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
@@ -174,24 +176,26 @@ func (s *store) daily(ctx context.Context, n int) ([]Day, error) {
 	})
 }
 
-func (s *store) movements(ctx context.Context, limit int) ([]Movement, error) {
+// movements lists money in and out, latest first: everyone's, or one person's.
+func (s *store) movements(ctx context.Context, userID string, limit int) ([]Movement, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT * FROM (
-			SELECT 'pay-' || p.id, NULL::bigint, 'payment', u.email, u.full_name, p.received_kobo,
+			SELECT 'pay-' || p.id, NULL::bigint, u.id, 'payment', u.email, u.full_name, p.received_kobo,
 				CASE p.status WHEN 'awaiting' THEN 'part_paid' ELSE p.status END, NULL::text,
 				COALESCE(p.paid_at, p.closed_at, (SELECT max(received_at) FROM payment_receipts r WHERE r.payment_id = p.id))
 			FROM payments p JOIN bookings b ON b.id = p.booking_id JOIN users u ON u.id = b.passenger_id
-			WHERE p.received_kobo > 0
+			WHERE p.received_kobo > 0 AND ($1 = '' OR u.id = NULLIF($1, '')::uuid)
 			UNION ALL
-			SELECT 'tx-' || t.id, t.id, t.kind, u.email, u.full_name, t.amount_kobo, t.status, t.last_error, COALESCE(t.sent_at, t.created_at)
+			SELECT 'tx-' || t.id, t.id, u.id, t.kind, u.email, u.full_name, t.amount_kobo, t.status, t.last_error, COALESCE(t.sent_at, t.created_at)
 			FROM transfers t JOIN users u ON u.id = t.user_id
-		) m ORDER BY 9 DESC LIMIT $1`, limit)
+			WHERE $1 = '' OR u.id = NULLIF($1, '')::uuid
+		) m ORDER BY 10 DESC LIMIT $2`, userID, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Movement, error) {
 		var m Movement
-		err := row.Scan(&m.ID, &m.TransferID, &m.Kind, &m.Email, &m.FullName, &m.AmountKobo, &m.Status, &m.Error, &m.At)
+		err := row.Scan(&m.ID, &m.TransferID, &m.UserID, &m.Kind, &m.Email, &m.FullName, &m.AmountKobo, &m.Status, &m.Error, &m.At)
 		return m, err
 	})
 }
@@ -201,7 +205,8 @@ func (s *store) users(ctx context.Context, role string) ([]UserRow, error) {
 		SELECT u.id, u.email, u.full_name, u.phone, u.role, d.status,
 			(SELECT count(*) FROM bookings b WHERE b.passenger_id = u.id AND b.status = 'completed')
 				+ (SELECT count(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'completed'),
-			u.id_verified_at IS NOT NULL, EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.user_id = u.id), u.created_at
+			u.id_verified_at IS NOT NULL, EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.user_id = u.id),
+			EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL), u.created_at
 		FROM users u
 		LEFT JOIN drivers d ON d.user_id = u.id
 		WHERE ($1 = '' OR u.role = $1)
@@ -211,7 +216,7 @@ func (s *store) users(ctx context.Context, role string) ([]UserRow, error) {
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (UserRow, error) {
 		var u UserRow
-		err := row.Scan(&u.ID, &u.Email, &u.FullName, &u.Phone, &u.Role, &u.DriverStatus, &u.Trips, &u.Verified, &u.BankOnFile, &u.CreatedAt)
+		err := row.Scan(&u.ID, &u.Email, &u.FullName, &u.Phone, &u.Role, &u.DriverStatus, &u.Trips, &u.Verified, &u.BankOnFile, &u.Blocked, &u.CreatedAt)
 		return u, err
 	})
 }

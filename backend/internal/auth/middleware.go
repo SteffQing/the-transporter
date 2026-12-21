@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
 
@@ -30,5 +31,28 @@ func (t *Tokens) Require(roles ...string) func(http.Handler) http.Handler {
 			ctx := httpx.WithIdentity(r.Context(), httpx.Identity{UserID: userID, Role: role})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
+	}
+}
+
+// RequireNow is Require with the role the caller has in the database right
+// now. A token carries the role from when it was issued, up to 15 minutes ago:
+// too old to decide who may send money.
+func (s *Service) RequireNow(roles ...string) func(http.Handler) http.Handler {
+	signedIn := s.tokens.Require()
+	return func(next http.Handler) http.Handler {
+		return signedIn(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id := httpx.Caller(r.Context())
+			role, err := s.store.userRole(r.Context(), id.UserID)
+			if err != nil && !db.IsNoRows(err) {
+				httpx.Fail(w, r, err)
+				return
+			}
+			if !slices.Contains(roles, role) {
+				httpx.Fail(w, r, httpx.Forbidden("not allowed for your account type"))
+				return
+			}
+			id.Role = role
+			next.ServeHTTP(w, r.WithContext(httpx.WithIdentity(r.Context(), id)))
+		}))
 	}
 }

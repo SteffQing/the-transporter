@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/dbtest"
+	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
 
 // fakeGoogle is the OAuth and FCM endpoints in one.
@@ -212,5 +213,37 @@ func TestSavedForTheBellWithPushOff(t *testing.T) {
 	s.deliver(context.Background(), job{user, Message{Title: "T", Body: "B", Data: map[string]string{"type": "trip.started", "trip_id": "t1"}}})
 	if n := dbtest.One[int](t, pool, `SELECT count(*) FROM notifications WHERE trip_id = 't1'`); n != 1 {
 		t.Fatalf("%d saved, want 1", n)
+	}
+}
+
+// Alerts for admins go to their browsers only, and trip news to phones only.
+func TestBrowsersAndPhonesGetTheirOwn(t *testing.T) {
+	pool := dbtest.New(t)
+	g := newFakeGoogle(t)
+	s := New(pool, &live{}, sender(t, g))
+	ctx := context.Background()
+	user := dbtest.User(t, pool, "Ada Admin")
+	add := func(token, platform string) int {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"token":"`+token+`","platform":"`+platform+`"}`))
+		w := httptest.NewRecorder()
+		httpx.Handler(s.addDevice).ServeHTTP(w, r.WithContext(httpx.WithIdentity(r.Context(), httpx.Identity{UserID: user})))
+		return w.Code
+	}
+	if a, b, c := add("phone", "android"), add("browser", "web"), add("x", "ios"); a != 204 || b != 204 || c != 400 {
+		t.Fatalf("adding devices: %d %d %d", a, b, c)
+	}
+	s.Alert([]string{user}, "A check is waiting", "Open it.", "/checks")
+	s.deliver(ctx, <-s.jobs)
+	s.Send(user, "trip.started", map[string]string{"trip_id": "t"})
+	s.deliver(ctx, <-s.jobs)
+	if g.count() != 2 || g.sent[0]["token"] != "browser" || g.sent[1]["token"] != "phone" {
+		t.Fatalf("sent = %v", g.sent)
+	}
+	web := g.sent[0]
+	if web["notification"] != nil || web["data"].(map[string]any)["path"] != "/checks" {
+		t.Fatalf("a browser got %v", web)
+	}
+	if n := dbtest.One[int](t, pool, `SELECT count(*) FROM notifications`); n != 1 {
+		t.Fatalf("%d behind the bell, want only the trip", n)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/consent"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
 // Gate decides whether someone may book or publish yet. Its errors say
@@ -30,10 +31,16 @@ func notReady(code, msg string) error {
 // that drivers see when deciding whether to approve a request. Drivers are
 // the ones who must be checked (CanPublish).
 func (g *Gate) CanBook(ctx context.Context, userID string) error {
+	if err := restrict.CheckBlocked(ctx, g.pool, userID); err != nil {
+		return err
+	}
 	return g.consents.Require(ctx, userID, consent.PrivacyNotice)
 }
 
 func (g *Gate) CanPublish(ctx context.Context, userID string) error {
+	if err := restrict.CheckBlocked(ctx, g.pool, userID); err != nil {
+		return err
+	}
 	if err := g.consents.Require(ctx, userID, consent.PrivacyNotice); err != nil {
 		return err
 	}
@@ -46,6 +53,9 @@ func (g *Gate) CanPublish(ctx context.Context, userID string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if status == "suspended" {
+		return notReady("driver_suspended", "Your driver account is suspended. Contact support to sort it out")
 	}
 	var missing []string
 	if !id {

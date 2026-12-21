@@ -128,6 +128,7 @@ func (s *Service) HandleWebhook(r *http.Request) error {
 	case "verified":
 		return s.Decide(ctx, "", id, true, "")
 	case "review":
+		s.waiting()
 		return nil // stays in the admin queue; the selfie is in the provider's dashboard for 7 days
 	default:
 		reason, known := hostedReasons[res.Outcome]

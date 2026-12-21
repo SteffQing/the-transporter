@@ -100,6 +100,21 @@ func (s *Service) Send(userID, eventType string, data any) {
 	}
 }
 
+// On says whether this server can push at all.
+func (s *Service) On() bool { return s.fcm != nil }
+
+// Alert pushes to the browsers of these admins. Unlike Send it never touches
+// their phones or the bell in the app.
+func (s *Service) Alert(userIDs []string, title, body, path string) {
+	for _, id := range userIDs {
+		select {
+		case s.jobs <- job{id, Message{Title: title, Body: body, Path: path, Web: true, Data: map[string]string{"type": "admin.alert"}}}:
+		default:
+			slog.Warn("push: queue full, dropped", "event", "admin.alert")
+		}
+	}
+}
+
 func field(data any, key string) string {
 	switch d := data.(type) {
 	case map[string]string:
@@ -130,15 +145,15 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) deliver(ctx context.Context, j job) {
 	ctx, cancel := context.WithTimeout(ctx, sendTime)
 	defer cancel()
-	if err := s.save(ctx, j); err != nil {
-		slog.Error("push: not saved", "event", j.msg.Data["type"], "err", err)
-	} else {
-		s.live.Send(j.userID, "notification.new", map[string]string{})
+	platform := "web"
+	if !j.msg.Web {
+		platform = "android"
+		s.toBell(ctx, j)
 	}
 	if s.fcm == nil {
 		return
 	}
-	rows, err := s.pool.Query(ctx, `SELECT token FROM device_tokens WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 10`, j.userID)
+	rows, err := s.pool.Query(ctx, `SELECT token FROM device_tokens WHERE user_id = $1 AND platform = $2 ORDER BY updated_at DESC LIMIT 10`, j.userID, platform)
 	if err != nil {
 		slog.Error("push: devices", "err", err)
 		return
@@ -162,6 +177,14 @@ func (s *Service) deliver(ctx context.Context, j job) {
 	}
 }
 
+func (s *Service) toBell(ctx context.Context, j job) {
+	if err := s.save(ctx, j); err != nil {
+		slog.Error("push: not saved", "event", j.msg.Data["type"], "err", err)
+		return
+	}
+	s.live.Send(j.userID, "notification.new", map[string]string{})
+}
+
 // ---------- the phones ----------
 
 func (s *Service) Routes(mux *http.ServeMux, g httpx.Guards) {
@@ -183,11 +206,11 @@ func (s *Service) addDevice(w http.ResponseWriter, r *http.Request) error {
 	if in.Token = strings.TrimSpace(in.Token); in.Token == "" || len(in.Token) > 4096 {
 		return httpx.BadRequest("token is required")
 	}
-	if in.Platform != "android" {
-		return httpx.BadRequest("platform must be android")
+	if in.Platform != "android" && in.Platform != "web" {
+		return httpx.BadRequest("platform must be android or web")
 	}
 	if _, err := s.pool.Exec(r.Context(), `INSERT INTO device_tokens (token, user_id, platform) VALUES ($1, $2, $3)
-		ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, updated_at = now()`,
+		ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, updated_at = now()`,
 		in.Token, httpx.Caller(r.Context()).UserID, in.Platform); err != nil {
 		return err
 	}

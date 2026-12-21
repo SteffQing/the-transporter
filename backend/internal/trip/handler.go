@@ -40,7 +40,7 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/admin/trips", g.Admin(httpx.Handler(h.adminTrips)))
 	mux.Handle("POST /v1/admin/trips/{id}/cancel", g.Admin(httpx.Handler(h.adminCancelTrip)))
 	mux.Handle("GET /v1/admin/trips/{id}/bookings", g.Admin(httpx.Handler(h.adminTripBookings)))
-	mux.Handle("POST /v1/admin/bookings/{id}/refund-no-show-fee", g.Admin(httpx.Handler(h.adminRefundNoShowFee)))
+	mux.Handle("POST /v1/admin/bookings/{id}/refund-no-show-fee", g.SuperAdmin(httpx.Handler(h.adminRefundNoShowFee)))
 }
 
 func caller(r *http.Request) httpx.Identity { return httpx.Caller(r.Context()) }
