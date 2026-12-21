@@ -42,14 +42,14 @@ class PasskeyOfferViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm(next: String = Routes.NEXT_DONE_RIDER) =
+    private fun vm(next: String = Routes.NEXT_WELCOME) =
         PasskeyOfferViewModel(SavedStateHandle(mapOf("next" to next)), passkeys)
 
     @Test
     fun notNow_continuesToTheNextScreen() = runTest(dispatcher) {
-        val vm = vm(Routes.NEXT_DONE_RIDER)
+        val vm = vm(Routes.NEXT_WELCOME)
         vm.skip()
-        assertEquals(Routes.DONE_RIDER, vm.navigate.first())
+        assertEquals(Routes.WELCOME, vm.navigate.first())
     }
 
     @Test
@@ -83,28 +83,28 @@ class PasskeyOfferViewModelTest {
     @Test
     fun addPasskey_failure_showsItsMessage_andAllowsNotNow() = runTest(dispatcher) {
         passkeys.onCreate = { throw PasskeyException("Passkey not supported here") }
-        val vm = vm(Routes.NEXT_DONE_RIDER)
+        val vm = vm(Routes.NEXT_WELCOME)
         vm.addPasskey(activity)
         runCurrent()
         assertEquals("Passkey not supported here", vm.state.value.error)
         assertFalse(vm.state.value.adding)
 
         vm.skip()
-        assertEquals(Routes.DONE_RIDER, vm.navigate.first())
+        assertEquals(Routes.WELCOME, vm.navigate.first())
     }
 
     @Test
     fun skip_cancelsAPendingRequest_andContinues() = runTest(dispatcher) {
         val stuck = CompletableDeferred<Boolean>()
         passkeys.onCreate = { stuck.await() }
-        val vm = vm(Routes.NEXT_DONE_RIDER)
+        val vm = vm(Routes.NEXT_WELCOME)
         vm.addPasskey(activity)
         runCurrent()
         assertTrue(vm.state.value.adding)
 
         vm.skip()
         runCurrent()
-        assertEquals(Routes.DONE_RIDER, vm.navigate.first())
+        assertEquals(Routes.WELCOME, vm.navigate.first())
         assertFalse(vm.state.value.adding)
         stuck.cancel()
     }

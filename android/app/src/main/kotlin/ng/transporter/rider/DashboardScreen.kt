@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalTime
 import ng.transporter.onboarding.OnboardingValidation
@@ -86,6 +88,8 @@ fun DashboardScreen(
     onOpenRoad: (String) -> Unit = {},
     // Screens that belong to the account: papers, bank details, money history.
     onOpenRoute: (String) -> Unit = {},
+    /** They finished signing up a moment ago. */
+    joined: Boolean = false,
     hour: Int = LocalTime.now().hour,
     // A slot, so tests can put the phone in any location state.
     locationAccess: @Composable () -> LocationAccess = { rememberLocationAccess() },
@@ -97,6 +101,7 @@ fun DashboardScreen(
     var driverMode by rememberSaveable(s.role) { mutableStateOf(s.isDriver) }
     val reduced = LocalReducedMotion.current
     val openRoad by rememberUpdatedState(onOpenRoad)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshPapers() }
     LaunchedEffect(vm) { vm.openTrip.collect { openRoad(it) } }
 
     Box(Modifier.fillMaxSize().background(TColor.background)) {
@@ -125,6 +130,8 @@ fun DashboardScreen(
                     onOpenDriverRequests = onOpenDriverRequests,
                     onOpenRoad = onOpenRoad,
                     onDrive = onDrive,
+                    onOpenRoute = onOpenRoute,
+                    joined = joined,
                     driverMode = driverMode,
                     onDriverMode = { driverMode = it },
                 )
@@ -185,11 +192,13 @@ private fun HomeTab(
     onOpenDriverRequests: (String) -> Unit,
     onOpenRoad: (String) -> Unit,
     onDrive: () -> Unit,
+    onOpenRoute: (String) -> Unit,
+    joined: Boolean,
     driverMode: Boolean,
     onDriverMode: (Boolean) -> Unit,
 ) {
     val first = if (s.userName.isBlank()) "" else OnboardingValidation.firstName(s.userName)
-    val greeting = greetingFor(hour)
+    val greeting = if (joined) "Welcome" else greetingFor(hour)
     val scroll = rememberScrollState()
     var headerHeight by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val pastHeader by remember { derivedStateOf { scroll.value > headerHeight } }
@@ -203,7 +212,7 @@ private fun HomeTab(
             verticalArrangement = Arrangement.spacedBy(-TSize.homeSheetOverlap),
         ) {
             Box(Modifier.onSizeChanged { headerHeight = it.height }) {
-                HomeHeader(if (first.isBlank()) greeting else "$greeting, $first", isNight(hour), driverMode, onDriverMode)
+                HomeHeader(if (first.isBlank()) greeting else "$greeting, $first", isNight(hour), driverMode, onDriverMode, if (joined) "Where to first?" else "Where to today?")
             }
             Column(
                 Modifier.fillMaxWidth()
@@ -216,7 +225,7 @@ private fun HomeTab(
             ) {
                 if (s.error != null) ErrorText(s.error)
                 if (driverMode) {
-                    DriverHome(s, vm, access, onPickLocation, onPublishTrip, onOpenDriverRequests, onOpenRoad, onDrive)
+                    DriverHome(s, vm, access, onPickLocation, onPublishTrip, onOpenDriverRequests, onOpenRoad, onDrive, onOpenRoute)
                 } else {
                     RideForm(
                         s = s,

@@ -21,10 +21,10 @@ class AppSmokeTest {
     @Test
     fun appLaunches_splashThenFirstRunIntro() {
         compose.waitUntil(timeoutMillis = 20_000) {
-            compose.onAllNodesWithText("Share the Journey").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Share the journey").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Share the Journey").assertIsDisplayed()
+        compose.onNodeWithText("Share the journey").assertIsDisplayed()
         compose.onNodeWithText("Continue").assertIsDisplayed()
-        compose.onNodeWithText("Already have an account?").assertIsDisplayed()
+        compose.onNodeWithText("I already have an account").assertIsDisplayed()
     }
 }

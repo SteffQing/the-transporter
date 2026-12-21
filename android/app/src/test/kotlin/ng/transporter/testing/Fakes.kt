@@ -152,10 +152,12 @@ fun testTripView(
 fun testDriverMe(
     status: String = "approved",
     online: Boolean = false,
+    verified: Boolean = true,
 ): DriverMe = DriverMe(
     driver = DriverProfile(
         userId = "u1", status = status, vehicleMake = "Toyota", vehicleModel = "Corolla",
         vehicleColor = "Silver", plateNumber = "ABC123", seats = 4,
+        idVerified = verified, licenceVerified = verified, vehicleVerified = verified,
     ),
     online = online,
 )

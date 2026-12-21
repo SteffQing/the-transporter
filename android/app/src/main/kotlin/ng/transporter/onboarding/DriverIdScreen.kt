@@ -1,10 +1,14 @@
 package ng.transporter.onboarding
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -16,33 +20,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ng.transporter.ui.CheckCircleArt
+import ng.transporter.ui.AppIcon
+import ng.transporter.ui.Art
+import ng.transporter.ui.ArtImage
 import ng.transporter.ui.ErrorText
-import ng.transporter.ui.IdCardArt
-import ng.transporter.ui.PrimaryButton
-import ng.transporter.ui.ScreenColumn
-import ng.transporter.ui.StepProgress
+import ng.transporter.ui.RaisedButton
+import ng.transporter.ui.RoadScreen
 import ng.transporter.ui.TColor
+import ng.transporter.ui.TRadius
+import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
+import ng.transporter.ui.TextAction
 
 /**
- * Driver identity check (design export 22): explain the NIN + selfie check,
- * then hand off to the hosted identity page in the browser. "Do it later"
- * skips. In the signup flow this is step 3/4; when an existing rider starts
- * driving from the dashboard (`setup = true`) it is step 1/2.
+ * The driver's identity check: explain it, take consent, then hand over to the
+ * secure page in the browser. "Do it later" always works; the checklist on the
+ * driver's Home brings them back.
  */
 @Composable
 fun DriverIdScreen(
     onContinue: () -> Unit,
     onDoLater: () -> Unit,
     onOpenUrl: (String) -> Unit,
-    setup: Boolean = false,
     vm: DriverIdViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -73,73 +80,38 @@ fun DriverIdScreen(
         )
     }
 
-    ScreenColumn {
-        StepProgress(current = if (setup) 1 else 3, total = if (setup) 2 else 4)
-        Spacer(Modifier.height(TSpace.sm))
-        when (s.step) {
-            IdCheckStep.APPROVED -> {
-                Spacer(Modifier.height(TSpace.lg))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CheckCircleArt() }
-                Text("ID verified", style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Text(
-                    "Your identity check is approved.",
-                    style = TText.body.copy(color = TColor.textMuted),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.weight(1f))
-                PrimaryButton("Continue", onContinue)
+    val (title, text) = when (s.step) {
+        IdCheckStep.APPROVED -> "ID verified" to "That's the hard part done."
+        IdCheckStep.REJECTED -> "We couldn't verify your ID" to s.note.ifBlank { "Try again in good light, facing the camera." }
+        IdCheckStep.WAITING ->
+            "Finish in your browser" to "We opened a secure page for your NIN and selfie. Come back here when you're done."
+        else -> "Let's check your ID" to
+            "We check every driver before their first trip. Have your NIN ready. You will also take a quick selfie."
+    }
+    RoadScreen(
+        centred = true,
+        footer = {
+            when (s.step) {
+                IdCheckStep.APPROVED -> RaisedButton("Continue", onContinue)
+                IdCheckStep.REJECTED -> RaisedButton("Try again", vm::tryAgain, loading = s.loading)
+                IdCheckStep.WAITING -> RaisedButton("Check status", { vm.checkStatus() }, loading = s.loading)
+                else -> RaisedButton("Verify my ID", { vm.verify() }, loading = s.loading)
             }
-            IdCheckStep.REJECTED -> {
-                Spacer(Modifier.height(TSpace.lg))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { IdCardArt() }
-                Text("We couldn't verify your ID", style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Text(
-                    s.note.ifBlank { "Try again in good light, facing the camera." },
-                    style = TText.body.copy(color = TColor.textMuted),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                ErrorText(s.error)
-                Spacer(Modifier.weight(1f))
-                PrimaryButton("Try again", vm::tryAgain)
-                TextButton(onClick = onDoLater, modifier = Modifier.fillMaxWidth()) {
-                    Text("Do it later", style = TText.bodyStrong.copy(color = TColor.primary))
-                }
-            }
-            IdCheckStep.WAITING -> {
-                Spacer(Modifier.height(TSpace.lg))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { IdCardArt() }
-                Text("Check your ID in the browser", style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Text(
-                    "We opened a secure page for your NIN and selfie. Come back here when you're done.",
-                    style = TText.body.copy(color = TColor.textMuted),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                ErrorText(s.error)
-                Spacer(Modifier.weight(1f))
-                PrimaryButton("Check status", vm::checkStatus, loading = s.loading)
-                TextButton(onClick = onDoLater, modifier = Modifier.fillMaxWidth()) {
-                    Text("Do it later", style = TText.bodyStrong.copy(color = TColor.primary))
-                }
-            }
-            else -> {
-                Spacer(Modifier.height(TSpace.sm))
-                Text("One Step Before You Drive", style = TText.heading)
-                Text(
-                    "We check every driver's ID before their first trip. Have your NIN ready. You'll also take a quick selfie.",
-                    style = TText.body.copy(color = TColor.textMuted),
-                )
-                Spacer(Modifier.height(TSpace.lg))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { IdCardArt() }
-                ErrorText(s.error)
-                Spacer(Modifier.weight(1f))
-                PrimaryButton("Verify my ID", vm::verify, loading = s.loading)
-                TextButton(onClick = onDoLater, enabled = !s.loading, modifier = Modifier.fillMaxWidth()) {
-                    Text("Do it later", style = TText.bodyStrong.copy(color = TColor.primary))
-                }
+            if (s.step != IdCheckStep.APPROVED) TextAction("Do it later", onDoLater, enabled = !s.loading)
+        },
+    ) {
+        ArtImage(Art.IdCard, Modifier.width(TSize.launchArtWidth).height(TSize.launchArtHeight))
+        Text(title, style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        Text(text, style = TText.body.copy(color = TColor.textMuted), textAlign = TextAlign.Center)
+        if (s.step == IdCheckStep.APPROVED) {
+            Row(
+                Modifier.background(TColor.leafTint, RoundedCornerShape(TRadius.pill)).padding(horizontal = TSpace.md, vertical = TSpace.xs),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xs),
+            ) {
+                AppIcon(AppIcon.Verified, tint = TColor.leafInk, modifier = Modifier.size(TSize.iconMedium))
+                Text("Your badge now shows to riders", style = TText.bodyStrong.copy(color = TColor.leafInk))
             }
         }
+        ErrorText(s.error)
     }
 }

@@ -179,7 +179,16 @@ object TSize {
     val placeArtWidth = 58.dp
     val placeArtHeight = 50.dp
     val numberBadge = 28.dp
-    val busArtHeight = 150.dp
+    val roadMaxHeight = 440.dp
+    val sheetTop = 28.dp
+    val logo = 92.dp
+    val launchArtWidth = 190.dp
+    val launchArtHeight = 160.dp
+    val roleArtWidth = 88.dp
+    val roleArtHeight = 74.dp
+    val dotWidth = 24.dp
+    val dot = 8.dp
+    val typeArtHeight = 56.dp
     val mapVehicleWidth = 56.dp
     val mapTopInset = 72.dp
     val roadBarHeight = 26.dp
@@ -198,6 +207,15 @@ object TArt {
     const val sceneRatio = 0.921f
     const val sceneSolid = 0.58f
     const val discFill = 0.82f
+    const val roadTall = 0.5f
+    const val roadMid = 0.385f
+    const val roadLow = 0.21f
+    const val roadPanorama = 1.0465f
+    const val roadCarWidth = 0.452f
+    const val roadCarHeight = 0.339f
+    const val roadCarLeft = 0.24f
+    const val roadCarUp = 0.095f
+    const val roadCarUpEnd = 0.062f
     const val nightBrightness = 0.6f
     const val nightSaturation = 0.8f
     const val restingAlpha = 0.35f
@@ -224,6 +242,8 @@ object TMotion {
         const val slow = 360
         /** Layout transitions */
         const val layout = 400
+        /** The car driving off before Home rises, and the logo opening onto the road */
+        const val leave = 700
         /** Onboarding step reveals, celebratory confirmations */
         const val deliberate = 520
         /** Half a gentle illustration loop (a pin bobbing). Off with reduced motion */

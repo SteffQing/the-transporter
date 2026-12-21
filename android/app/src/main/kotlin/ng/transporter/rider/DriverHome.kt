@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import ng.transporter.model.DriverBookingRequest
+import ng.transporter.onboarding.Routes
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
 import ng.transporter.ui.ArtImage
@@ -62,6 +63,7 @@ fun DriverHome(
     onManage: (String) -> Unit,
     onOpenRoad: (String) -> Unit,
     onDrive: () -> Unit,
+    onOpenRoute: (String) -> Unit,
 ) {
     val trip = s.upcomingTrip
     var stuck by rememberSaveable(trip?.id) { mutableStateOf(true) }
@@ -119,7 +121,12 @@ fun DriverHome(
         onUncover = { movedFrom = null; stuck = false },
     )
     if (trip != null && !stuck) note()
-    if (s.isDriver) {
+    if (s.isDriver && s.papersMissing) {
+        Papers(s.papers.orEmpty(), s.vehicleName) { onOpenRoute(it) }
+    }
+    if (s.isDriver && s.papersMissing && s.driverTrips.isEmpty()) {
+        // Nobody can ask to join yet, so an empty list of requests would only be in the way.
+    } else if (s.isDriver) {
         Requests(s, onAccept = vm::accept, onDecline = vm::decline, onRetry = { vm.retryRequests() })
     } else if (!s.loading) {
         SoftPanel(
@@ -127,6 +134,77 @@ fun DriverHome(
             "Share the ride and the cost. We check your ID and your car first, then you can publish.", "Become a driver", onDrive,
         )
     }
+}
+
+/** "Before your first trip": stays on Home until every line is done. */
+@Composable
+private fun Papers(papers: List<Paper>, vehicleName: String, onOpen: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+        SectionTitle("Before your first trip")
+        papers.forEach { PaperRow(it, vehicleName, onOpen) }
+    }
+}
+
+@Composable
+private fun PaperRow(paper: Paper, vehicleName: String, onOpen: (String) -> Unit) {
+    val (icon, title, route) = when (paper.kind) {
+        Paper.Kind.EMAIL -> Triple(AppIcon.CheckCircle, "Email", null)
+        Paper.Kind.ID -> Triple(AppIcon.Profile, "Your ID", Routes.DRIVER_IDENTITY)
+        Paper.Kind.CAR -> Triple(AppIcon.Car, "Your car", null)
+        Paper.Kind.LICENCE -> Triple(AppIcon.SteeringWheel, "Driver's licence", Routes.DRIVER_LICENCE)
+        Paper.Kind.VEHICLE -> Triple(AppIcon.Verified, "Vehicle papers", Routes.DRIVER_VEHICLE_PAPERS)
+    }
+    val line = when (paper.status) {
+        PaperStatus.CHECKING -> "Being checked"
+        PaperStatus.FIX -> paper.note.ifBlank { "Needs fixing" }
+        PaperStatus.DONE -> when (paper.kind) {
+            Paper.Kind.EMAIL -> "Confirmed"
+            Paper.Kind.CAR -> vehicleName.ifBlank { "Added" }
+            else -> "Approved"
+        }
+        PaperStatus.ADD -> when (paper.kind) {
+            Paper.Kind.ID -> "NIN and a selfie"
+            Paper.Kind.LICENCE -> "A clear photo"
+            else -> "Photos of your car and its papers"
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().background(if (paper.status == PaperStatus.FIX) TColor.coralTint else TColor.surface, RoundedCornerShape(TRadius.tile))
+            .heightIn(min = TSize.fieldRow).padding(TSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TSpace.sm),
+    ) {
+        Box(
+            Modifier.size(TSize.avatarLarge).background(TColor.background, RoundedCornerShape(TRadius.card)),
+            contentAlignment = Alignment.Center,
+        ) { AppIcon(icon, tint = TColor.primary, modifier = Modifier.size(TSize.navIcon)) }
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+            Text(title, style = TText.bodyStrong)
+            Text(line, style = TText.caption.copy(color = if (paper.status == PaperStatus.FIX) TColor.coralInk else TColor.textMuted))
+        }
+        when (paper.status) {
+            PaperStatus.DONE -> PaperMark(AppIcon.Check, TColor.success, TColor.onPrimary)
+            PaperStatus.CHECKING -> PaperMark(AppIcon.Clock, TColor.sunTint, TColor.noteTitle)
+            else -> {
+                val action = if (paper.status == PaperStatus.FIX) "Fix" else "Add"
+                Box(
+                    Modifier.clip(RoundedCornerShape(TRadius.button)).background(TColor.skyTint)
+                        .clickable(role = Role.Button) { route?.let(onOpen) }
+                        .heightIn(min = TTouch.min).padding(horizontal = TSpace.md)
+                        .semantics { contentDescription = "$action $title" },
+                    contentAlignment = Alignment.Center,
+                ) { Text(action, style = TText.bodyStrong.copy(color = TColor.primaryDeep)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaperMark(icon: AppIcon, background: Color, tint: Color) {
+    Box(
+        Modifier.padding(end = TSpace.xs).size(TSize.avatar).background(background, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { AppIcon(icon, tint = tint, modifier = Modifier.size(TSize.iconMedium)) }
 }
 
 private const val CLOCK_TICK_MS = 30_000L

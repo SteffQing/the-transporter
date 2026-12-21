@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from packages/tokens/tokens.json. Do not edit by hand: change tokens.json and run `npm run build` there. -->
+<resources>
+    <color name="token_primary">#1A5FE0</color>
+    <color name="token_on_primary">#FFFFFF</color>
+    <color name="token_background">#FFFFFF</color>
+</resources>

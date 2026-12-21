@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -49,17 +51,16 @@ import ng.transporter.network.SessionState
 import ng.transporter.network.SessionStore
 import ng.transporter.onboarding.CodeScreen
 import ng.transporter.onboarding.CreateAccountScreen
-import ng.transporter.onboarding.DoneDriverScreen
-import ng.transporter.onboarding.DoneRiderScreen
 import ng.transporter.onboarding.DriverIdScreen
 import ng.transporter.onboarding.IntroScreen
+import ng.transporter.onboarding.IntroState
 import ng.transporter.onboarding.LoginScreen
 import ng.transporter.onboarding.OnboardingDraft
-import ng.transporter.onboarding.OnboardingValidation
 import ng.transporter.onboarding.PasskeyOfferScreen
 import ng.transporter.onboarding.PrivacyScreen
 import ng.transporter.onboarding.Routes
 import ng.transporter.onboarding.SplashScreen
+import ng.transporter.onboarding.WelcomeScreen
 import ng.transporter.onboarding.YourCarScreen
 import ng.transporter.papers.LicenceScreen
 import ng.transporter.papers.VehiclePapersScreen
@@ -111,9 +112,9 @@ class MainActivity : ComponentActivity() {
 /**
  * One navigation graph for the whole app.
  *
- * Splash -> first launch: intro carousel -> Create account -> email code -> [passkey offer]
- *              -> Done, Rider (Find a trip)  /  driver: ID check -> Your car -> Done, Driver
- *        -> returning, signed out: Login (passkey first, email code fallback)
+ * Splash -> first launch: intro (ride or drive) -> create account -> email code -> [passkey offer]
+ *              -> drivers: ID check -> your car -> the car drives off -> Home
+ *        -> returning, signed out: login (passkey first, email code fallback)
  *        -> signed in: shared dashboard, with rider/driver mode sections
  */
 @Composable
@@ -154,12 +155,23 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
     val pushFade = tween<Float>(durationMillis = TMotion.Duration.slow, easing = Motion.standard)
     val popFade = tween<Float>(durationMillis = (TMotion.Duration.slow * 0.7f).toInt(), easing = Motion.standard)
     val reducedFade = tween<Float>(durationMillis = TMotion.Duration.fast, easing = Motion.standard)
+    val roadFade = tween<Float>(durationMillis = TMotion.Duration.base, easing = Motion.standard)
     val pushEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-        if (reduced) fadeIn(reducedFade) else slideInHorizontally(pushSlide) { it }
+        when {
+            reduced -> fadeIn(reducedFade)
+            fromSplash() -> EnterTransition.None // the splash has already drawn what comes next
+            targetState.destination.route == Routes.RIDER_HOME && initialState.destination.route == Routes.WELCOME ->
+                slideInVertically(pushSlide) { it / 3 } + fadeIn(pushFade)
+            alongTheRoad() || initialState.destination.route == Routes.SPLASH -> fadeIn(roadFade)
+            else -> slideInHorizontally(pushSlide) { it }
+        }
     }
     val pushExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         if (reduced) {
             fadeOut(reducedFade)
+        } else if (alongTheRoad() || initialState.destination.route in Routes.ON_THE_ROAD) {
+            // Stays put underneath while the next one appears over it.
+            fadeOut(roadFade, targetAlpha = 0.99f)
         } else {
             slideOutHorizontally(pushSlide) { -(it * 0.3f).toInt() } + fadeOut(pushFade, targetAlpha = 0.96f)
         }
@@ -167,12 +179,14 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
     val popEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         if (reduced) {
             fadeIn(reducedFade)
+        } else if (alongTheRoad()) {
+            EnterTransition.None
         } else {
             slideInHorizontally(popSlide) { -(it * 0.3f).toInt() } + fadeIn(popFade, initialAlpha = 0.96f)
         }
     }
     val popExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
-        if (reduced) fadeOut(reducedFade) else slideOutHorizontally(popSlide) { it }
+        if (reduced) fadeOut(reducedFade) else if (alongTheRoad()) fadeOut(roadFade) else slideOutHorizontally(popSlide) { it }
     }
 
     NavHost(
@@ -203,16 +217,17 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         // ---- auth ----
         composable(Routes.LOGIN) {
             LoginScreen(
-                onNavigate = { route -> nav.navigate(route) { popUpTo(0) } },
-                onCreateAccount = { nav.navigate(Routes.intro(1)) },
+                // The code screen keeps this one behind it, so "Change email" has somewhere to go.
+                onNavigate = { route ->
+                    if (route == Routes.code(Routes.MODE_LOGIN)) nav.navigate(route) else nav.navigate(route) { popUpTo(0) }
+                },
+                onCreateAccount = { nav.navigate(Routes.intro(IntroState.ROLE_PAGE)) },
             )
         }
         composable(Routes.SIGNUP) {
             CreateAccountScreen(
-                totalSteps = if (draft.role == OnboardingValidation.ROLE_DRIVER) 4 else 3,
                 onBack = { nav.popBackStack() },
                 onPrivacy = { nav.navigate(Routes.PRIVACY) },
-                onLogin = { nav.navigate(Routes.LOGIN) { popUpTo(0) } },
                 onSent = { nav.navigate(Routes.code(Routes.MODE_SIGNUP)) },
             )
         }
@@ -222,7 +237,6 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         composable(Routes.CODE_PATTERN) { entry ->
             CodeScreen(
                 mode = entry.arguments?.getString("mode").orEmpty(),
-                totalSteps = if (draft.role == OnboardingValidation.ROLE_DRIVER) 4 else 3,
                 onNavigate = { route -> nav.navigate(route) { popUpTo(0) } },
                 onBack = { nav.popBackStack() },
             )
@@ -232,11 +246,11 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         }
 
         // ---- role-specific endings ----
-        composable(Routes.DONE_RIDER) {
-            DoneRiderScreen(
-                firstName = draft.firstName(),
-                onFindTrip = { nav.navigate(Routes.RIDER_HOME) { popUpTo(0) } },
-            )
+        composable(Routes.WELCOME) {
+            WelcomeScreen(onHome = {
+                draft.markJoined()
+                nav.navigate(Routes.RIDER_HOME) { popUpTo(0) }
+            })
         }
         composable(Routes.DRIVER_ID) {
             DriverIdScreen(
@@ -248,17 +262,13 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             )
         }
         composable(Routes.DRIVER_CAR) {
-            YourCarScreen(onDone = { nav.navigate(Routes.DONE_DRIVER) })
-        }
-        composable(Routes.DONE_DRIVER) {
-            DoneDriverScreen(onContinue = { nav.navigate(Routes.DRIVER_HOME) { popUpTo(0) } })
+            YourCarScreen(onDone = { nav.navigate(Routes.WELCOME) { popUpTo(0) } })
         }
 
-        // Driver setup for an existing signed-in rider (from the dashboard): a 2-step
-        // flow, not the signup flow's 3/4 -> 4/4. "Do it later" returns to the dashboard.
+        // Driver setup for an existing signed-in rider (from the dashboard).
+        // "Do it later" returns to the dashboard.
         composable(Routes.DRIVER_SETUP_ID) {
             DriverIdScreen(
-                setup = true,
                 onContinue = { nav.navigate(Routes.DRIVER_SETUP_CAR) },
                 onDoLater = { nav.popBackStack() },
                 onOpenUrl = { url ->
@@ -267,15 +277,13 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             )
         }
         composable(Routes.DRIVER_SETUP_CAR) {
-            YourCarScreen(setup = true, onDone = { nav.navigate(Routes.DONE_DRIVER_SETUP) })
-        }
-        composable(Routes.DONE_DRIVER_SETUP) {
-            DoneDriverScreen(setup = true, onContinue = { nav.navigate(Routes.DRIVER_HOME) { popUpTo(0) } })
+            YourCarScreen(onDone = { nav.navigate(Routes.DRIVER_HOME) { popUpTo(0) } })
         }
 
         // ---- dashboard area ----
         composable(Routes.RIDER_HOME) {
             val vm: DashboardViewModel = hiltViewModel()
+            val joined = rememberSaveable { draft.takeJoined() }
             // The location service outlives the on-the-road screen; stop it once no trip is
             // running (the system can end a trip while the driver is elsewhere).
             val home by vm.state.collectAsState()
@@ -309,6 +317,7 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 onOpenRoad = { id -> nav.navigate(Routes.driverTrip(id)) },
                 onOpenDriverRequests = { id -> nav.navigate(Routes.driverRequests(id)) },
                 onOpenRoute = { nav.navigate(it) },
+                joined = joined,
                 vm = vm,
             )
         }
@@ -378,6 +387,15 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             SearchResultsScreen(onBack = { nav.popBackStack() })
         }
         // ---- papers and money ----
+        composable(Routes.DRIVER_IDENTITY) {
+            DriverIdScreen(
+                onContinue = { nav.popBackStack() },
+                onDoLater = { nav.popBackStack() },
+                onOpenUrl = { url ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                },
+            )
+        }
         composable(Routes.DRIVER_LICENCE) { LicenceScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.DRIVER_VEHICLE_PAPERS) { VehiclePapersScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.BANK_ACCOUNT) { BankAccountScreen(onBack = { nav.popBackStack() }) }
@@ -409,3 +427,10 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+/** Moving between two screens that show the same road. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.alongTheRoad(): Boolean =
+    initialState.destination.route in Routes.ON_THE_ROAD && targetState.destination.route in Routes.ON_THE_ROAD
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.fromSplash(): Boolean =
+    initialState.destination.route == Routes.SPLASH && targetState.destination.route in Routes.ON_THE_ROAD

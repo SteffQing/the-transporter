@@ -5,7 +5,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -16,7 +15,6 @@ import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testSession
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -61,16 +59,10 @@ class SplashViewModelTest {
     }
 
     @Test
-    fun staysOnSplash_forTheMinimumShowTime() = runTest(dispatcher) {
+    fun neverWaitsLongerThanReadingTheSession() = runTest(dispatcher) {
         val vm = vm(InMemorySessionStore(), FakeIntroStore())
         val destination = async { vm.destination.first() }
-
-        advanceTimeBy(SplashViewModel.MIN_SHOW_MS - 1)
-        runCurrent()
-        assertFalse(destination.isCompleted)
-
-        advanceTimeBy(1)
-        runCurrent()
+        runCurrent() // no time passes
         assertEquals(Routes.intro(0), destination.await())
     }
 }

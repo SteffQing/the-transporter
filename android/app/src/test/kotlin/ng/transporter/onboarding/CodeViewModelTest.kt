@@ -85,7 +85,6 @@ class CodeViewModelTest {
         api.onVerifyOtp = { throw http401() }
         val vm = vm()
         enterCode(vm, "123456")
-        vm.verify()
         runCurrent()
         assertTrue(vm.state.value.wrongCode)
 
@@ -94,6 +93,19 @@ class CodeViewModelTest {
         assertEquals("123456", vm.state.value.code)
         assertFalse(vm.state.value.wrongCode)
         assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun theSixthDigit_sendsTheCode_onlyOnce() = runTest(dispatcher) {
+        var calls = 0
+        api.onVerifyOtp = { calls++; testSession(role = "rider") }
+        val vm = vm()
+        enterCode(vm)
+        vm.verify()
+        runCurrent()
+        vm.onCode("123456")
+        runCurrent()
+        assertEquals(1, calls)
     }
 
     @Test
@@ -111,7 +123,7 @@ class CodeViewModelTest {
     }
 
     @Test
-    fun verifySignupRider_savesProfileAndConsent_andGoesToPasskeyOfferThenDoneRider() = runTest(dispatcher) {
+    fun verifySignupRider_savesProfileAndConsent_andGoesToPasskeyOfferThenWelcome() = runTest(dispatcher) {
         val session = testSession(role = "rider")
         var verified: VerifyBody? = null
         var updated: UpdateMeBody? = null
@@ -122,14 +134,13 @@ class CodeViewModelTest {
         val vm = vm()
 
         enterCode(vm)
-        vm.verify()
         runCurrent()
 
         assertEquals(VerifyBody("tunde@example.com", "123456"), verified)
         assertEquals(session, sessions.current())
         assertEquals(UpdateMeBody(fullName = "Tunde Masoyinbo", phone = "+2348031234567"), updated)
         assertEquals(listOf(ConsentBody("privacy_notice", "2026-11-14")), consents)
-        assertEquals(Routes.passkeyOffer(Routes.NEXT_DONE_RIDER), vm.navigate.first())
+        assertEquals(Routes.passkeyOffer(Routes.NEXT_WELCOME), vm.navigate.first())
         assertFalse(vm.state.value.loading)
     }
 
@@ -139,7 +150,6 @@ class CodeViewModelTest {
         api.onVerifyOtp = { testSession(role = "driver") }
         val vm = vm()
         enterCode(vm)
-        vm.verify()
         runCurrent()
         assertEquals(Routes.passkeyOffer(Routes.NEXT_DRIVER_ID), vm.navigate.first())
     }
@@ -150,9 +160,8 @@ class CodeViewModelTest {
         api.onPasskeys = { PasskeysResponse(listOf(PasskeyInfo(1, "Pixel"))) }
         val vm = vm()
         enterCode(vm)
-        vm.verify()
         runCurrent()
-        assertEquals(Routes.DONE_RIDER, vm.navigate.first())
+        assertEquals(Routes.WELCOME, vm.navigate.first())
     }
 
     @Test
@@ -163,7 +172,6 @@ class CodeViewModelTest {
         api.onUpdateMe = { updated = true; ng.transporter.testing.testUser() }
         val vm = vm(Routes.MODE_LOGIN)
         enterCode(vm)
-        vm.verify()
         runCurrent()
         assertEquals(Routes.RIDER_HOME, vm.navigate.first())
         assertFalse(updated)
@@ -175,7 +183,6 @@ class CodeViewModelTest {
         api.onPasskeys = { PasskeysResponse(listOf(PasskeyInfo(1, "Pixel"))) }
         val vm = vm(Routes.MODE_LOGIN)
         enterCode(vm)
-        vm.verify()
         runCurrent()
         assertEquals(Routes.DRIVER_HOME, vm.navigate.first())
     }
@@ -185,11 +192,11 @@ class CodeViewModelTest {
         api.onVerifyOtp = { throw http401() }
         val vm = vm()
         enterCode(vm)
-        vm.verify()
         runCurrent()
 
-        assertEquals("Incorrect code, please check and try again.", vm.state.value.error)
+        assertEquals("That code didn't work. Check it and try again.", vm.state.value.error)
         assertTrue(vm.state.value.wrongCode)
+        assertEquals("", vm.state.value.code)
         assertNull(sessions.current())
         assertFalse(vm.state.value.loading)
     }
@@ -199,7 +206,6 @@ class CodeViewModelTest {
         api.onVerifyOtp = { throw IOException("offline") }
         val vm = vm()
         enterCode(vm)
-        vm.verify()
         runCurrent()
 
         assertEquals("No connection. Check your internet and try again.", vm.state.value.error)
@@ -220,7 +226,6 @@ class CodeViewModelTest {
         api.onLegalDocument = { testLegalDocument(version = "2026-12-01") }
         val vm = vm()
         enterCode(vm)
-        vm.verify()
         runCurrent()
 
         assertEquals(
@@ -286,11 +291,10 @@ class CodeViewModelTest {
         api.onAcceptConsent = {}
         val vm = vm()
         enterCode(vm)
-        vm.verify()
         runCurrent()
 
         assertTrue(vm.state.value.signupRetryPending)
-        assertEquals("Your email is verified, but account setup couldn't be completed. Retry setup below.", vm.state.value.error)
+        assertEquals("Your email is verified, but account setup couldn't be completed. Try again below.", vm.state.value.error)
         assertTrue(sessions.current() != null)
         assertEquals(1, updateAttempts)
 
@@ -299,7 +303,7 @@ class CodeViewModelTest {
 
         assertEquals(2, updateAttempts)
         assertFalse(vm.state.value.signupRetryPending)
-        assertEquals(Routes.passkeyOffer(Routes.NEXT_DONE_RIDER), vm.navigate.first())
+        assertEquals(Routes.passkeyOffer(Routes.NEXT_WELCOME), vm.navigate.first())
     }
 
     @Test
@@ -313,7 +317,6 @@ class CodeViewModelTest {
         }
         val vm = vm()
         enterCode(vm)
-        vm.verify()
         runCurrent()
 
         assertTrue(vm.state.value.signupRetryPending)
@@ -324,7 +327,7 @@ class CodeViewModelTest {
 
         assertEquals(2, consentAttempts)
         assertFalse(vm.state.value.signupRetryPending)
-        assertEquals(Routes.passkeyOffer(Routes.NEXT_DONE_RIDER), vm.navigate.first())
+        assertEquals(Routes.passkeyOffer(Routes.NEXT_WELCOME), vm.navigate.first())
     }
 
     private fun http401(): HttpException =

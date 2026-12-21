@@ -1,8 +1,6 @@
 package ng.transporter.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
@@ -26,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,22 +35,21 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-/** Form field from the design core: label above, 52dp pill with Field Fill. */
+/** A white field with its label above and, below, a hint or what is wrong with it. */
 @Composable
 fun AppTextField(
     label: String,
@@ -64,15 +60,17 @@ fun AppTextField(
     error: Boolean = false,
     enabled: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Text,
+    hint: String? = null,
+    problem: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     // Focus ring fades in `fast` (DESIGN.md §3.6); it never animates on page load.
     val borderColor by animateColorAsState(
         targetValue = when {
-            error -> TColor.danger
+            error || problem != null -> TColor.danger
             focused -> TColor.primary
-            else -> Color.Transparent
+            else -> TColor.border
         },
         animationSpec = tween(durationMillis = TMotion.Duration.fast, easing = Motion.standard),
         label = "fieldFocusRing",
@@ -95,9 +93,9 @@ fun AppTextField(
             decorationBox = { inner ->
                 Box(
                     Modifier.fillMaxSize()
-                        .background(TColor.field, RoundedCornerShape(TRadius.pill))
-                        .border(1.5.dp, borderColor, RoundedCornerShape(TRadius.pill))
-                        .padding(horizontal = TSpace.lg),
+                        .background(TColor.background, RoundedCornerShape(TRadius.card))
+                        .border(TSize.outline, borderColor, RoundedCornerShape(TRadius.card))
+                        .padding(horizontal = TSpace.md),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
@@ -107,6 +105,15 @@ fun AppTextField(
                 }
             },
         )
+        val below = problem ?: hint
+        if (below != null) {
+            Text(
+                below,
+                style = TText.caption.copy(color = if (problem != null) TColor.danger else TColor.textMuted),
+                modifier = Modifier.padding(top = TSpace.xxs)
+                    .then(if (problem != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
+            )
+        }
     }
 }
 
@@ -158,44 +165,6 @@ fun OtpInput(code: String, onCodeChange: (String) -> Unit, error: Boolean = fals
     }
 }
 
-/** Bars + "1/3" step counter shown on the signup steps. */
-@Composable
-fun StepProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
-    val reduced = LocalReducedMotion.current
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(0.55f), horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
-            repeat(total) { i ->
-                // The active segment fills over `base` with `standard` (transform-only);
-                // reduced motion jumps straight to the new value.
-                val fill by animateFloatAsState(
-                    targetValue = if (i < current) 1f else 0f,
-                    animationSpec = if (reduced) {
-                        snap<Float>()
-                    } else {
-                        tween<Float>(durationMillis = TMotion.Duration.base, easing = Motion.standard)
-                    },
-                    label = "stepFill$i",
-                )
-                Box(
-                    Modifier.weight(1f).height(4.dp)
-                        .background(TColor.border, RoundedCornerShape(TRadius.pill)),
-                ) {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = fill
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                            }
-                            .background(TColor.primary, RoundedCornerShape(TRadius.pill)),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Text("$current/$total", style = TText.caption)
-    }
-}
-
 /** Round surface button with a chevron, 44dp touch target. */
 @Composable
 fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -218,16 +187,6 @@ fun BackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }
-    }
-}
-
-/** Thin line, "or", thin line. */
-@Composable
-fun OrDivider(modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.weight(1f), color = TColor.border)
-        Text("or", style = TText.caption, modifier = Modifier.padding(horizontal = TSpace.sm))
-        HorizontalDivider(Modifier.weight(1f), color = TColor.border)
     }
 }
 

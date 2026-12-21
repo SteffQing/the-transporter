@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -58,37 +59,31 @@ class OnboardingEntryScreensTest {
     private fun introVm(page: Int? = null, intro: FakeIntroStore = FakeIntroStore(), draft: OnboardingDraft = OnboardingDraft()) =
         IntroViewModel(SavedStateHandle(page?.let { mapOf("page" to it) } ?: emptyMap()), intro, draft)
 
+    private fun showIntro(vm: IntroViewModel, onLogin: () -> Unit = {}, onSignup: () -> Unit = {}) =
+        compose.setContent { TransporterTheme { IntroScreen(onLogin = onLogin, onSignup = onSignup, vm = vm) } }
+
     @Test
-    fun intro_walksThroughAllThreeSlides_andChoosesTheDriverRole() {
+    fun intro_drivesAlongThreePages_andAsksRideOrDriveLast() {
         var signedUp = false
         val draft = OnboardingDraft()
         val intro = FakeIntroStore()
         val vm = introVm(intro = intro, draft = draft)
-        compose.setContent { TransporterTheme { IntroScreen(onLogin = {}, onSignup = { signedUp = true }, vm = vm) } }
+        showIntro(vm, onSignup = { signedUp = true })
 
-        compose.onNodeWithText("Share the Journey").assertExists()
-        compose.onNodeWithText("Find a ride going your way across Nigeria, or fill your empty seats and split the cost").assertExists()
-        compose.onNodeWithText("Continue").assertIsEnabled().performClick()
-
-        waitForText("How do you want to use the app?")
-        compose.onNodeWithText("How do you want to use the app?").assertExists()
-        compose.onNodeWithText("Pick one for now. You can change this later.").assertExists()
-        compose.onNodeWithText("I need a ride").assertExists()
-        compose.onNodeWithText("I'm driving").assertExists()
-        compose.onNodeWithText("ID Check").assertExists()
-        compose.onNodeWithText("Continue").assertIsNotEnabled()
-
-        compose.onNodeWithText("I'm driving").performClick()
-        compose.onNodeWithText("Continue").assertIsEnabled().performClick()
-
-        waitForText("Travel with people you can Trust")
-        compose.onNodeWithText("Travel with people you can Trust").assertExists()
-        compose.onNodeWithText("Verified ID").assertExists()
-        compose.onNodeWithText("Drivers confirm their NIN with a selfie").assertExists()
-        compose.onNodeWithText("Share your trip live").assertExists()
-        compose.onNodeWithText("Loved ones can follow along").assertExists()
+        compose.onNodeWithText("Share the journey").assertExists()
+        compose.onNodeWithText("Continue").performClick()
+        waitForText("Travel with people you can trust")
+        compose.onNodeWithText("Checked drivers").assertExists()
         compose.onNodeWithText("Rated after every trip").assertExists()
-        compose.onNodeWithText("Get started").performClick()
+        compose.onNodeWithText("You get your money back").assertExists()
+        // Live trip sharing isn't built, so nothing may promise it.
+        compose.onNodeWithText("Share your trip live").assertDoesNotExist()
+        compose.onNodeWithText("Continue").performClick()
+
+        waitForText("How will you travel?")
+        compose.onNodeWithText("Get started").assertIsNotEnabled()
+        compose.onNodeWithText("I'm driving").performScrollTo().performClick()
+        compose.onNodeWithText("Get started").assertIsEnabled().performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { signedUp }
         assertEquals("driver", draft.role)
@@ -96,136 +91,78 @@ class OnboardingEntryScreensTest {
     }
 
     @Test
-    fun intro_backArrowReturnsToThePreviousSlide_andLoginLinkWorks() {
+    fun intro_skipGoesToTheQuestion_backReturns_andSignInWorks() {
         var loggedIn = false
-        val vm = introVm(page = 2)
-        compose.setContent { TransporterTheme { IntroScreen(onLogin = { loggedIn = true }, onSignup = {}, vm = vm) } }
-
-        compose.onNodeWithText("Travel with people you can Trust").assertExists()
+        showIntro(introVm(), onLogin = { loggedIn = true })
+        compose.onNodeWithText("Skip").performClick()
+        waitForText("How will you travel?")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Page 3 of 3").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
-
-        waitForText("How do you want to use the app?")
-        compose.onNodeWithText("How do you want to use the app?").assertExists()
-        compose.onNodeWithText("Login").performClick()
-
+        waitForText("Travel with people you can trust")
+        compose.onNodeWithText("I already have an account").performClick()
         compose.waitUntil(timeoutMillis = 3_000) { loggedIn }
     }
 
     @Test
-    fun intro_skipSkipsRemainingSlides_andSignsUpAsRider() {
-        var signedUp = false
-        val draft = OnboardingDraft()
-        val intro = FakeIntroStore()
-        val vm = introVm(intro = intro, draft = draft)
-        compose.setContent { TransporterTheme { IntroScreen(onLogin = {}, onSignup = { signedUp = true }, vm = vm) } }
-
-        compose.onNodeWithText("Skip").performClick()
-
-        compose.waitUntil(timeoutMillis = 3_000) { signedUp }
-        assertTrue(intro.wasSeen)
-        assertEquals("rider", draft.role)
-    }
-
-    @Test
-    fun intro_reducedMotion_stillWalksThroughSlidesAndSignsUp() {
+    fun intro_reducedMotion_stillWalksThrough() {
         val resolver = ApplicationProvider.getApplicationContext<Context>().contentResolver
         Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         try {
             var signedUp = false
-            val draft = OnboardingDraft()
-            val vm = introVm(draft = draft)
-            compose.setContent { TransporterTheme { IntroScreen(onLogin = {}, onSignup = { signedUp = true }, vm = vm) } }
-
-            compose.onNodeWithText("Share the Journey").assertExists()
+            showIntro(introVm(), onSignup = { signedUp = true })
             compose.onNodeWithText("Continue").performClick()
-
-            waitForText("How do you want to use the app?")
-            compose.onNodeWithText("How do you want to use the app?").assertExists()
-            compose.onNodeWithText("I'm driving").performClick()
+            waitForText("Travel with people you can trust")
             compose.onNodeWithText("Continue").performClick()
-
-            waitForText("Travel with people you can Trust")
-            compose.onNodeWithText("Travel with people you can Trust").assertExists()
+            waitForText("I need a ride")
+            compose.onNodeWithText("I need a ride").performScrollTo().performClick()
             compose.onNodeWithText("Get started").performClick()
-
             compose.waitUntil(timeoutMillis = 3_000) { signedUp }
-            assertEquals("driver", draft.role)
         } finally {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         }
     }
 
-    // ---- Create account (design 18 without password) ----
+    // ---- Create account ----
+
+    private fun showCreate(vm: CreateAccountViewModel, onBack: () -> Unit = {}, onPrivacy: () -> Unit = {}, onSent: () -> Unit = {}) =
+        compose.setContent { TransporterTheme { CreateAccountScreen(onBack = onBack, onPrivacy = onPrivacy, onSent = onSent, vm = vm) } }
 
     @Test
-    fun createAccount_showsEverySection_andLinksWork() {
+    fun createAccount_saysWhatIsWrong_onlyAfterTryingToGoOn() {
         var back = false
         var privacy = false
-        var login = false
-        val vm = CreateAccountViewModel(FakeTransporterApi(), OnboardingDraft())
-        compose.setContent {
-            TransporterTheme {
-                CreateAccountScreen(
-                    totalSteps = 3,
-                    onBack = { back = true },
-                    onPrivacy = { privacy = true },
-                    onLogin = { login = true },
-                    onSent = {},
-                    vm = vm,
-                )
-            }
-        }
+        showCreate(CreateAccountViewModel(FakeTransporterApi(), OnboardingDraft()), { back = true }, { privacy = true })
 
-        compose.onNodeWithText("Create Your Account").assertExists()
-        compose.onNodeWithText("It takes a minute. We'll email you a code to confirm it's you.").assertExists()
-        compose.onNodeWithText("Full name").assertExists()
-        compose.onNodeWithText("Email address").assertExists()
-        compose.onNodeWithText("We'll send your code here").assertExists()
-        compose.onNodeWithText("Phone number (+234)").assertExists()
-        compose.onNodeWithText("Privacy Policy").assertExists()
-        compose.onNodeWithText("1/3").assertExists()
-        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        compose.onNodeWithText("Create your account").assertExists()
+        compose.onNodeWithText("As it is on your ID").assertExists()
+        compose.onNodeWithText("Enter your full name.").assertDoesNotExist()
+        compose.onNodeWithText("Email me a code").performClick()
+        waitForText("Enter your full name.")
+        compose.onNodeWithText("Enter an email like tunde@example.com.").assertExists()
+        compose.onNodeWithText("Enter a Nigerian number like 0803 123 4567.").assertExists()
+        compose.onNodeWithTag("field:Full name").performTextInput("Tunde Bakare")
+        compose.onNodeWithText("Enter your full name.").assertDoesNotExist()
 
-        compose.onNodeWithText("Privacy Policy").performClick()
+        compose.onNodeWithText("Privacy Policy").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Login").performClick()
-
         assertTrue(privacy)
         assertTrue(back)
-        assertTrue(login)
     }
 
     @Test
-    fun createAccount_forDrivers_showsFourSteps() {
-        val draft = OnboardingDraft().apply { role = "driver" }
-        val vm = CreateAccountViewModel(FakeTransporterApi(), draft)
-        compose.setContent {
-            TransporterTheme {
-                CreateAccountScreen(totalSteps = 4, onBack = {}, onPrivacy = {}, onLogin = {}, onSent = {}, vm = vm)
-            }
-        }
-        compose.onNodeWithText("1/4").assertExists()
-    }
-
-    @Test
-    fun createAccount_validDetails_enableContinue_andSendTheCode() {
+    fun createAccount_validDetails_sendTheCode() {
         val api = FakeTransporterApi()
         var sentTo: EmailBody? = null
         api.onRequestOtp = { sentTo = it }
         val draft = OnboardingDraft()
         var advanced = false
-        val vm = CreateAccountViewModel(api, draft)
-        compose.setContent {
-            TransporterTheme {
-                CreateAccountScreen(totalSteps = 3, onBack = {}, onPrivacy = {}, onLogin = {}, onSent = { advanced = true }, vm = vm)
-            }
-        }
+        showCreate(CreateAccountViewModel(api, draft), onSent = { advanced = true })
 
         compose.onNodeWithTag("field:Full name").performTextInput("Tunde Masoyinbo")
         compose.onNodeWithTag("field:Email address").performTextInput("tunde@example.com")
-        compose.onNodeWithText("Continue").assertIsNotEnabled() // phone still missing
-        compose.onNodeWithTag("field:Phone number (+234)").performTextInput("0803 123 4567")
-        compose.onNodeWithText("Continue").assertIsEnabled().performClick()
+        compose.onNodeWithTag("field:Phone number").performTextInput("0803 123 4567")
+        compose.onNodeWithText("Email me a code").performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { advanced }
         assertEquals(EmailBody("tunde@example.com"), sentTo)
@@ -237,17 +174,11 @@ class OnboardingEntryScreensTest {
     fun createAccount_apiFailure_showsMessage() {
         val api = FakeTransporterApi()
         api.onRequestOtp = { throw IOException("offline") }
-        val vm = CreateAccountViewModel(api, OnboardingDraft())
-        compose.setContent {
-            TransporterTheme {
-                CreateAccountScreen(totalSteps = 3, onBack = {}, onPrivacy = {}, onLogin = {}, onSent = {}, vm = vm)
-            }
-        }
+        showCreate(CreateAccountViewModel(api, OnboardingDraft()))
         compose.onNodeWithTag("field:Full name").performTextInput("Tunde Masoyinbo")
         compose.onNodeWithTag("field:Email address").performTextInput("tunde@example.com")
-        compose.onNodeWithTag("field:Phone number (+234)").performTextInput("0803 123 4567")
-        compose.onNodeWithText("Continue").performClick()
-
+        compose.onNodeWithTag("field:Phone number").performTextInput("0803 123 4567")
+        compose.onNodeWithText("Email me a code").performClick()
         waitForText("No connection. Check your internet and try again.")
     }
 
@@ -279,10 +210,9 @@ class OnboardingEntryScreensTest {
         var route: String? = null
         compose.setContent { TransporterTheme { LoginScreen(onNavigate = { route = it }, onCreateAccount = {}, vm = vm) } }
 
-        compose.onNodeWithText("Welcome Back").assertExists()
-        compose.onNodeWithText("Sign in to continue").assertExists()
+        compose.onNodeWithText("Welcome back").assertExists()
         compose.onNodeWithText("Email me a code").assertIsNotEnabled()
-        compose.onNodeWithText("Sign in with passkey").performClick()
+        compose.onNodeWithText("Sign in with a passkey").performScrollTo().performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { route != null }
         assertEquals(Routes.RIDER_HOME, route)
@@ -303,14 +233,14 @@ class OnboardingEntryScreensTest {
         }
 
         compose.onNodeWithTag("field:Email address").performTextInput("tunde@example.com")
-        compose.onNodeWithText("Email me a code").assertIsEnabled().performClick()
+        compose.onNodeWithText("Email me a code").performScrollTo().assertIsEnabled().performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { route != null }
         assertEquals(Routes.code(Routes.MODE_LOGIN), route)
         assertEquals(EmailBody("tunde@example.com"), sentTo)
         assertEquals("tunde@example.com", draft.email)
 
-        compose.onNodeWithText("Create an account").performClick()
+        compose.onNodeWithText("New here? Create an account").performClick()
         assertTrue(created)
     }
 
@@ -322,7 +252,7 @@ class OnboardingEntryScreensTest {
         val vm = LoginViewModel(api, InMemorySessionStore(), passkeys, OnboardingDraft())
         compose.setContent { TransporterTheme { LoginScreen(onNavigate = {}, onCreateAccount = {}, vm = vm) } }
 
-        compose.onNodeWithText("Sign in with passkey").performClick()
+        compose.onNodeWithText("Sign in with a passkey").performScrollTo().performClick()
 
         waitForText("No passkey on this phone yet.")
     }
@@ -336,15 +266,15 @@ class OnboardingEntryScreensTest {
         passkeys = FakePasskeys(FakeTransporterApi())
         passkeys.onCreate = { true }
         var route: String? = null
-        val vm = PasskeyOfferViewModel(SavedStateHandle(mapOf("next" to Routes.NEXT_DONE_RIDER)), passkeys)
+        val vm = PasskeyOfferViewModel(SavedStateHandle(mapOf("next" to Routes.NEXT_WELCOME)), passkeys)
         compose.setContent { TransporterTheme { PasskeyOfferScreen(onNavigate = { route = it }, vm = vm) } }
 
         compose.onNodeWithText("Sign in faster next time").assertExists()
-        compose.onNodeWithText("Use your fingerprint, face or screen lock with a passkey. No code to wait for.").assertExists()
-        compose.onNodeWithText("Add passkey").performClick()
+        compose.onNodeWithText("Use your fingerprint, face or screen lock instead of waiting for a code.").assertExists()
+        compose.onNodeWithText("Create a passkey").performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { route != null }
-        assertEquals(Routes.DONE_RIDER, route)
+        assertEquals(Routes.WELCOME, route)
     }
 
     @Test
@@ -365,40 +295,24 @@ class OnboardingEntryScreensTest {
         passkeys = FakePasskeys(FakeTransporterApi())
         passkeys.onCreate = { throw PasskeyException("Passkey not supported here") }
         var route: String? = null
-        val vm = PasskeyOfferViewModel(SavedStateHandle(mapOf("next" to Routes.NEXT_DONE_RIDER)), passkeys)
+        val vm = PasskeyOfferViewModel(SavedStateHandle(mapOf("next" to Routes.NEXT_WELCOME)), passkeys)
         compose.setContent { TransporterTheme { PasskeyOfferScreen(onNavigate = { route = it }, vm = vm) } }
 
-        compose.onNodeWithText("Add passkey").performClick()
+        compose.onNodeWithText("Create a passkey").performClick()
         waitForText("Passkey not supported here")
         compose.onNodeWithText("Not now").performClick()
 
         compose.waitUntil(timeoutMillis = 3_000) { route != null }
-        assertEquals(Routes.DONE_RIDER, route)
+        assertEquals(Routes.WELCOME, route)
     }
 
-    // ---- Done screens ----
+    // ---- into Home ----
 
     @Test
-    fun doneRider_showsNameAndCopy_andFindTripClicks() {
-        var clicked = false
-        compose.setContent { TransporterTheme { DoneRiderScreen(firstName = "Tunde", onFindTrip = { clicked = true }) } }
-
-        compose.onNodeWithText("Done, Rider!").assertExists()
-        compose.onNodeWithText("You are all set, Tunde. Find a seat on a trip someone is already taking.").assertExists()
-        compose.onNodeWithText("3/3").assertExists()
-        compose.onNodeWithText("Find a trip").performClick()
-        assertTrue(clicked)
-    }
-
-    @Test
-    fun doneDriver_showsCopy_andContinueClicks() {
-        var clicked = false
-        compose.setContent { TransporterTheme { DoneDriverScreen(onContinue = { clicked = true }) } }
-
-        compose.onNodeWithText("Done, Driver!").assertExists()
-        compose.onNodeWithText("You're ready to post your first trip.").assertExists()
-        compose.onNodeWithText("4/4").assertExists()
-        compose.onNodeWithText("Continue").performClick()
-        assertTrue(clicked)
+    fun theCarDrivesOff_andHomeFollowsByItself() {
+        var home = false
+        compose.setContent { TransporterTheme { WelcomeScreen(onHome = { home = true }) } }
+        compose.waitUntil(timeoutMillis = 4_000) { home }
+        compose.onNodeWithText("Done, Rider!").assertDoesNotExist()
     }
 }

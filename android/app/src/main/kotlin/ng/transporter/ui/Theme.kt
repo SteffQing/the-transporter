@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -217,6 +218,31 @@ fun RaisedButton(
             }
         }
     }
+}
+
+/** The second choice next to a [RaisedButton]: soft blue, same width. */
+@Composable
+fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false) {
+    val active = enabled && !loading
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(TRadius.raised)).background(TColor.skyTint)
+            .clickable(enabled = active, role = Role.Button, onClick = onClick)
+            .heightIn(min = TTouch.primaryButton).padding(horizontal = TSpace.md, vertical = TSpace.xs),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) CircularProgressIndicator(Modifier.size(TSize.iconMedium), strokeWidth = TSize.outline, color = TColor.primary)
+        else Text(text, style = TText.bodyStrong.copy(color = if (enabled) TColor.primaryDeep else TColor.disabledText))
+    }
+}
+
+/** A choice that is only words: "Not now", "Do it later". */
+@Composable
+fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Box(
+        modifier.clip(RoundedCornerShape(TRadius.button)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = TTouch.min).padding(horizontal = TSpace.sm),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = TText.bodyStrong.copy(color = if (enabled) TColor.primaryDeep else TColor.disabledText)) }
 }
 
 /** White with a blue outline, pill shape, same height as the primary button. */

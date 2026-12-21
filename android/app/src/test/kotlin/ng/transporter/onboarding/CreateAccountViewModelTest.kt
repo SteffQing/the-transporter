@@ -126,12 +126,18 @@ class CreateAccountViewModelTest {
         val vm = vm()
         advanceUntilIdle()
         vm.onFullName("Tunde")
-        vm.onEmail("tunde@example.com")
+        vm.onEmail("tunde@example")
+        assertNull(vm.state.value.emailProblem) // not while they are still typing
 
         vm.continueWithEmail()
         advanceUntilIdle()
 
         assertFalse(called)
+        assertNull(vm.state.value.nameProblem)
+        assertEquals("Enter an email like tunde@example.com.", vm.state.value.emailProblem)
+        assertEquals("Enter a Nigerian number like 0803 123 4567.", vm.state.value.phoneProblem)
+        vm.onPhone("0803 123 4567")
+        assertNull(vm.state.value.phoneProblem)
     }
 
     @Test

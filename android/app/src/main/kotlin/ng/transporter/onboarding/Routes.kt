@@ -16,15 +16,13 @@ object Routes {
     const val MODE_LOGIN = "login"
     const val PASSKEY_OFFER_PATTERN = "passkey-offer/{next}"
     fun passkeyOffer(next: String) = "passkey-offer/$next"
-    const val DONE_RIDER = "done/rider"
     const val DRIVER_ID = "driver/id"
     const val DRIVER_CAR = "driver/car"
-    const val DONE_DRIVER = "done/driver"
+    const val WELCOME = "welcome"
     // Driver setup started from the dashboard by an existing signed-in rider
-    // (a 2-step flow, separate from the 4-step signup flow above).
+    // (the same two screens, which then return to Home).
     const val DRIVER_SETUP_ID = "driver/setup/id"
     const val DRIVER_SETUP_CAR = "driver/setup/car"
-    const val DONE_DRIVER_SETUP = "done/driver/setup"
     const val RIDER_HOME = "rider/home"
     // Place search, shared by riders and drivers. It hands both places back to Home.
     const val PLACES_PATTERN =
@@ -68,6 +66,7 @@ object Routes {
         "&date=$date&seats=$seats"
 
     // Opened from Profile and from the driver's checklist on Home.
+    const val DRIVER_IDENTITY = "account/id"
     const val DRIVER_LICENCE = "account/licence"
     const val DRIVER_VEHICLE_PAPERS = "account/vehicle-papers"
     const val BANK_ACCOUNT = "account/bank"
@@ -78,14 +77,19 @@ object Routes {
     fun driverTrip(id: String) = "driver/trip/${enc(id)}"
 
     // What comes after email verification (and after the optional passkey offer).
-    const val NEXT_DONE_RIDER = "done_rider"
+    const val NEXT_WELCOME = "welcome"
     const val NEXT_DRIVER_ID = "driver_id"
     const val NEXT_RIDER_HOME = "rider_home"
     const val NEXT_DRIVER_HOME = "driver_home"
 
+    /** Screens that share the road: they fade into each other so the road stays still. */
+    val ON_THE_ROAD = setOf(
+        SPLASH, INTRO_PATTERN, LOGIN, SIGNUP, CODE_PATTERN, PASSKEY_OFFER_PATTERN, DRIVER_ID, DRIVER_CAR, WELCOME, DRIVER_SETUP_ID, DRIVER_SETUP_CAR,
+    )
+
     /** Final route for a post-auth destination key. */
     fun destination(next: String): String = when (next) {
-        NEXT_DONE_RIDER -> DONE_RIDER
+        NEXT_WELCOME -> WELCOME
         NEXT_DRIVER_ID -> DRIVER_ID
         NEXT_DRIVER_HOME -> DRIVER_HOME
         else -> RIDER_HOME

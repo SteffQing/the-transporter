@@ -44,16 +44,6 @@ class ValidationTest {
     }
 
     @Test
-    fun seats_oneThroughFourteen() {
-        assertTrue(OnboardingValidation.isValidSeats(1))
-        assertTrue(OnboardingValidation.isValidSeats(4))
-        assertTrue(OnboardingValidation.isValidSeats(14))
-        assertFalse(OnboardingValidation.isValidSeats(0))
-        assertFalse(OnboardingValidation.isValidSeats(15))
-        assertFalse(OnboardingValidation.isValidSeats(null))
-    }
-
-    @Test
     fun firstName_usesFirstWord_andFallsBackToThere() {
         assertEquals("Tunde", OnboardingValidation.firstName("Tunde Masoyinbo"))
         assertEquals("Ada", OnboardingValidation.firstName("  Ada  "))
@@ -78,7 +68,7 @@ class ValidationTest {
 
     @Test
     fun destination_mapsEveryPostAuthKey() {
-        assertEquals(Routes.DONE_RIDER, Routes.destination(Routes.NEXT_DONE_RIDER))
+        assertEquals(Routes.WELCOME, Routes.destination(Routes.NEXT_WELCOME))
         assertEquals(Routes.DRIVER_ID, Routes.destination(Routes.NEXT_DRIVER_ID))
         assertEquals(Routes.RIDER_HOME, Routes.destination(Routes.NEXT_RIDER_HOME))
         assertEquals(Routes.DRIVER_HOME, Routes.destination(Routes.NEXT_DRIVER_HOME))
@@ -100,5 +90,14 @@ class ValidationTest {
         assertFalse(store.seen())
         store.markSeen()
         assertTrue(store.seen())
+    }
+
+    @Test
+    fun justJoined_isSaidOnce() {
+        val draft = OnboardingDraft()
+        assertFalse(draft.takeJoined())
+        draft.markJoined()
+        assertTrue(draft.takeJoined())
+        assertFalse(draft.takeJoined())
     }
 }

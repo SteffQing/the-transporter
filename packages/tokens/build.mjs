@@ -69,6 +69,19 @@ css.push("}", "");
 mkdirSync(resolve(here, "dist"), { recursive: true });
 writeFileSync(resolve(here, "dist/tokens.css"), css.join("\n"));
 
+// ---------- Android resources ----------
+// The system draws the splash before any Kotlin runs, so its colours have to be resources.
+const androidRes = resolve(here, "../../android/app/src/main/res/values");
+mkdirSync(androidRes, { recursive: true });
+writeFileSync(resolve(androidRes, "tokens.xml"), [
+  `<?xml version="1.0" encoding="utf-8"?>`,
+  `<!-- ${banner} -->`,
+  "<resources>",
+  ...["primary", "onPrimary", "background"].map((k) => `    <color name="token_${kebab(k).replace(/-/g, "_")}">${allColors[k]}</color>`),
+  "</resources>",
+  "",
+].join("\n"));
+
 // ---------- TypeScript ----------
 // The motion block is written by hand so every token carries its one-line use
 // comment; values are JSON literals (numbers, numeric bezier arrays, spring object).

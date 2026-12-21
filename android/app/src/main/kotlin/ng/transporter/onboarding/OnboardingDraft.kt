@@ -30,8 +30,6 @@ object OnboardingValidation {
         }
     }
 
-    fun isValidSeats(seats: Int?): Boolean = seats != null && seats in 1..14
-
     fun firstName(fullName: String): String =
         fullName.trim().split(Regex("\\s+")).firstOrNull()?.takeIf { it.isNotBlank() } ?: "there"
 }
@@ -44,6 +42,11 @@ class OnboardingDraft @Inject constructor() {
     var phone: String = ""
     var email: String = ""
     var privacyVersion: String? = null
+
+    /** They joined a moment ago, so Home says welcome instead of good morning. Asking clears it. */
+    private var joined = false
+    fun markJoined() { joined = true }
+    fun takeJoined(): Boolean = joined.also { joined = false }
 
     fun firstName(): String = OnboardingValidation.firstName(fullName)
 

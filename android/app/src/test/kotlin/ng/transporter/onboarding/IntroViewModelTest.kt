@@ -48,20 +48,21 @@ class IntroViewModelTest {
     }
 
     @Test
-    fun roleSlide_requiresAChoiceBeforeContinue() {
-        val vm = vm(page = 1)
+    fun theLastPage_needsARideOrDriveChoice() = runTest(dispatcher) {
+        val vm = vm(page = 2)
+        assertEquals("Get started", vm.state.value.primaryLabel)
         assertFalse(vm.state.value.canContinue)
-
         vm.next()
-        assertEquals(1, vm.state.value.page)
+        advanceUntilIdle()
+        assertFalse(intro.wasSeen)
 
         vm.selectRole("driver")
         assertTrue(vm.state.value.canContinue)
-        assertEquals("driver", vm.state.value.role)
-
         vm.next()
-        assertEquals(2, vm.state.value.page)
-        assertEquals("Get started", vm.state.value.primaryLabel)
+        advanceUntilIdle()
+        assertTrue(intro.wasSeen)
+        assertEquals("driver", draft.role)
+        vm.signup.first()
     }
 
     @Test
@@ -77,48 +78,25 @@ class IntroViewModelTest {
     }
 
     @Test
-    fun skip_marksIntroSeen_defaultsToRider_andSignsUp() = runTest(dispatcher) {
+    fun skip_goesToTheOneQuestion() {
         val vm = vm()
         vm.skip()
-        advanceUntilIdle()
-
-        assertTrue(intro.wasSeen)
-        assertEquals("rider", draft.role)
-        vm.signup.first()
+        assertEquals(2, vm.state.value.page)
+        assertFalse(intro.wasSeen)
     }
 
     @Test
-    fun skip_keepsAChosenRole() = runTest(dispatcher) {
-        val vm = vm(page = 1)
-        vm.selectRole("driver")
-        vm.skip()
-        advanceUntilIdle()
-
-        assertEquals("driver", draft.role)
-        vm.signup.first()
-    }
-
-    @Test
-    fun trustSlide_getStarted_marksIntroSeen_storesRole_andSignsUp() = runTest(dispatcher) {
-        val vm = vm(page = 1)
-        vm.selectRole("driver")
-        vm.next()
-        vm.next()
-        advanceUntilIdle()
-
+    fun signingInInstead_countsAsSeen() {
+        vm().signIn()
         assertTrue(intro.wasSeen)
-        assertEquals("driver", draft.role)
-        vm.signup.first()
     }
 
     @Test
     fun riderPath_setsRiderRole() = runTest(dispatcher) {
-        val vm = vm(page = 1)
+        val vm = vm(page = 2)
         vm.selectRole("rider")
         vm.next()
-        vm.next()
         advanceUntilIdle()
-
         assertEquals("rider", draft.role)
         vm.signup.first()
     }

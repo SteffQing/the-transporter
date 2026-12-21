@@ -12,6 +12,7 @@ import ng.transporter.network.ApplyBody
 import ng.transporter.network.RefreshBody
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
+import ng.transporter.testing.apiError
 import ng.transporter.testing.testSession
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,33 +46,62 @@ class YourCarViewModelTest {
         onModel(" Corolla ")
         onColor(" Silver ")
         onPlate("abc123")
-        onSeats("4")
     }
 
     @Test
-    fun plate_isUppercased_andSeatsKeepDigitsOnly() {
-        val vm = vm()
-        vm.onPlate("abc-123")
-        assertEquals("ABC-123", vm.state.value.plate)
-        vm.onSeats("4a5")
-        assertEquals("45", vm.state.value.seats)
-    }
-
-    @Test
-    fun continueNeedsMakeModelPlateAndSeatsOneToFourteen() {
+    fun plate_isUppercased_andTheRestIsNeeded() {
         val vm = vm()
         assertFalse(vm.state.value.canContinue)
         vm.fillValid()
-        assertTrue(vm.state.value.canContinue)
-
-        vm.onSeats("0")
-        assertFalse(vm.state.value.canContinue)
-        vm.onSeats("15")
-        assertFalse(vm.state.value.canContinue)
-        vm.onSeats("14")
+        assertEquals("ABC123", vm.state.value.plate)
         assertTrue(vm.state.value.canContinue)
         vm.onPlate("  ")
         assertFalse(vm.state.value.canContinue)
+    }
+
+    @Test
+    fun seats_startFull_andStopAtTheLimitOfTheType() {
+        val vm = vm()
+        assertEquals(4, vm.state.value.seats)
+        vm.onSeats(5)
+        assertEquals(4, vm.state.value.seats)
+        listOf(VehicleType.SUV to 7, VehicleType.MINIBUS to 18, VehicleType.BUS to 60).forEach { (type, seats) ->
+            vm.onType(type)
+            assertEquals(seats, vm.state.value.seats)
+        }
+        vm.onSeats(0)
+        assertEquals(1, vm.state.value.seats)
+        vm.onType(VehicleType.BUS) // tapping the same one again keeps the seats
+        assertEquals(1, vm.state.value.seats)
+        vm.onType(VehicleType.CAR)
+        assertEquals(4, vm.state.value.seats)
+    }
+
+    @Test
+    fun anOlderServer_getsTheFormWithoutTheType() = runTest(dispatcher) {
+        val sent = mutableListOf<ApplyBody>()
+        api.onApplyAsDriver = {
+            sent += it
+            if (it.vehicleType != null) throw apiError(400, "invalid JSON body: json: unknown field vehicle_type")
+        }
+        val vm = vm()
+        vm.fillValid()
+        vm.submit()
+        runCurrent()
+        assertEquals(listOf("car", null), sent.map { it.vehicleType })
+        assertNull(vm.state.value.error)
+        vm.done.first()
+    }
+
+    @Test
+    fun aRefusal_isShownInTheServersWords() = runTest(dispatcher) {
+        api.onApplyAsDriver = { throw apiError(400, "a car carries at most 4 passengers") }
+        val vm = vm()
+        vm.fillValid()
+        vm.submit()
+        runCurrent()
+        assertEquals("a car carries at most 4 passengers", vm.state.value.error)
+        assertFalse(vm.state.value.loading)
     }
 
     @Test
@@ -87,7 +117,7 @@ class YourCarViewModelTest {
         runCurrent()
 
         assertEquals(
-            ApplyBody(vehicleMake = "Toyota", vehicleModel = "Corolla", vehicleColor = "Silver", plateNumber = "ABC123", seats = 4),
+            ApplyBody(vehicleMake = "Toyota", vehicleModel = "Corolla", vehicleColor = "Silver", plateNumber = "ABC123", seats = 4, vehicleType = "car"),
             applyBody,
         )
         assertEquals(RefreshBody("refresh-1"), refreshed)

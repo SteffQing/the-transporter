@@ -1,120 +1,93 @@
 package ng.transporter.onboarding
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ng.transporter.ui.BackButton
-import ng.transporter.ui.EnvelopeArt
-import ng.transporter.ui.ErrorText
+import ng.transporter.ui.Art
+import ng.transporter.ui.ArtImage
 import ng.transporter.ui.OtpInput
-import ng.transporter.ui.PrimaryButton
-import ng.transporter.ui.ScreenColumn
-import ng.transporter.ui.StepProgress
+import ng.transporter.ui.ROAD_END
+import ng.transporter.ui.RaisedButton
+import ng.transporter.ui.RoadScreen
 import ng.transporter.ui.TColor
-import ng.transporter.ui.TSpace
+import ng.transporter.ui.TSize
 import ng.transporter.ui.TText
+import ng.transporter.ui.TType
+import ng.transporter.ui.TextAction
 
-/** Step 2 of signup (and the code step for login): design export 19 + Frame 159. */
+/** The 6-digit code, for joining and for signing in. The sixth digit sends it. */
 @Composable
-fun CodeScreen(
-    mode: String,
-    totalSteps: Int,
-    onNavigate: (String) -> Unit,
-    onBack: () -> Unit,
-    vm: CodeViewModel = hiltViewModel(),
-) {
+fun CodeScreen(mode: String, onNavigate: (String) -> Unit, onBack: () -> Unit, vm: CodeViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
-    val email = vm.email
     LaunchedEffect(Unit) { vm.navigate.collect(onNavigate) }
 
-    ScreenColumn(Modifier.verticalScroll(rememberScrollState())) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.md)) {
-            BackButton(onBack)
-            if (mode == Routes.MODE_SIGNUP && !s.signupRetryPending) {
-                StepProgress(current = 2, total = totalSteps, modifier = Modifier.weight(1f))
+    RoadScreen(
+        onBack = onBack,
+        position = if (mode == Routes.MODE_LOGIN) LOGIN_POSITION else ROAD_END,
+        centred = true,
+        footer = {
+            when {
+                s.signupRetryPending -> RaisedButton("Try again", { vm.retrySignupSetup() }, loading = s.loading)
+                // Only a lost connection leaves a full code waiting.
+                s.canVerify && s.error != null -> RaisedButton("Try again", { vm.verify() })
             }
-        }
-        Spacer(Modifier.height(TSpace.lg))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { EnvelopeArt() }
-        Spacer(Modifier.height(TSpace.sm))
+        },
+    ) {
+        ArtImage(Art.Mail, Modifier.width(TSize.launchArtWidth).height(TSize.launchArtHeight))
         Text(
-            if (s.signupRetryPending) "Finish Setting Up" else "Check Your Email",
-            style = TText.heading,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+            if (s.signupRetryPending) "Nearly there" else "Check your email",
+            style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() },
         )
         Text(
             buildAnnotatedString {
                 if (s.signupRetryPending) {
-                    append("Your email address is verified. We still need to save your profile and privacy consent.")
+                    append("Your email is confirmed. We still need to save your details.")
                 } else {
-                    append("Enter the 6-digit code we sent to ")
-                    withStyle(SpanStyle(fontWeight = FontWeight(600), color = TColor.text)) { append(email) }
+                    append("Enter the 6 digits we sent to ")
+                    withStyle(SpanStyle(fontWeight = TType.bodyStrong.weight, color = TColor.text)) { append(vm.email) }
                 }
             },
-            style = TText.body.copy(color = TColor.textMuted),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+            style = TText.body.copy(color = TColor.textMuted), textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(TSpace.sm))
-        if (!s.signupRetryPending) {
-            OtpInput(s.code, vm::onCode, error = s.wrongCode)
+        if (!s.signupRetryPending) OtpInput(s.code, vm::onCode, error = s.wrongCode)
+        s.error?.let {
             Text(
-                "Didn't receive the email? Check your spam folder",
-                style = TText.caption,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                it, style = TText.bodyStrong.copy(color = TColor.danger), textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (s.secondsLeft > 0) {
-                    Text(
-                        "Resend code in ${formatCountdown(s.secondsLeft)}",
-                        style = TText.body.copy(color = TColor.textMuted),
-                    )
-                } else {
-                    TextButton(onClick = vm::resend, enabled = s.canResend) {
-                        Text("Resend code", style = TText.bodyStrong.copy(color = TColor.primary))
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Wrong email address?", style = TText.caption)
-                TextButton(onClick = onBack) {
-                    Text("Change it", style = TText.bodyStrong.copy(color = TColor.primary))
-                }
-            }
         }
-        ErrorText(s.error)
-        Spacer(Modifier.height(TSpace.lg))
-        if (s.signupRetryPending) {
-            PrimaryButton("Retry account setup", vm::retrySignupSetup, loading = s.loading)
-        } else {
-            PrimaryButton("Verify your Email", vm::verify, loading = s.loading, enabled = s.canVerify)
+        if (s.loading && !s.signupRetryPending) {
+            CircularProgressIndicator(
+                Modifier.size(TSize.navIcon).semantics { contentDescription = "Checking your code" },
+                strokeWidth = TSize.outline, color = TColor.primary,
+            )
+        }
+        if (!s.signupRetryPending) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (s.secondsLeft > 0) Text("Send again in ${formatCountdown(s.secondsLeft)}", style = TText.caption)
+                else TextAction("Send again", { vm.resend() }, enabled = s.canResend)
+                TextAction("Change email", onBack)
+            }
+            Text("Can't see it? Look in your spam folder.", style = TText.caption, textAlign = TextAlign.Center)
         }
     }
 }

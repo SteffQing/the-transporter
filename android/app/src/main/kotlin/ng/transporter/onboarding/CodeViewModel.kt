@@ -31,8 +31,10 @@ data class CodeState(
     val wrongCode: Boolean = false,
     val secondsLeft: Int = RESEND_SECONDS,
     val signupRetryPending: Boolean = false,
+    /** The code was right: nothing may send it again while the next screen opens. */
+    val accepted: Boolean = false,
 ) {
-    val canVerify: Boolean get() = code.length == 6 && !loading && !signupRetryPending
+    val canVerify: Boolean get() = code.length == 6 && !loading && !signupRetryPending && !accepted
     val canResend: Boolean get() = secondsLeft == 0 && !loading && !signupRetryPending
 
     companion object {
@@ -76,6 +78,8 @@ class CodeViewModel @Inject constructor(
         if (_state.value.signupRetryPending) return
         val digits = value.filter(Char::isDigit).take(6)
         _state.update { it.copy(code = digits, error = null, wrongCode = false) }
+        // The sixth digit is as clear as any button.
+        verify()
     }
 
     fun verify() = viewModelScope.launch {
@@ -98,12 +102,12 @@ class CodeViewModel @Inject constructor(
                 _state.update {
                     it.copy(
                         signupRetryPending = true,
-                        error = "Your email is verified, but account setup couldn't be completed. Retry setup below.",
+                        error = "Your email is verified, but account setup couldn't be completed. Try again below.",
                     )
                 }
             } else if (e is HttpException && e.code() == 401) {
                 _state.update {
-                    it.copy(error = "Incorrect code, please check and try again.", wrongCode = true)
+                    it.copy(code = "", error = "That code didn't work. Check it and try again.", wrongCode = true)
                 }
             } else {
                 _state.update { it.copy(error = e.userMessage()) }
@@ -144,11 +148,12 @@ class CodeViewModel @Inject constructor(
     private suspend fun navigateAfterAuth(session: Session) {
         val next = when {
             mode == Routes.MODE_SIGNUP && draft.role == OnboardingValidation.ROLE_DRIVER -> Routes.NEXT_DRIVER_ID
-            mode == Routes.MODE_SIGNUP -> Routes.NEXT_DONE_RIDER
+            mode == Routes.MODE_SIGNUP -> Routes.NEXT_WELCOME
             session.role == OnboardingValidation.ROLE_DRIVER -> Routes.NEXT_DRIVER_HOME
             else -> Routes.NEXT_RIDER_HOME
         }
         val noPasskey = runCatching { api.passkeys().passkeys.isEmpty() }.getOrDefault(false)
+        _state.update { it.copy(accepted = true) }
         _navigate.trySend(if (noPasskey) Routes.passkeyOffer(next) else Routes.destination(next))
     }
 

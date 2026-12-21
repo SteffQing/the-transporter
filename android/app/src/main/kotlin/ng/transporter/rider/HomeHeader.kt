@@ -62,7 +62,7 @@ fun isNight(hour: Int): Boolean = hour < 6 || hour >= 19
 
 /** The scene behind the greeting: still artwork under a sky that follows the time of day. */
 @Composable
-fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMode: (Boolean) -> Unit) {
+fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMode: (Boolean) -> Unit, question: String = "Where to today?") {
     val reduced = LocalReducedMotion.current
     val ink = if (night) TColor.onPrimary else TColor.text
     BoxWithConstraints(
@@ -99,7 +99,7 @@ fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMo
             ) { driving ->
                 Column {
                     Text(greeting, style = TText.body.copy(color = ink))
-                    Text(if (driving) "Where are you driving?" else "Where to today?", style = TText.heading.copy(color = ink))
+                    Text(if (driving) "Where are you driving?" else question, style = TText.heading.copy(color = ink))
                 }
             }
             Spacer(Modifier.height(artHeight * TArt.sceneSolid + TSize.sceneBottom))

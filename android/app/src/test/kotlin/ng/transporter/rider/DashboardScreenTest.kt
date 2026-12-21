@@ -368,4 +368,14 @@ class DashboardScreenTest {
         }
         assertNull(kotlinx.coroutines.runBlocking { sessions.current() })
     }
+
+    @Test
+    fun someoneWhoJustJoined_isWelcomed() {
+        compose.setContent {
+            TransporterTheme { DashboardScreen(onDrive = {}, joined = true, hour = 9, locationAccess = { LocationAccess(LocationStatus.NEEDS_PERMISSION) }, vm = vm()) }
+        }
+        waitForText("Where to first?")
+        waitForText("Welcome, Ada")
+        compose.onNodeWithText("Good morning", substring = true).assertDoesNotExist()
+    }
 }

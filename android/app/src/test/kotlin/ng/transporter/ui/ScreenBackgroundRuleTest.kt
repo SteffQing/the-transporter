@@ -34,7 +34,7 @@ class ScreenBackgroundRuleTest {
         val opaqueRoot = Regex("""fillMaxSize\(\)\s*\.background\(TColor\.""")
         val offenders = screens.filter { file ->
             val src = file.readText()
-            !src.contains("ScreenColumn") && !opaqueRoot.containsMatchIn(src) &&
+            !src.contains("ScreenColumn") && !src.contains("RoadScreen(") && !opaqueRoot.containsMatchIn(src) &&
                 !Regex("""ModalBottomSheet\s*\([\s\S]*?containerColor\s*=\s*TColor\.""").containsMatchIn(src)
         }.map { it.name }
 

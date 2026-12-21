@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ng.transporter.model.DriverBookingRequest
 import ng.transporter.model.DriverPublishedTrip
+import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
 import ng.transporter.model.NearbyTrip
 import ng.transporter.model.PassengerBooking
@@ -23,6 +24,7 @@ import ng.transporter.network.RealtimeClient
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
+import ng.transporter.network.VerificationCheck
 import ng.transporter.network.userMessage
 import java.time.LocalDate
 import java.time.ZoneId
@@ -85,6 +87,35 @@ fun dateLabel(date: LocalDate, today: LocalDate = LocalDate.now()): String =
 
 fun seatLabel(seats: Int): String = if (seats == 1) "1 seat" else "$seats seats"
 
+enum class PaperStatus { ADD, CHECKING, FIX, DONE }
+
+/** One thing a driver needs before their first trip. [note] is what the reviewer said is wrong. */
+data class Paper(val kind: Kind, val status: PaperStatus, val note: String = "") {
+    enum class Kind { EMAIL, ID, CAR, LICENCE, VEHICLE }
+}
+
+/** What GET /v1/verification and the driver's own profile say, as one list. */
+internal fun papersFrom(driver: DriverProfile, checks: List<VerificationCheck>): List<Paper> {
+    fun paper(kind: Paper.Kind, check: String, verified: Boolean): Paper {
+        val latest = checks.firstOrNull { it.kind == check }
+        val status = when {
+            verified || latest?.status == "approved" -> PaperStatus.DONE
+            latest?.status == "submitted" -> PaperStatus.CHECKING
+            latest?.status == "rejected" -> PaperStatus.FIX
+            else -> PaperStatus.ADD
+        }
+        return Paper(kind, status, if (status == PaperStatus.FIX) latest?.note.orEmpty() else "")
+    }
+    return listOf(
+        // Signing in proves the address, and only a car makes someone a driver.
+        Paper(Paper.Kind.EMAIL, PaperStatus.DONE),
+        paper(Paper.Kind.ID, "nin", driver.idVerified),
+        Paper(Paper.Kind.CAR, PaperStatus.DONE),
+        paper(Paper.Kind.LICENCE, "licence", driver.licenceVerified),
+        paper(Paper.Kind.VEHICLE, "vehicle", driver.vehicleVerified),
+    )
+}
+
 data class DashboardState(
     val loading: Boolean = true,
     val userName: String = "",
@@ -100,6 +131,8 @@ data class DashboardState(
     val vehicleSeats: Int = 0,
     val vehicleName: String = "",
     val offeredSeats: Int? = null,
+    /** Null until we know; a driver who has everything never sees the list. */
+    val papers: List<Paper>? = null,
     val startingId: String? = null,
     val startError: String? = null,
     // Search card. All four must be set before Find my ride is enabled;
@@ -128,6 +161,7 @@ data class DashboardState(
     val offer: Int get() = (offeredSeats ?: maxOffer).coerceIn(1, maxOffer)
 
     val isDriver: Boolean get() = role == "driver"
+    val papersMissing: Boolean get() = papers.orEmpty().any { it.status != PaperStatus.DONE }
     val canSearch: Boolean get() = from.isNotBlank() && to.isNotBlank() && seats in 1..MAX_BOOKING_SEATS
     val canSwap: Boolean get() = to.isNotBlank()
 
@@ -204,7 +238,7 @@ class DashboardViewModel @Inject constructor(
                 )
             }
             if (me.role == "driver") {
-                loadVehicle()
+                loadDriver()
                 refreshDriver()
             }
         }.onFailure { e ->
@@ -212,12 +246,25 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadVehicle() {
-        if (_state.value.vehicleSeats > 0) return
-        // Only improves the seats field, so a failure is not worth a message.
-        runCatching { api.driverMe().driver }.onSuccess { d ->
+    /** The driver's car, and what is still missing before a first trip. */
+    private suspend fun loadDriver() {
+        // Neither is worth a message: publishing says what is missing too.
+        try {
+            val d = api.driverMe().driver
             _state.update { it.copy(vehicleSeats = d.seats, vehicleName = d.vehicleModel.ifBlank { d.vehicleMake }) }
+            val complete = d.idVerified && d.licenceVerified && d.vehicleVerified
+            val checks = if (complete) emptyList() else api.verification().checks
+            _state.update { it.copy(papers = papersFrom(d, checks)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
         }
+    }
+
+    /** Back from sending a paper, or from the browser: see what changed. */
+    fun refreshPapers() {
+        if (!_state.value.isDriver || !_state.value.papersMissing) return
+        viewModelScope.launch { loadDriver() }
     }
 
     private suspend fun refreshDriver() {

@@ -353,4 +353,22 @@ class DashboardViewModelTest {
         assertTrue(loggedOut)
         assertNull(sessions.current())
     }
+
+    @Test
+    fun papers_followTheServer_andAreLookedAtAgainOnReturn() = runTest(dispatcher) {
+        api.onMe = { ng.transporter.testing.testUser(role = "driver") }
+        api.onDriverMe = { ng.transporter.testing.testDriverMe(verified = false) }
+        var status = "submitted"
+        api.onVerification = { ng.transporter.network.VerificationStatus(listOf(ng.transporter.testing.testCheck("nin", status))) }
+        val vm = vm()
+        runCurrent()
+        fun id() = vm.state.value.papers!!.first { it.kind == Paper.Kind.ID }.status
+        assertEquals(PaperStatus.CHECKING, id())
+        assertTrue(vm.state.value.papersMissing)
+        status = "approved"
+        vm.refreshPapers()
+        runCurrent()
+        assertEquals(PaperStatus.DONE, id())
+        assertEquals(PaperStatus.ADD, vm.state.value.papers!!.first { it.kind == Paper.Kind.LICENCE }.status)
+    }
 }

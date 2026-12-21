@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Transporter" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/token_primary</item>
+        <item name="android:windowSplashScreenBackground">@color/token_primary</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+    </style>
+</resources>

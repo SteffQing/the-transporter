@@ -1,5 +1,9 @@
 package ng.transporter.rider
 
+import ng.transporter.testing.testDriverMe
+import ng.transporter.testing.testCheck
+import ng.transporter.onboarding.Routes
+import ng.transporter.network.VerificationStatus
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -59,6 +63,7 @@ class DriverHomeTest {
     private var managed: String? = null
     private var road: String? = null
     private var drove = false
+    private var opened: String? = null
     private var resolved = 0
 
     private fun trip(minutes: Long, status: String = "published") = DriverPublishedTrip(
@@ -76,6 +81,7 @@ class DriverHomeTest {
                     onPublishTrip = { published = it },
                     onOpenDriverRequests = { managed = it },
                     onOpenRoad = { road = it },
+                    onOpenRoute = { opened = it },
                     hour = 9,
                     locationAccess = { LocationAccess(location) { resolved++ } },
                     vm = vm,
@@ -290,5 +296,32 @@ class DriverHomeTest {
         compose.onNodeWithText("Your location is off").assertDoesNotExist()
         tapAtTheEnd("Become a driver")
         assertTrue(drove)
+    }
+
+    @Test
+    fun aNewDriver_seesWhatIsLeft_withRealStatus_insteadOfRequests() {
+        trips = emptyList()
+        api.onDriverMe = { testDriverMe(status = "pending", verified = false) }
+        api.onVerification = {
+            VerificationStatus(listOf(testCheck("nin", "submitted"), testCheck("licence", "rejected", "The photo is blurry")))
+        }
+        render()
+        waitForText("Before your first trip")
+        compose.onNodeWithText("Being checked").assertExists()
+        compose.onNodeWithText("The photo is blurry").assertExists()
+        compose.onNodeWithText("Photos of your car and its papers").assertExists()
+        compose.onNodeWithText("Riders will show up here").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add Your ID").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Fix Driver's licence").performScrollTo().performClick()
+        assertEquals(Routes.DRIVER_LICENCE, opened)
+    }
+
+    @Test
+    fun aCheckedDriver_neverSeesTheList() {
+        trips = emptyList()
+        render()
+        waitForText("Riders will show up here")
+        compose.onNodeWithText("Before your first trip").assertDoesNotExist()
     }
 }

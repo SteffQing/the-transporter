@@ -20,7 +20,14 @@ data class CreateAccountState(
     val phone: String = "",
     val loading: Boolean = false,
     val error: String? = null,
+    /** They tried to go on, so say what is missing. Never before: nobody likes red while typing. */
+    val tried: Boolean = false,
 ) {
+    val nameProblem: String? get() = if (tried && !OnboardingValidation.isValidName(fullName)) "Enter your full name." else null
+    val emailProblem: String? get() = if (tried && !OnboardingValidation.isValidEmail(email)) "Enter an email like tunde@example.com." else null
+    val phoneProblem: String?
+        get() = if (tried && OnboardingValidation.normalizePhone(phone) == null) "Enter a Nigerian number like 0803 123 4567." else null
+
     val canContinue: Boolean
         get() = !loading &&
             OnboardingValidation.isValidName(fullName) &&
@@ -58,7 +65,11 @@ class CreateAccountViewModel @Inject constructor(
     fun continueWithEmail() = viewModelScope.launch {
         val s = _state.value
         val phone = OnboardingValidation.normalizePhone(s.phone)
-        if (!s.canContinue || phone == null) return@launch
+        if (s.loading) return@launch
+        if (!s.canContinue || phone == null) {
+            _state.update { it.copy(tried = true) }
+            return@launch
+        }
         _state.update { it.copy(loading = true, error = null) }
         runCatching { api.requestOtp(EmailBody(s.email.trim())) }
             .onSuccess {
