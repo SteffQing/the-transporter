@@ -12,7 +12,7 @@ Start here to continue the build. The plan is in [plan.md](docs/plan.md).
 | App: booking and payment | Only the data fields, the booking event and the road car art. No screens | `booking.md` |
 | App: map search | Not started | `search.md` |
 | App: splash, onboarding, sign-in, driver checklist | Not started | `launch.md` |
-| Payment screen look | Three directions drawn, waiting for the owner's pick | `lab/pay.html` |
+| Payment screen look | **A "The ticket" chosen**, not built | `lab/pay.html` |
 | Licence and vehicle papers, bank details, money history | Not started, no brief yet | plan step 3 |
 
 The briefs are in `.claude-design/briefs/`, one per helper, and are complete
@@ -26,7 +26,7 @@ Open the HTML files in a browser.
 - `round3.html`: Home, driver home, On the road. Approved and built.
 - `flow.html`: Trips page, A was chosen and built. The rest was replaced by round two.
 - `flow2.html`: Search (rider and driver, approved) and first launch, **B "Straight to Home" is the chosen one**.
-- `pay.html`: payment. A "The ticket" is recommended, not yet approved.
+- `pay.html`: payment. **A "The ticket" is the chosen one** (phone `pay-a`). Ignore B and C.
 - 3D art is in `lab/img/`, made in Blender by `art/kit.py`. Don't use `group.webp` or `wait.webp` in onboarding.
 - `*.out.js` files are built: `node .claude-design/art/mkflow2.js` and `mkpay.js`.
 - Delete `.claude-design/` once steps 1 and 2 are built and the art they use is in the app.
@@ -38,7 +38,7 @@ Open the HTML files in a browser.
 - Search has no vehicles, date or seats. Its button returns to Home, where date and seats are picked. Same for drivers.
 - No "You're all set" screens, no person in yellow in launch art.
 - Driver home never reuses the rider's ticket.
-- (Not yet confirmed by the owner) The Notion page says every booking needs driver approval, but the server also allows automatic approval. Both were kept, manual by default.
+- Two approval methods, chosen by the driver for each trip: manual (the driver answers each request) and automatic. Manual is the default.
 - Use several helpers in parallel, on Sonnet at medium or high effort.
 
 ## Working rules
@@ -58,7 +58,7 @@ Open the HTML files in a browser.
 ## Next steps, in order
 
 1. Check the latest CI run on `main` (`gh run list`). It had not finished when this was written. The new server database tests only run there.
-2. Ask the owner to pick a payment look (A, B or C) and to confirm automatic approval.
+2. The owner is setting up Firebase. Build notifications so everything works without it until the keys arrive.
 3. Do `launch.md`, `search.md`, `booking.md` and `server.md` item 4, in parallel if you can. They touch some of the same files (`MainActivity.kt`, `TransporterApi.kt`, `Models.kt`, `tokens.json`, `Artwork.kt`), so keep edits there small and rebase often.
 4. Then plan steps 3 to 5.
 

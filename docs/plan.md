@@ -38,4 +38,5 @@ Yes, the design language is settled. Home, Search, Trips, On the road and first 
 ## Decided on 21 December
 - Start with steps 1 and 2 and the server work together, then 3, 4 and 5.
 - Bank transfer only. No fixed seat limit.
-- Your Notion page says every booking needs the driver's approval. The server also lets a driver choose automatic approval. I've kept both, with manual approval as the default. Please confirm.
+- Two approval methods, chosen by the driver: manual (default) and automatic.
+- Payment screen: A, the ticket.
