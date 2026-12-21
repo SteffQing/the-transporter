@@ -82,7 +82,7 @@ class MoneyHistoryScreenTest {
                 listOf(
                     transfer(3, "sent", 750000, "payout"),
                     transfer(2, "queued", 120000),
-                    transfer(1, "needs_account", 50000),
+                    transfer(1, "ready", 50000),
                 ),
             )
         }
@@ -93,7 +93,7 @@ class MoneyHistoryScreenTest {
         compose.onAllNodesWithText("Trip payout").assertCountEquals(1)
         compose.onNodeWithText("Sent").assertExists()
         compose.onNodeWithText("On its way").assertExists()
-        compose.onNodeWithText("Needs bank details").assertExists()
+        compose.onNodeWithText("Ready to withdraw").assertExists()
         compose.onNodeWithText("₦7,500").assertExists()
         compose.onNodeWithText("₦1,200").assertExists()
         compose.onNodeWithText("₦500").assertExists()
@@ -103,7 +103,7 @@ class MoneyHistoryScreenTest {
     @Test
     fun waitingMoney_withNoBank_showsTheCard_andItsButtonAddsABank() {
         api.onTransfers = {
-            TransfersResponse(listOf(transfer(1, "needs_account", 150000), transfer(2, "needs_account", 100000, "payout"), transfer(3, "sent", 900000)))
+            TransfersResponse(listOf(transfer(1, "ready", 150000), transfer(2, "ready", 100000, "payout"), transfer(3, "sent", 900000)))
         }
         var added = 0
         render(onAddBank = { added++ })
@@ -115,10 +115,10 @@ class MoneyHistoryScreenTest {
 
     @Test
     fun waitingMoney_withABank_showsNoCard() {
-        api.onTransfers = { TransfersResponse(listOf(transfer(1, "needs_account", 150000))) }
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 150000))) }
         api.onBankAccount = { BankAccountResponse(BankAccount("057", "Zenith Bank", "4321", "TUNDE ADEYEMI")) }
         render()
-        waitForText("Needs bank details")
+        waitForText("Ready to withdraw")
         compose.onNodeWithText("Add your bank details").assertDoesNotExist()
     }
 

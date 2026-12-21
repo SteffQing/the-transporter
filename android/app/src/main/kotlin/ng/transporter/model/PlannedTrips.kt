@@ -44,7 +44,7 @@ data class PlannedDriverCard(
     @SerialName("vehicle_model") val vehicleModel: String = "",
     @SerialName("vehicle_color") val vehicleColor: String = "",
     @SerialName("plate_number") val plateNumber: String = "",
-    /** "car", "suv", "minibus" or "bus"; null from a server that doesn't send it yet. */
+    /** "car", "suv", "minibus" or "bus". */
     @SerialName("vehicle_type") val vehicleType: String? = null,
 ) {
     /** "Silver Camry" for the boarding pass. */
@@ -76,9 +76,9 @@ data class PassengerBooking(
     /** Set when the driver reported the rider missing at the stop. */
     @SerialName("no_show_at") val noShowAt: String? = null,
     @SerialName("cancel_reason") val cancelReason: String? = null,
-    /** What is going back to the rider, or null when nothing is (or the server is older). */
+    /** What is going back to the rider, or null when nothing is. */
     @SerialName("refund_kobo") val refundKobo: Long? = null,
-    /** null, "queued", "sent", "needs_account" or "failed". */
+    /** null, "ready" (theirs to withdraw), "queued", "sent" or "failed". */
     @SerialName("refund_status") val refundStatus: String? = null,
     /** Stars the rider gave the driver, if any. */
     @SerialName("my_rating") val myRating: Int? = null,

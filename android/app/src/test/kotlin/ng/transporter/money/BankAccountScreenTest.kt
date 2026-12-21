@@ -152,14 +152,14 @@ class BankAccountScreenTest {
 
     @Test
     fun whenMoneyWasWaiting_theSavedLineSaysItIsOnItsWay() {
-        api.onTransfers = { TransfersResponse(listOf(Transfer(1, "refund", "b1", null, 250000, "needs_account", "2026-12-18T10:00:00Z"))) }
+        api.onTransfers = { TransfersResponse(listOf(Transfer(1, "refund", "b1", null, 250000, "ready", "2026-12-18T10:00:00Z"))) }
         api.onSaveBankAccount = { BankAccountResponse(saved) }
         render()
         waitForText("Save account")
         chooseZenith()
         compose.onNodeWithTag("field:Account number").performTextInput("0123454321")
         compose.onNodeWithText("Save account").performClick()
-        waitForText("Saved. Anything waiting for you is on its way.")
+        waitForText("Saved. You can withdraw your money from Refunds and payouts.")
     }
 
     @Test

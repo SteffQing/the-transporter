@@ -108,7 +108,6 @@ data class DriverProfile(
     @SerialName("vehicle_color") val vehicleColor: String,
     @SerialName("plate_number") val plateNumber: String,
     val seats: Int,
-    // Newer servers only.
     @SerialName("vehicle_type") val vehicleType: String? = null,
     @SerialName("id_verified") val idVerified: Boolean = false,
     @SerialName("licence_verified") val licenceVerified: Boolean = false,

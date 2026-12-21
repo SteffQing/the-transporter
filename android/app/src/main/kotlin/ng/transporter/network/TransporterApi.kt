@@ -203,7 +203,7 @@ data class ApplyBody(
     @SerialName("vehicle_color") val vehicleColor: String,
     @SerialName("plate_number") val plateNumber: String,
     val seats: Int,
-    @SerialName("vehicle_type") val vehicleType: String? = null, // car | suv | minibus | bus; the server picks one if absent
+    @SerialName("vehicle_type") val vehicleType: String, // car | suv | minibus | bus
 )
 
 @Serializable data class BankAccountBody(

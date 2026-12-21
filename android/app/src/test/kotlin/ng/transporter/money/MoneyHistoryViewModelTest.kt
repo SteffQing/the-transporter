@@ -63,17 +63,17 @@ class MoneyHistoryViewModelTest {
     @Test
     fun waitingMoney_withNoBank_asksForBankDetails_withTheSum() = runTest(dispatcher) {
         api.onTransfers = {
-            TransfersResponse(listOf(transfer(1, "needs_account", 150000), transfer(2, "needs_account", 100000, "payout"), transfer(3, "sent", 900000)))
+            TransfersResponse(listOf(transfer(1, "ready", 150000), transfer(2, "ready", 100000, "payout"), transfer(3, "sent", 900000)))
         }
         val vm = MoneyHistoryViewModel(api)
         runCurrent()
-        assertEquals(250000L, vm.state.value.waitingKobo)
+        assertEquals(250000L, vm.state.value.readyKobo)
         assertTrue(vm.state.value.needsBank)
     }
 
     @Test
     fun waitingMoney_withABank_asksForNothing() = runTest(dispatcher) {
-        api.onTransfers = { TransfersResponse(listOf(transfer(1, "needs_account", 150000))) }
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 150000))) }
         api.onBankAccount = { BankAccountResponse(account) }
         val vm = MoneyHistoryViewModel(api)
         runCurrent()
@@ -86,7 +86,7 @@ class MoneyHistoryViewModelTest {
         api.onTransfers = { TransfersResponse(listOf(transfer(1, "queued", 150000), transfer(2, "sent", 20000))) }
         val vm = MoneyHistoryViewModel(api)
         runCurrent()
-        assertEquals(0L, vm.state.value.waitingKobo)
+        assertEquals(0L, vm.state.value.readyKobo)
         assertFalse(vm.state.value.needsBank)
     }
 
@@ -106,7 +106,7 @@ class MoneyHistoryViewModelTest {
 
     @Test
     fun reloading_afterAddingABank_removesTheCard_withoutBlankingTheList() = runTest(dispatcher) {
-        api.onTransfers = { TransfersResponse(listOf(transfer(1, "needs_account", 150000))) }
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 150000))) }
         val vm = MoneyHistoryViewModel(api)
         runCurrent()
         assertTrue(vm.state.value.needsBank)

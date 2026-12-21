@@ -149,7 +149,7 @@ class TransporterApiTest {
         assertEquals("PUT", put.method)
         assertEquals("""{"bank_code":"090267","account_number":"0123454321"}""", put.body.readUtf8())
 
-        server.enqueue(jsonResponse("""{"transfers":[{"id":1,"kind":"payout","booking_id":null,"trip_id":"t1","amount_kobo":950000,"status":"needs_account","created_at":"2026-12-21T09:00:00Z","sent_at":null}]}"""))
+        server.enqueue(jsonResponse("""{"transfers":[{"id":1,"kind":"payout","booking_id":null,"trip_id":"t1","amount_kobo":950000,"status":"ready","created_at":"2026-12-21T09:00:00Z","sent_at":null}]}"""))
         assertEquals(950000L, api.transfers().transfers.single().amountKobo)
     }
 

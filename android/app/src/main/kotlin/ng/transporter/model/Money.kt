@@ -26,7 +26,7 @@ data class Transfer(
     @SerialName("booking_id") val bookingId: String? = null,
     @SerialName("trip_id") val tripId: String? = null,
     @SerialName("amount_kobo") val amountKobo: Long,
-    val status: String, // ready | queued | sent; an older server also says needs_account
+    val status: String, // ready | queued | sent
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("sent_at") val sentAt: String? = null,
 )

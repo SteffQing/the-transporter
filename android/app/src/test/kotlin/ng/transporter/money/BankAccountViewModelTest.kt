@@ -45,7 +45,7 @@ class BankAccountViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun waiting() = TransfersResponse(listOf(Transfer(1, "refund", "b1", null, 250000, "needs_account", "2026-12-18T10:00:00Z")))
+    private fun waiting() = TransfersResponse(listOf(Transfer(1, "refund", "b1", null, 250000, "ready", "2026-12-18T10:00:00Z")))
 
     private fun kotlinx.coroutines.test.TestScope.ready(): BankAccountViewModel {
         val vm = BankAccountViewModel(api)
@@ -155,7 +155,7 @@ class BankAccountViewModelTest {
         val vm = ready()
         vm.save()
         runCurrent()
-        assertEquals("Saved. Anything waiting for you is on its way.", vm.state.value.confirmation)
+        assertEquals("Saved. You can withdraw your money from Refunds and payouts.", vm.state.value.confirmation)
     }
 
     @Test

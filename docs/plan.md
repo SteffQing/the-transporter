@@ -27,7 +27,6 @@ Yes, the design language is settled. Home, Search, Trips, On the road and first 
 - **Phone notifications** for approvals and payment deadlines. The groundwork starts now, alongside step 1. You create the Firebase account.
 
 ## 5. Try it for real
-- Update the live server, including the group booking change. I'll ask you before touching it.
 - One full trip on two real phones with test payments, then fix what we find.
 
 ## How I'll work

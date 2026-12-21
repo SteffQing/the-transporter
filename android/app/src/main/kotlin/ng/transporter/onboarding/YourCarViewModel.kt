@@ -13,9 +13,7 @@ import ng.transporter.network.ApplyBody
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
-import ng.transporter.network.apiProblem
 import ng.transporter.network.userMessage
-import retrofit2.HttpException
 import javax.inject.Inject
 
 data class YourCarState(
@@ -57,7 +55,7 @@ class YourCarViewModel @Inject constructor(
         if (!s.canContinue) return@launch
         _state.update { it.copy(loading = true, error = null) }
         runCatching {
-            register(
+            api.applyAsDriver(
                 ApplyBody(
                     vehicleMake = s.make.trim(),
                     vehicleModel = s.model.trim(),
@@ -70,21 +68,7 @@ class YourCarViewModel @Inject constructor(
             sessions.current()?.let { sessions.save(api.refresh(RefreshBody(it.refreshToken))) }
         }
             .onSuccess { _done.trySend(Unit) }
-            .onFailure { e -> _state.update { it.copy(error = if (e is RefusedException) e.message else e.userMessage()) } }
+            .onFailure { e -> _state.update { it.copy(error = e.userMessage()) } }
         _state.update { it.copy(loading = false) }
     }
-
-    /** A server from before vehicle types refuses the whole form because of that one field, so it gets it without. */
-    private suspend fun register(body: ApplyBody) {
-        try {
-            api.applyAsDriver(body)
-        } catch (e: HttpException) {
-            val problem = e.apiProblem()?.message.orEmpty()
-            if (e.code() != 400 || "unknown field" !in problem) throw RefusedException(problem.ifBlank { "Something went wrong (${e.code()})" })
-            api.applyAsDriver(body.copy(vehicleType = null))
-        }
-    }
 }
-
-/** Carries the server's words on, because an error body can be read only once. */
-private class RefusedException(message: String) : Exception(message)

@@ -82,7 +82,7 @@ A rider who starts driving from Home sees the ID check and the car, then returns
 | Passkey offer | `GET /v1/auth/passkeys` → if empty: `POST /v1/auth/passkeys/register/begin`, Credential Manager, `.../register/finish?name=` |
 | Login passkey | `POST /v1/auth/passkeys/login/begin` → Credential Manager → `.../login/finish?ceremony_id=` |
 | Verify my ID | `GET /v1/legal/identity_check` → `POST /v1/me/consents {document:"identity_check", version}` → `POST /v1/verification/nin/start` → open `url` → `GET /v1/verification` (latest `nin` check: `submitted` / `approved` / `rejected` + `note`) |
-| Your car | `POST /v1/driver/apply {vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type}` (sent again without `vehicle_type` if an older server refuses the field) → `POST /v1/auth/refresh` |
+| Your car | `POST /v1/driver/apply {vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type}` → `POST /v1/auth/refresh` |
 
 Errors use the app's standard mapping (`Throwable.userMessage()`), shown
 where they happened.

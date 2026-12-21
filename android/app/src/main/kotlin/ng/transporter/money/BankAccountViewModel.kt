@@ -19,7 +19,6 @@ import javax.inject.Inject
 
 const val ACCOUNT_DIGITS = 10
 const val MSG_SAVED = "Saved."
-const val MSG_SAVED_AND_PAYING = "Saved. Anything waiting for you is on its way."
 const val MSG_SAVED_CAN_WITHDRAW = "Saved. You can withdraw your money from Refunds and payouts."
 
 data class BankAccountState(
@@ -85,24 +84,19 @@ class BankAccountViewModel @Inject constructor(private val api: TransporterApi) 
         if (!s.canSave || bank == null) return
         _state.update { it.copy(saving = true, numberError = null, error = null) }
         viewModelScope.launch {
-            // Asked before saving: an older server sends what waited for an account as soon as there is one.
-            val before = try {
-                api.transfers().transfers
+            val waiting = try {
+                api.transfers().transfers.readyKobo > 0
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emptyList()
+                false
             }
             try {
                 val saved = api.saveBankAccount(BankAccountBody(bank.code, s.number)).bankAccount
                 _state.update {
                     it.copy(
                         saving = false, saved = saved ?: it.saved, editing = false, bank = null, number = "",
-                        confirmation = when {
-                            before.any { it.status == "needs_account" } -> MSG_SAVED_AND_PAYING
-                            before.readyKobo > 0 -> MSG_SAVED_CAN_WITHDRAW
-                            else -> MSG_SAVED
-                        },
+                        confirmation = if (waiting) MSG_SAVED_CAN_WITHDRAW else MSG_SAVED,
                     )
                 }
             } catch (e: CancellationException) {

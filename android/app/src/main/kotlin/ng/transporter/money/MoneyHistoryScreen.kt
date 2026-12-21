@@ -75,7 +75,7 @@ fun MoneyHistoryScreen(onBack: () -> Unit, onAddBank: () -> Unit, vm: MoneyHisto
             }
             else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
                 item(key = "heading") { Heading() }
-                if (s.needsBank) item(key = "bank-card") { AddBankCard(s.waitingKobo, onAddBank) }
+                if (s.needsBank) item(key = "bank-card") { AddBankCard(s.readyKobo, onAddBank) }
                 if (s.canWithdraw || s.withdrawnKobo > 0 || s.withdrawError != null) item(key = "withdraw") { WithdrawCard(s, vm::withdraw, onAddBank) }
                 items(s.transfers, key = { it.id }) { TransferRow(it) }
             }
@@ -156,6 +156,5 @@ private data class StatusBadge(val text: String, val icon: AppIcon?, val backgro
 private fun badgeFor(status: String): StatusBadge = when (status) {
     "sent" -> StatusBadge("Sent", AppIcon.Check, TColor.leafTint, TColor.leafInk)
     "ready" -> StatusBadge("Ready to withdraw", null, TColor.sunTint, TColor.noteTitle)
-    "needs_account" -> StatusBadge("Needs bank details", null, TColor.coralTint, TColor.coralInk)
     else -> StatusBadge("On its way", AppIcon.Clock, TColor.skyTint, TColor.primaryDeep)
 }

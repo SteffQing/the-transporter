@@ -78,22 +78,6 @@ class YourCarViewModelTest {
     }
 
     @Test
-    fun anOlderServer_getsTheFormWithoutTheType() = runTest(dispatcher) {
-        val sent = mutableListOf<ApplyBody>()
-        api.onApplyAsDriver = {
-            sent += it
-            if (it.vehicleType != null) throw apiError(400, "invalid JSON body: json: unknown field vehicle_type")
-        }
-        val vm = vm()
-        vm.fillValid()
-        vm.submit()
-        runCurrent()
-        assertEquals(listOf("car", null), sent.map { it.vehicleType })
-        assertNull(vm.state.value.error)
-        vm.done.first()
-    }
-
-    @Test
     fun aRefusal_isShownInTheServersWords() = runTest(dispatcher) {
         api.onApplyAsDriver = { throw apiError(400, "a car carries at most 4 passengers") }
         val vm = vm()

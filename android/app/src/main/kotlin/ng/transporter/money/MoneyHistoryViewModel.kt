@@ -30,12 +30,10 @@ data class MoneyHistoryState(
     val hasBankAccount: Boolean get() = bank != null
     val readyKobo: Long get() = transfers.readyKobo
 
-    /** What is theirs but can't go anywhere yet. An older server calls it needs_account. */
-    val waitingKobo: Long get() = readyKobo + transfers.filter { it.status == "needs_account" }.sumOf { it.amountKobo }
     val canWithdraw: Boolean get() = readyKobo > 0 && hasBankAccount
 
     /** The card asking for bank details: only when something waits and no account is saved. */
-    val needsBank: Boolean get() = waitingKobo > 0 && !hasBankAccount
+    val needsBank: Boolean get() = readyKobo > 0 && !hasBankAccount
 }
 
 @HiltViewModel

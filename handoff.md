@@ -25,11 +25,6 @@ instructions. `search.md` and `launch.md` are done.
 - Taking a photo of a paper on a phone with little memory.
 - Saving a real bank account, which needs Kuda.
 
-### The live server is older than the app
-
-It refuses fields it doesn't know. The app sends `vehicle_type` and, if refused, sends the form
-again without it, so a minibus with more seats than the old limit still fails there until the update.
-
 ## Design specs (`.claude-design/lab/`)
 
 Open the HTML files in a browser.
@@ -60,7 +55,7 @@ Open the HTML files in a browser.
 - Never add attribution lines to commits or pull requests: no `Co-Authored-By`, no "Generated with". The message explains the reasoning.
 - Colours, sizes and motion come from `packages/tokens/tokens.json`; run its build.
 - Tests come with each flow. CI must pass, and every push to `main` makes a test build.
-- Ask the owner before touching the live server. It still needs migrations 0017 to 0020.
+- There is no hosted server yet: the owner runs the API locally and opens it through a tunnel. Migrations run when it starts.
 
 ## Needed from the owner for phone notifications
 
@@ -73,7 +68,7 @@ Open the HTML files in a browser.
 1. Build `booking.md` (plan step 2), the biggest gap.
 2. Build `server.md` item 4, and notifications in the app. Everything must work without them until the keys arrive.
 3. Ratings, refund status and vehicle art in the app (plan step 4).
-4. Update the live server, after asking, then one full trip on two phones (plan step 5).
+4. One full trip on two phones (plan step 5).
 
 There may be no Android SDK where you work: GitHub Actions is the build. `docs/api.md` and
 `docs/trip-lifecycle.md` describe the server. `DESIGN.md` has the design rules, with the settled look
