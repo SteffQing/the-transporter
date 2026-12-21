@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { api, type Withdrawal } from "../api";
 import { Table, type Column } from "../components/Table";
-import { ErrorNote, PageHead, Sheet } from "../components/ui";
+import { ErrorNote, PageHead, PersonLink, Sheet } from "../components/ui";
 import { money, plural, when } from "../format";
-import { useApi } from "../hooks";
+import { useApi, useIsSuper } from "../hooks";
 
 const columns: Column<Withdrawal>[] = [
-  { key: "who", header: "Person", value: (w) => w.full_name || w.email, phone: "title", sortable: true },
+  { key: "who", header: "Person", value: (w) => w.full_name || w.email, cell: (w) => <PersonLink id={w.user_id} name={w.full_name || w.email} />, phone: "title", sortable: true },
   { key: "what", header: "For", value: (w) => summary(w) },
   { key: "when", header: "Asked", value: (w) => w.requested_at, cell: (w) => when(w.requested_at), sortable: true },
   { key: "amount", header: "Amount", value: (w) => w.total_kobo, cell: (w) => money(w.total_kobo), align: "end", phone: "aside", sortable: true },
@@ -21,6 +21,7 @@ function summary(w: Withdrawal) {
 }
 
 export function Withdrawals() {
+  const isSuper = useIsSuper();
   const queue = useApi<{ withdrawals: Withdrawal[] }>("/v1/admin/withdrawals");
   const [open, setOpen] = useState<Withdrawal | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export function Withdrawals() {
         columns={columns}
         rowKey={(w) => w.user_id}
         initialSort={{ key: "when" }}
-        actions={(w) => <button onClick={() => (setDone(null), setOpen(w))}>Review</button>}
+        actions={(w) => <button onClick={() => (setDone(null), setOpen(w))}>{isSuper ? "Review" : "View"}</button>}
         empty="Nothing to approve. When someone withdraws a refund or a trip payout, it waits here first."
       />
       <Sheet open={open !== null} title={open ? open.full_name || open.email : ""} onClose={() => setOpen(null)}>
@@ -61,6 +62,7 @@ function Review({ w, onDone }: { w: Withdrawal; onDone: (msg: string) => void })
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isSuper = useIsSuper();
   const ids = w.items.map((i) => i.id);
 
   async function send(path: "approve" | "send-back", body: unknown, msg: string) {
@@ -119,7 +121,8 @@ function Review({ w, onDone }: { w: Withdrawal; onDone: (msg: string) => void })
       </ol>
 
       <ErrorNote message={error} />
-      <div className="review-actions">
+      {!isSuper && <p className="muted">Only a super admin can approve this or send it back.</p>}
+      {isSuper && <div className="review-actions">
         <button
           className="big"
           disabled={busy || !w.account_updated_at}
@@ -134,7 +137,7 @@ function Review({ w, onDone }: { w: Withdrawal; onDone: (msg: string) => void })
         <button className="danger" disabled={busy || !note.trim()} onClick={() => send("send-back", { transfer_ids: ids, note }, "Sent back. The money is still theirs and they can ask again.")}>
           Send back
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

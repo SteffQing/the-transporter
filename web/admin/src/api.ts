@@ -44,6 +44,7 @@ export type Overview = {
 export type Movement = {
   id: string;
   transfer_id: number | null;
+  user_id: string;
   kind: "payment" | "refund" | "payout";
   email: string;
   full_name: string;
@@ -62,7 +63,7 @@ export type Withdrawal = {
   bank_name: string | null;
   account_name: string | null;
   last4: string | null;
-  account_number: string | null; // in full; null if it can't be read
+  account_number: string | null; // in full, super admins only
   account_updated_at: string | null; // sent back on approval, so a changed account is caught
   total_kobo: number;
   requested_at: string;
@@ -87,6 +88,7 @@ export type Person = {
   trips: number;
   verified: boolean;
   bank_on_file: boolean;
+  blocked: boolean;
   created_at: string;
 };
 
@@ -136,6 +138,7 @@ export type BookingStatus = "pending" | "approved" | "confirmed" | "declined" | 
 /** A booking on a trip, as support sees it. */
 export type TripBooking = {
   id: string;
+  passenger_id: string;
   passenger_name: string;
   seats: number;
   amount_kobo: number;
@@ -164,6 +167,81 @@ export type Check = {
   nin?: string; // nin checks only
 };
 
+/** A search result. */
+export type Found = {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  role: Person["role"];
+  driver_status: Person["driver_status"];
+  plate_number: string;
+  blocked: boolean;
+};
+
+/** Everything on one person's page. A closed account has deleted_at and empty lists. */
+export type PersonDetail = {
+  id: string;
+  deleted_at: string | null;
+  created_at: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  photo: string | null;
+  role: Person["role"];
+  id_verified_at: string | null;
+  blocked: boolean;
+  driver: {
+    status: Driver["status"];
+    vehicle_make: string;
+    vehicle_model: string;
+    vehicle_color: string;
+    vehicle_type: string;
+    plate_number: string;
+    seats: number;
+    licence_verified_at: string | null;
+    vehicle_verified_at: string | null;
+    created_at: string;
+  } | null;
+  bank: { bank_name: string; account_name: string; last4: string; account_number: string | null; updated_at: string } | null;
+  rating: number | null;
+  rating_count: number;
+  paid_in_kobo: number;
+  sent_kobo: number;
+  owed_kobo: number;
+  restrictions: { kind: "block" | "suspension"; reason: string; by: string | null; created_at: string; lifted_at: string | null; lifted_by: string | null }[];
+  checks: { id: number; kind: CheckKind; status: Check["status"]; note: string; submitted_at: string; reviewed_at: string | null; reviewed_by: string | null }[];
+  trips: PersonTrip[];
+  bookings: PersonBooking[];
+  money: Movement[];
+  ratings: { id: number; stars: number; comment: string; as: "driver" | "passenger"; from_id: string; from_name: string; created_at: string }[];
+};
+
+export type PersonTrip = {
+  id: string;
+  route: string;
+  departure_at: string;
+  status: TripStatus;
+  seats_confirmed: number;
+  seats_total: number;
+  paid_kobo: number;
+  cancel_reason: string | null;
+};
+
+export type PersonBooking = {
+  id: string;
+  trip_id: string;
+  route: string;
+  board_at: string;
+  status: BookingStatus;
+  seats: number;
+  amount_kobo: number;
+  driver_id: string;
+  driver_name: string;
+  cancel_reason: string | null;
+};
+
+export type Admin = { id: string; email: string; full_name: string; role: "admin" | "super_admin"; seen_at: string | null };
 
 // ---------- session ----------
 
@@ -238,10 +316,19 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 }
 
 /** Fetch an uploaded check file with the admin's token and return a local object URL for <img>. */
-export async function fileUrl(checkId: number, name: string): Promise<string> {
-  const res = await fetch(`${API_URL}/v1/admin/checks/${checkId}/files/${encodeURIComponent(name)}`, {
+export const fileUrl = (checkId: number, name: string) => blobUrl(`/v1/admin/checks/${checkId}/files/${encodeURIComponent(name)}`);
+
+export const photoUrl = (photo: string) => blobUrl(`/v1/photos/${encodeURIComponent(photo)}`);
+
+/** An <img> can't send the token, so the file is fetched and shown from memory. Revoke the URL when done. */
+async function blobUrl(path: string, retried = false): Promise<string> {
+  const res = await fetch(`${API_URL}${path}`, {
     headers: { Authorization: `Bearer ${session.get()?.access_token ?? ""}` },
   });
+  if (res.status === 401 && !retried) {
+    refreshing ??= refresh().finally(() => (refreshing = null));
+    if (await refreshing) return blobUrl(path, true);
+  }
   if (!res.ok) throw new ApiError(res.status, "Couldn't load this file");
   return URL.createObjectURL(await res.blob());
 }

@@ -1,5 +1,6 @@
 // Sign-in: passkey first, email code as the fallback. Only admins get in.
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { turnOffPush } from "./push";
 import { api, ApiError, isAdmin, session, type Session } from "./api";
 
 function accept(s: Session) {
@@ -32,6 +33,8 @@ export async function addPasskey() {
 }
 
 export async function signOut() {
+  // First, while we may still ask the server to forget this browser.
+  await turnOffPush().catch(() => {});
   const s = session.get();
   if (s) await api("/v1/auth/logout", { body: { refresh_token: s.refresh_token } }).catch(() => {});
   session.set(null);

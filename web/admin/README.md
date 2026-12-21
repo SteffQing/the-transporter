@@ -8,15 +8,20 @@ phones, a left rail on wider screens.
 src/
   main.tsx            routes + Sentry
   api.ts              types, fetch wrapper, session + token refresh
-  auth.ts             passkey and email-code sign-in (admins only)
-  hooks.ts            useApi, useSession, useMediaQuery
+  auth.ts             passkey and email-code sign-in (admins and super admins)
+  push.ts             alerts in this browser (Firebase, loaded only when used)
+  hooks.ts            useApi, useSession, useIsSuper, useMediaQuery
   format.ts           naira and date formatting
   components/
     Table.tsx         THE table: the only file that imports @tanstack/react-table
     DayStrip.tsx      14-day fares chart
     Shell.tsx         app frame and navigation
-    ui.tsx            Status, Segmented, Sheet, PageHead, ErrorNote
-  pages/              Overview, People, Trips, Checks, SignIn
+    SearchBox.tsx     finds anyone, at the top of every page
+    restrict.tsx      suspend a driver, block a person
+    ui.tsx            Status, Segmented, Sheet, PageHead, PersonLink, ReasonForm, ErrorNote
+  pages/              Overview, Checks, Withdrawals, People, Person, Trips, Admins,
+                      Account, SignIn
+public/sw.js          shows alerts, also while the site is closed
 ```
 
 ## Tables
@@ -42,6 +47,26 @@ Pages never touch TanStack. They describe columns and pass rows:
 You get sorting, search, paging, skeleton rows and an empty state. On phones
 each row turns into a stacked item: `phone: "title" | "detail" | "aside" | "hide"`
 decides where each column goes.
+
+## Roles
+
+`admin` and `super_admin`: the table is in `docs/admin-plan.md`. The server
+decides, from the role in the database on every request. `useIsSuper()` only
+hides what a plain admin can't use. Super admins add others on the Admins page
+(on a phone: Account > Admins).
+
+Use `PersonLink` wherever a name is shown, so it opens that person's page.
+
+## Alerts
+
+When a check or a withdrawal starts waiting, admins get an email, or a
+notification in every browser where they turned on the switch in Account. The
+settings are the `VITE_FIREBASE_*` values: public ones, kept in
+`.env.production`. Leave them empty and the switch is hidden, with emails still
+going out. The server needs `FIREBASE_SERVICE_ACCOUNT_JSON` from the **same**
+Firebase project; without it everyone gets emails. The private half of the web
+push key isn't used anywhere. On an iPhone the site has to be added to the Home
+Screen first.
 
 ## Run
 

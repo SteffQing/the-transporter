@@ -62,24 +62,24 @@ Things to get right:
   own role.
 - Nobody approves their own withdrawal. That rule exists already: keep it.
 
-## Stage 1: must have
+## Stage 1: must have (done, December 2026)
 
-1. **Roles**, as above, with an Admins page for super admins: list, add by email
+1. [x] **Roles**, as above, with an Admins page for super admins: list, add by email
    (the person must have signed in once), change role, remove.
-2. **Person page** at `/people/:id`: details, photo, role and status, checks,
+2. [x] **Person page** at `/people/:id`: details, photo, role and status, checks,
    trips they drove, bookings they made, money in and out, average rating and
    the ratings behind it, bank account. Reached by tapping a name anywhere:
    People, Trips, Withdrawals, Checks. Deleted accounts say so and show nothing
    personal.
-3. **Search** in the frame of every page: name, phone (with 0 or +234), email or
+3. [x] **Search** in the frame of every page: name, phone (with 0 or +234), email or
    plate number. At least 3 characters. Results open the person page.
-4. **Block a passenger**, with a reason. A blocked person can't book, publish or
+4. [x] **Block a passenger**, with a reason. A blocked person can't book, publish or
    become a driver, and the app tells them to contact support. They can still
    withdraw money that is theirs. Bookings they already have stay until an admin
    cancels them: show those before confirming.
-5. **Reason when suspending a driver**, required, kept, and shown on their page.
+5. [x] **Reason when suspending a driver**, required, kept, and shown on their page.
    Show the upcoming trips it affects before confirming.
-6. **Alerts** when an ID check or a withdrawal starts waiting:
+6. [x] **Alerts** when an ID check or a withdrawal starts waiting:
    - Web push for admins who turn it on, per browser. Use Firebase, which the
      server already sends through (`internal/push`): allow `web` as a device
      platform, add a service worker to the site, and a switch in Account.
@@ -94,6 +94,18 @@ Things to get right:
 
 **Done when:** an admin and a super admin each see only what the table allows
 (proved by server tests) and CI is green.
+
+What was decided on the way:
+
+- Every admin request reads the role from the database, not only the money ones.
+- A driver's account can't be made an admin: an account has one role, and they
+  would lose the driver side of the app. They use another email.
+- An admin can't be blocked until a super admin removes them as an admin.
+- Suspending or blocking a driver leaves their published trips up, and people can
+  still book them, until an admin cancels them. The dialog says so.
+- Blocks and suspensions live in `restrictions` with their reasons, also after
+  they are lifted. The activity log in stage 2 can build on that.
+- Alert emails stop at 50 a day, because sign-in codes share the same allowance.
 
 ## Stage 2: should have
 

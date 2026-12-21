@@ -7,19 +7,19 @@ import { Link } from "wouter";
 import { api, type Movement, type Overview as Data } from "../api";
 import { DayStrip } from "../components/DayStrip";
 import { Table, type Column } from "../components/Table";
-import { ErrorNote, Status, type Tone } from "../components/ui";
+import { ErrorNote, PersonLink, Status, type Tone } from "../components/ui";
 import { money, plural, when } from "../format";
-import { useApi } from "../hooks";
+import { useApi, useIsSuper } from "../hooks";
 
 const today = new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Lagos" });
 
-const kindLabel: Record<Movement["kind"], string> = {
+export const kindLabel: Record<Movement["kind"], string> = {
   payment: "Booking paid",
   refund: "Refund to passenger",
   payout: "Payout to driver",
 };
 
-const statusLabel: Record<Movement["status"], [string, Tone]> = {
+export const moneyText: Record<Movement["status"], [string, Tone]> = {
   paid: ["Received", "good"],
   part_paid: ["Part paid", "wait"],
   closed: ["Closed, refunded", "plain"],
@@ -32,15 +32,15 @@ const statusLabel: Record<Movement["status"], [string, Tone]> = {
   needs_account: ["Waiting for bank details", "wait"],
 };
 
-const movementColumns: Column<Movement>[] = [
+export const movementColumns: Column<Movement>[] = [
   { key: "kind", header: "Movement", value: (r) => kindLabel[r.kind], phone: "title" },
-  { key: "who", header: "Person", value: (r) => r.full_name || r.email },
+  { key: "who", header: "Person", value: (r) => r.full_name || r.email, cell: (r) => <PersonLink id={r.user_id} name={r.full_name || r.email} /> },
   { key: "when", header: "When", value: (r) => r.at, cell: (r) => when(r.at), sortable: true },
   {
     key: "status",
     header: "Status",
-    value: (r) => statusLabel[r.status][0],
-    cell: (r) => <Status tone={statusLabel[r.status][1]}>{statusLabel[r.status][0]}</Status>,
+    value: (r) => moneyText[r.status][0],
+    cell: (r) => <Status tone={moneyText[r.status][1]}>{moneyText[r.status][0]}</Status>,
   },
   {
     key: "amount",
@@ -55,6 +55,7 @@ const movementColumns: Column<Movement>[] = [
 
 export function Overview() {
   const { data, error, reload } = useApi<Data>("/v1/admin/overview");
+  const isSuper = useIsSuper();
   const moves = useApi<{ movements: Movement[] }>("/v1/admin/money");
   const [retrying, setRetrying] = useState<number | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -118,7 +119,7 @@ export function Overview() {
           searchPlaceholder="Search by person"
           initialSort={{ key: "when", desc: true }}
           actions={(r) =>
-            r.status === "failed" ? (
+            isSuper && r.status === "failed" ? (
               <button className="secondary" onClick={() => retry(r)} disabled={retrying === r.transfer_id}>
                 Retry
               </button>
@@ -182,6 +183,7 @@ function backupWarning(lastAt: string | null) {
 }
 
 function NeedsYou({ data }: { data: Data }) {
+  const isSuper = useIsSuper(); // money waits for super admins
   const backup = backupWarning(data.backup.last_at);
   const items = [
     backup && <span key="backup">{backup}</span>,
@@ -190,12 +192,12 @@ function NeedsYou({ data }: { data: Data }) {
         {plural(data.people.checks_waiting, "check")} waiting for review
       </Link>
     ),
-    data.money.withdrawals_waiting > 0 && (
+    isSuper && data.money.withdrawals_waiting > 0 && (
       <Link key="withdrawals" href="/withdrawals">
         {plural(data.money.withdrawals_waiting, "withdrawal")} waiting for approval
       </Link>
     ),
-    data.money.transfers_stuck > 0 && (
+    isSuper && data.money.transfers_stuck > 0 && (
       <a key="stuck" href="#money">
         {plural(data.money.transfers_stuck, "transfer")} ran out of retries and need a retry
       </a>

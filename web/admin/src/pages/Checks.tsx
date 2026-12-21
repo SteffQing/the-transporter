@@ -4,11 +4,11 @@
 import { useEffect, useState } from "react";
 import { api, fileUrl, type Check, type CheckKind } from "../api";
 import { Table, type Column } from "../components/Table";
-import { ErrorNote, PageHead, Sheet, Status } from "../components/ui";
+import { ErrorNote, PageHead, PersonLink, Sheet, Status } from "../components/ui";
 import { when } from "../format";
 import { useApi } from "../hooks";
 
-const kindLabel: Record<CheckKind, string> = { nin: "Identity (NIN)", licence: "Driver's licence", vehicle: "Vehicle" };
+export const checkText: Record<CheckKind, string> = { nin: "Identity (NIN)", licence: "Driver's licence", vehicle: "Vehicle" };
 
 // How to verify each kind, with the official page one tap away and the
 // values to type ready to copy. (Those sites are old server forms, so
@@ -87,8 +87,8 @@ export function Checks() {
   const [done, setDone] = useState<string | null>(null);
 
   const columns: Column<Check>[] = [
-    { key: "who", header: "Person", value: (c) => c.full_name || c.email, phone: "title", sortable: true },
-    { key: "kind", header: "Check", value: (c) => kindLabel[c.kind], sortable: true },
+    { key: "who", header: "Person", value: (c) => c.full_name || c.email, cell: (c) => <PersonLink id={c.user_id} name={c.full_name || c.email} />, phone: "title", sortable: true },
+    { key: "kind", header: "Check", value: (c) => checkText[c.kind], sortable: true },
     { key: "when", header: "Sent", value: (c) => c.submitted_at, cell: (c) => when(c.submitted_at), sortable: true },
     { key: "status", header: "Status", value: () => "Waiting", cell: () => <Status tone="wait">Waiting for review</Status>, phone: "aside" },
   ];
@@ -108,7 +108,7 @@ export function Checks() {
         actions={(c) => <button onClick={() => (setDone(null), setOpen(c))}>Review</button>}
         empty="Nothing to review. New identity and vehicle uploads land here, oldest first."
       />
-      <Sheet open={open !== null} title={open ? `${kindLabel[open.kind]}: ${open.full_name || open.email}` : ""} onClose={() => setOpen(null)}>
+      <Sheet open={open !== null} title={open ? `${checkText[open.kind]}: ${open.full_name || open.email}` : ""} onClose={() => setOpen(null)}>
         {open && (
           <Review
             check={open}

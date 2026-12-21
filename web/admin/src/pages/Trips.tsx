@@ -2,16 +2,16 @@
 // here; drivers and passengers do the acting in the apps. The one admin
 // action is calling a trip off (a breakdown, a dispute), which refunds
 // every paid passenger.
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import { api, type AdminTrip, type BookingStatus, type TripBooking, type TripStatus } from "../api";
 import { Table, type Column } from "../components/Table";
-import { ErrorNote, PageHead, Segmented, Sheet, Status, type Tone } from "../components/ui";
+import { ErrorNote, PageHead, PersonLink, ReasonForm, Segmented, Sheet, Status, type Tone } from "../components/ui";
 import { money, when } from "../format";
-import { useApi } from "../hooks";
+import { useApi, useIsSuper } from "../hooks";
 
 type Filter = "upcoming" | "in_progress" | "completed" | "cancelled" | "all";
 
-const statusText: Record<TripStatus, [string, Tone]> = {
+export const tripText: Record<TripStatus, [string, Tone]> = {
   published: ["Upcoming", "act"],
   in_progress: ["On the road", "act"],
   completed: ["Completed", "good"],
@@ -19,7 +19,7 @@ const statusText: Record<TripStatus, [string, Tone]> = {
 };
 
 const timeFmt = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
-const departs = (iso: string) => `${when(iso).replace(/^Today, .*/, "Today")}, ${timeFmt.format(new Date(iso))}`;
+export const departs = (iso: string) => `${when(iso).replace(/^Today, .*/, "Today")}, ${timeFmt.format(new Date(iso))}`;
 
 const route = (t: AdminTrip) => {
   const first = t.stops[0], last = t.stops.at(-1);
@@ -32,7 +32,7 @@ const route = (t: AdminTrip) => {
 const columns: Column<AdminTrip>[] = [
   { key: "route", header: "Route", value: route, phone: "title" },
   { key: "departs", header: "Departs", value: (t) => t.departure_at, cell: (t) => departs(t.departure_at), sortable: true },
-  { key: "driver", header: "Driver", value: (t) => t.driver_name || "No name" },
+  { key: "driver", header: "Driver", value: (t) => t.driver_name || "No name", cell: (t) => <PersonLink id={t.driver_id} name={t.driver_name} /> },
   {
     key: "seats",
     header: "Seats",
@@ -44,8 +44,8 @@ const columns: Column<AdminTrip>[] = [
   {
     key: "status",
     header: "Status",
-    value: (t) => statusText[t.status][0],
-    cell: (t) => <Status tone={statusText[t.status][1]}>{statusText[t.status][0]}</Status>,
+    value: (t) => tripText[t.status][0],
+    cell: (t) => <Status tone={tripText[t.status][1]}>{tripText[t.status][0]}</Status>,
   },
   {
     key: "paid",
@@ -128,9 +128,9 @@ export function Trips() {
       </Sheet>
       <Sheet open={cancelling !== null} title="Cancel this trip?" onClose={() => setCancelling(null)}>
         {cancelling && (
-          <CancelForm
+          <CancelTripForm
             key={cancelling.id}
-            trip={cancelling}
+            trip={{ ...cancelling, route: route(cancelling) }}
             onDone={() => {
               setCancelling(null);
               trips.reload();
@@ -142,53 +142,33 @@ export function Trips() {
   );
 }
 
-function CancelForm({ trip, onDone }: { trip: AdminTrip; onDone: () => void }) {
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api(`/v1/admin/trips/${trip.id}/cancel`, { body: { reason: reason.trim() } });
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "That didn't work.");
-      setBusy(false);
-    }
-  }
-
+/** Calls a trip off after saying what that does. Used here and on a driver's page. */
+export function CancelTripForm({ trip, onDone }: {
+  trip: { id: string; route: string; departure_at: string; status: TripStatus; paid_kobo: number; driver_name: string };
+  onDone: () => void;
+}) {
   return (
-    <form className="form" onSubmit={submit}>
+    <ReasonForm
+      label="Reason (passengers and the driver see this)"
+      placeholder="The car broke down at Ganaja Junction."
+      button="Cancel trip and refund passengers"
+      onSubmit={async (reason) => {
+        await api(`/v1/admin/trips/${trip.id}/cancel`, { body: { reason } });
+        onDone();
+      }}
+    >
       <p>
-        {route(trip)}, {departs(trip.departure_at)}, driven by {trip.driver_name || "a driver with no name"}.
+        {trip.route}, {departs(trip.departure_at)}, driven by {trip.driver_name || "a driver with no name"}.
       </p>
       <p>
         Every passenger who paid gets a full refund ({money(trip.paid_kobo)} in total) and the driver isn't paid.
         {trip.status === "in_progress" && " This trip is already on the road."} This can't be undone.
       </p>
-      <label>
-        Reason (passengers and the driver see this)
-        <textarea
-          required
-          rows={2}
-          maxLength={300}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="The car broke down at Ganaja Junction."
-        />
-      </label>
-      <ErrorNote message={error} />
-      <button className="big" disabled={busy || !reason.trim()}>
-        Cancel trip and refund passengers
-      </button>
-    </form>
+    </ReasonForm>
   );
 }
 
-const bookingText: Record<BookingStatus, [string, Tone]> = {
+export const bookingText: Record<BookingStatus, [string, Tone]> = {
   pending: ["Waiting for driver", "wait"],
   approved: ["Approved, not paid", "wait"],
   confirmed: ["Paid", "act"],
@@ -213,6 +193,7 @@ function bookingNote(b: TripBooking) {
 
 /** Everyone on a trip. The one action: give a no-show their fee back after a dispute. */
 function Bookings({ trip }: { trip: AdminTrip }) {
+  const isSuper = useIsSuper();
   const bookings = useApi<{ bookings: TripBooking[] }>(`/v1/admin/trips/${trip.id}/bookings`);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -242,7 +223,7 @@ function Bookings({ trip }: { trip: AdminTrip }) {
         loading={bookings.loading}
         rowKey={(b) => b.id}
         columns={[
-          { key: "who", header: "Passenger", value: (b) => b.passenger_name, phone: "title" },
+          { key: "who", header: "Passenger", value: (b) => b.passenger_name, cell: (b) => <PersonLink id={b.passenger_id} name={b.passenger_name} />, phone: "title" },
           { key: "stops", header: "From and to", value: (b) => `${b.board.name} to ${b.alight.name}`, phone: "detail" },
           {
             key: "status",
@@ -254,6 +235,7 @@ function Bookings({ trip }: { trip: AdminTrip }) {
           { key: "fare", header: "Fare", value: (b) => b.amount_kobo, cell: (b) => money(b.amount_kobo), align: "end", phone: "aside" },
         ]}
         actions={(b) =>
+          isSuper &&
           b.status === "no_show" &&
           b.no_show_fee_kobo > 0 && (
             <button className="ghost" onClick={() => refundFee(b)} disabled={busy === b.id}>
@@ -265,6 +247,7 @@ function Bookings({ trip }: { trip: AdminTrip }) {
       />
       <p className="muted small">
         Refunding a no-show fee is for when the passenger was there after all. The driver keeps what they were paid.
+        {!isSuper && " Only a super admin can do it."}
       </p>
     </>
   );

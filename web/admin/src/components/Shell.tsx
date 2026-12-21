@@ -1,8 +1,10 @@
 // App frame. Phones: a slim top bar (brand + account) and tabs along the
 // bottom, within thumb reach. Wider screens: one left rail with all of it.
-import { useState, type ReactNode } from "react";
+// Search is at the top of every page on both.
+import type { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { addPasskey, signOut } from "../auth";
+import { useIsSuper } from "../hooks";
+import { SearchBox } from "./SearchBox";
 
 const tabs = [
   { href: "/", label: "Overview" },
@@ -14,52 +16,38 @@ const tabs = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const [path] = useLocation();
-  const [note, setNote] = useState<string | null>(null);
-
-  async function onAddPasskey() {
-    try {
-      await addPasskey();
-      setNote("Passkey added. Use it next time you sign in.");
-    } catch (e) {
-      // NotAllowedError = the person closed the browser prompt; nothing to say.
-      setNote(e instanceof Error && e.name !== "NotAllowedError" ? e.message : null);
-    }
-  }
-
-  const account = (
-    <>
-      <button className="ghost" onClick={onAddPasskey}>Add passkey</button>
-      <button className="ghost" onClick={signOut}>Sign out</button>
-    </>
-  );
+  const isSuper = useIsSuper();
+  const current = (href: string) => (path === href || (href === "/people" && path.startsWith("/people/")) ? "page" : undefined);
 
   return (
     <div className="shell">
       <header className="topbar">
         <Brand />
-        <details className="account">
-          <summary>Account</summary>
-          <div className="account-menu">{account}</div>
-        </details>
+        <Link href="/account" className="topbar-link" aria-current={current("/account")}>
+          Account
+        </Link>
       </header>
 
       <nav className="nav" aria-label="Main">
         <Brand />
         {tabs.map((t) => (
-          <Link key={t.href} href={t.href} className="nav-link" aria-current={path === t.href ? "page" : undefined}>
+          <Link key={t.href} href={t.href} className="nav-link" aria-current={current(t.href)}>
             {t.label}
           </Link>
         ))}
-        <div className="nav-foot">{account}</div>
+        {/* Five tabs is all a phone has room for: there, these two are under Account. */}
+        {isSuper && (
+          <Link href="/admins" className="nav-link nav-wide" aria-current={current("/admins")}>
+            Admins
+          </Link>
+        )}
+        <Link href="/account" className="nav-link nav-wide nav-last" aria-current={current("/account")}>
+          Account
+        </Link>
       </nav>
 
       <main className="main">
-        {note && (
-          <p className="toast" role="status">
-            {note}
-            <button className="ghost" onClick={() => setNote(null)}>Dismiss</button>
-          </p>
-        )}
+        <SearchBox />
         {children}
       </main>
     </div>
@@ -67,7 +55,5 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 function Brand() {
-  return (
-    <span className="brand">Transporter admin</span>
-  );
+  return <span className="brand">Transporter admin</span>;
 }
