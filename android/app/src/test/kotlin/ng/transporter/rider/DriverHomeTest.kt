@@ -126,7 +126,11 @@ class DriverHomeTest {
     fun swipingTheNote_peelsItOff() {
         render()
         waitForText("Upcoming Trip")
-        compose.onNodeWithTag("note_stuck").performTouchInput { swipeLeft() }
+        // Starts on the paper: the note is tilted, so the edge of its bounds is just off it.
+        compose.onNodeWithTag("note_stuck").performTouchInput { swipeLeft(startX = width * 0.8f, endX = width * 0.65f) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("note_stuck").assertExists()
+        compose.onNodeWithTag("note_stuck").performTouchInput { swipeLeft(startX = width * 0.8f, endX = width * 0.1f) }
         compose.waitForIdle()
         compose.onNodeWithTag("note_below").assertExists()
     }
