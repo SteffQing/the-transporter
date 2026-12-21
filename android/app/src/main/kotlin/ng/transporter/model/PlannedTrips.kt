@@ -162,6 +162,8 @@ data class DriverBookingRequest(
     val alight: PlannedStop = PlannedStop(),
     @SerialName("boarded_at") val boardedAt: String? = null,
     @SerialName("no_show_at") val noShowAt: String? = null,
+    /** Stars the driver gave this rider, if any. */
+    @SerialName("my_rating") val myRating: Int? = null,
 ) {
     val firstName: String get() = passengerName.trim().substringBefore(' ').ifBlank { "This rider" }
 

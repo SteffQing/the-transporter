@@ -92,8 +92,13 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --stacktrace
       - name: Compile instrumented (emulator) tests
         run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
+      # With a made-up Firebase config, so the push setup is built on every change.
+      # Removed again: the release builds below must not carry it.
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: |
+          echo '{"project_info":{"project_number":"1","project_id":"ci-placeholder"},"client":[{"client_info":{"mobilesdk_app_id":"1:1:android:1","android_client_info":{"package_name":"ng.transporter.app"}},"api_key":[{"current_key":"placeholder"}]}],"configuration_version":"1"}' > app/google-services.json
+          ./gradlew :app:assembleDebug --stacktrace
+          rm app/google-services.json
       - name: Build release AAB (Play) and APK
         run: ./gradlew :app:bundleRelease :app:assembleRelease --stacktrace
       - name: Report artifact sizes

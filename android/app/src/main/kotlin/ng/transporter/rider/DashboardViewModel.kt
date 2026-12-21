@@ -27,6 +27,7 @@ import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.VerificationCheck
 import ng.transporter.network.userMessage
+import ng.transporter.push.PushRegistrar
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -202,7 +203,11 @@ class DashboardViewModel @Inject constructor(
     private val api: TransporterApi,
     private val sessions: SessionStore,
     realtime: RealtimeClient,
+    private val push: PushRegistrar,
 ) : ViewModel() {
+    // For tests that have nothing to do with push.
+    constructor(api: TransporterApi, sessions: SessionStore, realtime: RealtimeClient) : this(api, sessions, realtime, PushRegistrar.None)
+
     private val _state = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = _state
 
@@ -446,6 +451,7 @@ class DashboardViewModel @Inject constructor(
 
     /** Ends the session; MainActivity sends a signed-out rider back to Login. */
     fun signOut() = viewModelScope.launch {
+        push.forget()
         sessions.current()?.let { current -> runCatching { api.logout(RefreshBody(current.refreshToken)) } }
         sessions.clear()
     }

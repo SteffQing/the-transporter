@@ -8,6 +8,10 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Push notifications need Firebase's config file, which stays out of git. Without
+// it the app builds and works the same, only without push.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 // The backend URL baked into the app. Change android/gradle.properties, pass
 // -Ptransporter.apiBaseUrl=https://..., or (for CI-release builds) edit the GitHub
 // repository variable TRANSPORTER_API_BASE_URL. Retrofit needs a trailing slash,
@@ -153,6 +157,10 @@ dependencies {
     // Passkeys
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play)
+
+    // Push notifications
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 
     // Crash reporting
     implementation(libs.sentry.android)

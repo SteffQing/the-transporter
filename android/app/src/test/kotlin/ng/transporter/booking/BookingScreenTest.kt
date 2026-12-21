@@ -146,4 +146,26 @@ class BookingScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("you get ₦7,500 of your ₦15,000 back", substring = true).assertExists()
     }
+
+    @Test
+    fun afterTheTrip_theyRateTheDriver_once() {
+        var stars = 0
+        val done = booking("completed", trip = "completed")
+        compose.setContent {
+            TransporterTheme { BookingContent(BookingState(loading = false, booking = done), NOW, BookingActions(onRate = { stars = it })) }
+        }
+        compose.onNodeWithText("How was your trip with Adebayo?").assertExists()
+        compose.onNodeWithText("Send rating").assertDoesNotExist()
+        compose.onNodeWithContentDescription("4 stars").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Send rating").performScrollTo().performClick()
+        assertEquals(4, stars)
+    }
+
+    @Test
+    fun aGivenRating_isShown_notAskedAgain() {
+        show(BookingState(loading = false, booking = booking("completed", trip = "completed").copy(myRating = 5)))
+        compose.onNodeWithText("Thanks for rating Adebayo.").assertExists()
+        compose.onNodeWithContentDescription("5 stars").assertExists()
+    }
 }

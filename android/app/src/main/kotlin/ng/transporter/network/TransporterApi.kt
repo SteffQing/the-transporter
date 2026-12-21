@@ -31,7 +31,9 @@ import ng.transporter.model.WithdrawResponse
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
@@ -102,6 +104,10 @@ interface TransporterApi {
     @GET("v1/trips/{id}")
     suspend fun tripDetail(@Path("id") id: String, @Query("board_m") boardM: Int, @Query("alight_m") alightM: Int): TripDetail
     @POST("v1/trips/{id}/bookings") suspend fun book(@Path("id") tripId: String, @Body body: BookBody): PassengerBooking
+    @POST("v1/bookings/{id}/rating") suspend fun rate(@Path("id") bookingId: String, @Body body: RateBody): JsonObject
+    // 204s: Retrofit needs Response<Unit> to accept an empty body.
+    @POST("v1/me/devices") suspend fun addDevice(@Body body: DeviceBody): Response<Unit>
+    @DELETE("v1/me/devices/{token}") suspend fun removeDevice(@Path("token") token: String): Response<Unit>
     @GET("v1/bookings") suspend fun bookings(): BookingsResponse
     @GET("v1/bookings/{id}") suspend fun booking(@Path("id") id: String): PassengerBooking
     @POST("v1/bookings/{id}/pay") suspend fun payBooking(@Path("id") id: String): PayResponse
@@ -194,6 +200,8 @@ interface TransporterApi {
     @SerialName("route_index") val routeIndex: Int = 0,
     @SerialName("route_id") val routeId: String = "",
 )
+@Serializable data class RateBody(val stars: Int)
+@Serializable data class DeviceBody(val token: String, val platform: String)
 @Serializable data class BookBody(
     @SerialName("board_m") val boardM: Int,
     @SerialName("alight_m") val alightM: Int,

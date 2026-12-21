@@ -11,8 +11,14 @@ import dagger.hilt.components.SingletonComponent
 import io.sentry.android.core.SentryAndroid
 import ng.transporter.driver.LocationService
 import ng.transporter.network.ApiConfig
+import ng.transporter.network.SessionStore
+import ng.transporter.network.TransporterApi
 import ng.transporter.onboarding.IntroStore
 import ng.transporter.onboarding.PrefsIntroStore
+import ng.transporter.push.FirebasePushTokens
+import ng.transporter.push.PushRegistrar
+import ng.transporter.push.ServerPushRegistrar
+import ng.transporter.push.createPushChannels
 import ng.transporter.rider.CurrentPlaceCache
 import ng.transporter.rider.PrefsCurrentPlaceCache
 import javax.inject.Singleton
@@ -29,6 +35,7 @@ class TransporterApp : Application() {
             }
         }
         LocationService.createChannel(this)
+        createPushChannels(this)
     }
 }
 
@@ -46,4 +53,8 @@ object AppModule {
 
     @Provides @Singleton
     fun currentPlaceCache(@ApplicationContext context: Context): CurrentPlaceCache = PrefsCurrentPlaceCache(context)
+
+    @Provides @Singleton
+    fun pushRegistrar(@ApplicationContext context: Context, api: TransporterApi, sessions: SessionStore): PushRegistrar =
+        ServerPushRegistrar(api, sessions, FirebasePushTokens(context))
 }

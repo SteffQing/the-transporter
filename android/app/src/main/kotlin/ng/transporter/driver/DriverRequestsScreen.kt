@@ -19,9 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ng.transporter.booking.Stars
 import ng.transporter.model.DriverBookingRequest
 import ng.transporter.model.formatNaira
 import ng.transporter.model.formatRideWhen
@@ -64,6 +64,7 @@ fun DriverRequestsScreen(
                         busy = s.busyId == booking.id,
                         onApprove = { vm.approve(booking.id) },
                         onDecline = { vm.decline(booking.id) },
+                        onRate = { stars -> vm.rate(booking.id, stars) },
                     )
                 }
             }
@@ -77,6 +78,7 @@ private fun BookingRequestCard(
     busy: Boolean,
     onApprove: () -> Unit,
     onDecline: () -> Unit,
+    onRate: (Int) -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth()
@@ -109,6 +111,11 @@ private fun BookingRequestCard(
                     Text("Decline", color = TColor.danger)
                 }
             }
+        }
+        if (booking.status == "completed") {
+            val given = booking.myRating
+            Text(if (given == null) "How was ${booking.firstName}?" else "You rated ${booking.firstName}", style = TText.bodyStrong)
+            Stars(given ?: 0, if (given == null && !busy) onRate else null)
         }
     }
 }

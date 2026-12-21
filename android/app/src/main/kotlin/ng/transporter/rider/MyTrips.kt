@@ -327,6 +327,7 @@ private fun RideDetails(b: PassengerBooking, onClose: () -> Unit, onBookAgain: (
                 Text(words, style = TText.body.copy(color = TColor.leafInk), textAlign = TextAlign.Center)
                 SheetLink("See refund", onOpenBooking)
             }
+            if (b.status == "completed" && b.myRating == null) SheetLink("Rate this trip", onOpenBooking)
             RaisedButton("Book again", onBookAgain)
         }
     }

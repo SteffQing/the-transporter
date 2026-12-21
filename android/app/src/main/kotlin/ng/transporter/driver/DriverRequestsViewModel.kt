@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ng.transporter.model.DriverBookingRequest
+import ng.transporter.network.RateBody
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
 import javax.inject.Inject
@@ -40,6 +41,7 @@ class DriverRequestsViewModel @Inject constructor(
 
     fun approve(id: String) = mutate(id) { api.approveBooking(id) }
     fun decline(id: String) = mutate(id) { api.declineBooking(id) }
+    fun rate(id: String, stars: Int) = mutate(id) { api.rate(id, RateBody(stars)) }
 
     private fun mutate(id: String, action: suspend () -> Unit) = viewModelScope.launch {
         _state.update { it.copy(busyId = id, error = null) }

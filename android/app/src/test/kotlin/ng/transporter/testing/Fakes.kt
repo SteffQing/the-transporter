@@ -49,6 +49,8 @@ import ng.transporter.network.BankAccountBody
 import ng.transporter.network.BoardBody
 import ng.transporter.network.BookBody
 import ng.transporter.network.CancelBody
+import ng.transporter.network.DeviceBody
+import ng.transporter.network.RateBody
 import ng.transporter.network.ConsentBody
 import ng.transporter.network.EmailBody
 import ng.transporter.network.LatLngBody
@@ -72,6 +74,7 @@ import ng.transporter.network.VerificationCheck
 import ng.transporter.network.VerificationStatus
 import ng.transporter.network.VerifyBody
 import ng.transporter.rider.CurrentPlaceCache
+import retrofit2.Response
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
@@ -365,6 +368,12 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun booking(id: String): PassengerBooking = onBooking(id)
     override suspend fun payBooking(id: String): PayResponse = onPayBooking(id)
     override suspend fun cancelBooking(id: String, body: CancelBody): JsonObject { onCancelBooking(id); return JsonObject(emptyMap()) }
+    val rated = mutableListOf<Pair<String, Int>>()
+    var onRate: suspend (String, Int) -> Unit = { id, stars -> rated += id to stars }
+    val devices = mutableListOf<String>()
+    override suspend fun rate(bookingId: String, body: RateBody): JsonObject { onRate(bookingId, body.stars); return JsonObject(emptyMap()) }
+    override suspend fun addDevice(body: DeviceBody): Response<Unit> { devices += body.token; return Response.success(Unit) }
+    override suspend fun removeDevice(token: String): Response<Unit> { devices -= token; return Response.success(Unit) }
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,

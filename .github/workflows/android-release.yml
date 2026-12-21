@@ -67,6 +67,17 @@ jobs:
           echo "places_provider=$SELECTED_PLACES_PROVIDER" >> "$GITHUB_OUTPUT"
           echo "routing_provider=$SELECTED_ROUTING_PROVIDER" >> "$GITHUB_OUTPUT"
 
+      # The whole file as a repository secret. Without it the APK works, minus push.
+      - name: Add the Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON is not set; this build has no push notifications."
+          fi
+
       - name: Build signed release APKs
         if: steps.api.outputs.set == 'true'
         env:

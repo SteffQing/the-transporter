@@ -14,6 +14,7 @@ import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PayTo
 import ng.transporter.model.ServerEvent
 import ng.transporter.network.CancelBody
+import ng.transporter.network.RateBody
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
@@ -36,6 +37,8 @@ data class BookingState(
     val saidSent: Boolean = false,
     val cancelling: Boolean = false,
     val cancelError: String? = null,
+    val rating: Boolean = false,
+    val rateError: String? = null,
 ) {
     val step: BookingStep
         get() = when (booking?.status) {
@@ -155,6 +158,23 @@ class BookingViewModel @Inject constructor(
             // Either way the server says how it ended, also when only the answer was lost.
             _state.update { it.copy(cancelling = false) }
             refresh(force = true)
+        }
+    }
+
+    fun rate(stars: Int) {
+        val b = _state.value.booking ?: return
+        if (b.myRating != null || _state.value.rating) return
+        _state.update { it.copy(rating = true, rateError = null) }
+        viewModelScope.launch {
+            try {
+                api.rate(id, RateBody(stars))
+                _state.update { it.copy(rating = false, booking = it.booking?.copy(myRating = stars)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(rating = false, rateError = e.userMessage()) }
+                refresh() // it may have been saved, with only the answer lost
+            }
         }
     }
 

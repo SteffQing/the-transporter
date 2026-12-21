@@ -15,6 +15,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import ng.transporter.ui.ErrorText
 import ng.transporter.ui.RaisedButton
 import ng.transporter.ui.ScreenColumn
 import ng.transporter.ui.SkeletonBlock
+import ng.transporter.ui.SoftButton
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TRadius
 import ng.transporter.ui.TSize
@@ -68,6 +70,7 @@ class BookingActions(
     val onSent: () -> Unit = {},
     val onShowAccount: () -> Unit = {},
     val onCancel: () -> Unit = {},
+    val onRate: (Int) -> Unit = {},
 )
 
 /** One booking from the request to the boarding code. */
@@ -104,7 +107,7 @@ fun BookingScreen(
     }
     BookingContent(
         s, Instant.ofEpochMilli(now),
-        BookingActions(onBack, onHome, onOpenMoney, onAskAgain, { vm.refresh() }, vm::sent, vm::showAccountAgain, vm::cancel),
+        BookingActions(onBack, onHome, onOpenMoney, onAskAgain, { vm.refresh() }, vm::sent, vm::showAccountAgain, vm::cancel, vm::rate),
     )
 }
 
@@ -189,6 +192,7 @@ private fun Step(s: BookingState, b: PassengerBooking, secondsLeft: Long?, outOf
                 Title("You missed this ride", "The driver waited at ${b.board.name} and reported it.")
             } else {
                 Title("You've arrived", null)
+                Rate(s, b, driver, actions.onRate)
             }
             Ticket(b)
         }
@@ -204,6 +208,21 @@ private fun Title(title: String, detail: String?) {
     ) {
         Text(title, style = TText.heading, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
         if (!detail.isNullOrBlank()) Text(detail, style = TText.body.copy(color = TColor.textMuted), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun Rate(s: BookingState, b: PassengerBooking, driver: String, onRate: (Int) -> Unit) {
+    var picked by rememberSaveable { mutableIntStateOf(0) }
+    val given = b.myRating
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+        Text(
+            if (given == null) "How was your trip with $driver?" else "Thanks for rating $driver.",
+            style = TText.bodyStrong, textAlign = TextAlign.Center,
+        )
+        Stars(given ?: picked, if (given == null && !s.rating) { n -> picked = n } else null)
+        if (given == null && picked > 0) SoftButton("Send rating", { onRate(picked) }, loading = s.rating)
+        if (given == null) ErrorText(s.rateError)
     }
 }
 

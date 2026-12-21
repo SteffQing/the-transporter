@@ -21,6 +21,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,6 +68,9 @@ import ng.transporter.onboarding.WelcomeScreen
 import ng.transporter.onboarding.YourCarScreen
 import ng.transporter.papers.LicenceScreen
 import ng.transporter.papers.VehiclePapersScreen
+import ng.transporter.push.AskToNotify
+import ng.transporter.push.PushRegistrar
+import ng.transporter.push.routeFor
 import ng.transporter.rider.DashboardViewModel
 import ng.transporter.rider.LocationField
 import ng.transporter.rider.LocationSearchScreen
@@ -83,21 +88,36 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var sessions: SessionStore
     @Inject lateinit var realtime: RealtimeClient
     @Inject lateinit var draft: OnboardingDraft
+    @Inject lateinit var push: PushRegistrar
+
+    /** Where a tapped notification leads, until the app has gone there. */
+    private var tapped by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Turning the phone recreates the screen with the same intent: that is not a new tap.
+        if (savedInstanceState == null) tapped = routeIn(intent)
         setContent {
             TransporterTheme {
                 // No padding here: every screen paints its own full-screen background
                 // (so the splash blue reaches behind the status bar and cutout) and
                 // applies WindowInsets.safeDrawing to its content.
                 Surface(Modifier.fillMaxSize()) {
-                    AppNavHost(sessions, realtime, draft)
+                    AppNavHost(sessions, realtime, draft, push, tapped) { tapped = null }
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        routeIn(intent)?.let { tapped = it }
+    }
+
+    private fun routeIn(intent: Intent?): String? =
+        intent?.extras?.let { routeFor(it.getString("type"), it.getString("booking_id"), it.getString("trip_id")) }
 
     override fun onStart() {
         super.onStart()
@@ -120,7 +140,14 @@ class MainActivity : ComponentActivity() {
  *        -> signed in: shared dashboard, with rider/driver mode sections
  */
 @Composable
-private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: OnboardingDraft) {
+private fun AppNavHost(
+    sessions: SessionStore,
+    realtime: RealtimeClient,
+    draft: OnboardingDraft,
+    push: PushRegistrar,
+    tapped: String?,
+    onOpened: () -> Unit,
+) {
     val state by sessions.state.collectAsState(initial = SessionState.Loading)
     val ready = state as? SessionState.Ready
     val nav = rememberNavController()
@@ -136,6 +163,18 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !onSplash
             isAppearanceLightNavigationBars = !onSplash
+        }
+    }
+
+    LaunchedEffect(ready?.session?.userId) { if (ready?.session != null) push.register() }
+
+    // A tapped notification opens over Home, so Back leads there. Signed out, it waits for sign in.
+    val signedIn = ready?.session != null
+    val homeIsUp = signedIn && backStackEntry != null && runCatching { nav.getBackStackEntry(Routes.RIDER_HOME) }.isSuccess
+    LaunchedEffect(tapped, homeIsUp) {
+        if (tapped != null && homeIsUp) {
+            nav.navigate(tapped) { popUpTo(Routes.RIDER_HOME) }
+            onOpened()
         }
     }
 
@@ -292,6 +331,8 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
             LaunchedEffect(home.driverTrips) {
                 if (home.driverTrips.isNotEmpty() && home.driverTrips.none { it.status == "in_progress" }) LocationService.stop(context)
             }
+            // A driver with a trip out there is waiting for requests.
+            if (home.driverTrips.any { it.status == "published" }) AskToNotify()
             DashboardScreen(
                 onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
                 onSearch = { q ->
@@ -424,6 +465,7 @@ private fun AppNavHost(sessions: SessionStore, realtime: RealtimeClient, draft: 
                 nav.popBackStack(Routes.RIDER_HOME, inclusive = false)
             }
             BackHandler(onBack = toHome)
+            AskToNotify()
             BookingScreen(
                 onBack = toHome,
                 onHome = toHome,
