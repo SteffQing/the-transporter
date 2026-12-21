@@ -107,7 +107,7 @@ npm run deploy                  # build + wrangler deploy (Worker + custom domai
 
 | Setting | Options |
 |---|---|
-| `MAIL_DRIVER` | `log` (codes print in the console), `resend` (Resend HTTP API, needs `RESEND_API_KEY`), or `smtp` (any SMTP relay) |
+| `MAIL_DRIVER` | `log` (no email, codes print in the console) or `resend` (needs `RESEND_API_KEY`) |
 | `PAYMENT_PROVIDER` | `mock` or `kuda` |
 | `LATE_CANCEL_REFUND` | What a rider who cancels a paid booking late gets back. `24h:75,2h:50` is 75% under 24 hours before pickup and 50% under 2 hours. Blank: always the full fare |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Path of the Firebase service account key, for push notifications. `../firebase-service-account.json` when it sits in the repo's root folder (ignored by git). Blank: push is off |

@@ -21,15 +21,10 @@ type Config struct {
 	OTPTTL        time.Duration
 	OTPMaxAttempt int
 
-	// Mail: "log" prints OTPs to stdout (dev), "resend" uses Resend's HTTP API,
-	// "smtp" is for any SMTP relay (SES, Brevo, Resend SMTP, ...).
+	// Mail: "log" prints OTPs to stdout (dev), "resend" uses Resend's HTTP API.
 	MailDriver   string
 	MailFrom     string
 	ResendAPIKey string
-	SMTPHost     string
-	SMTPPort     int
-	SMTPUser     string
-	SMTPPass     string
 
 	// Payments: "mock" (default) or "kuda".
 	PaymentProvider string
@@ -120,10 +115,6 @@ func Load() (Config, error) {
 		MailDriver:       get("MAIL_DRIVER", "log"),
 		MailFrom:         get("MAIL_FROM", "no-reply@example.com"),
 		ResendAPIKey:     get("RESEND_API_KEY", ""),
-		SMTPHost:         get("SMTP_HOST", ""),
-		SMTPPort:         num("SMTP_PORT", 587),
-		SMTPUser:         get("SMTP_USER", ""),
-		SMTPPass:         get("SMTP_PASS", ""),
 		PaymentProvider:  get("PAYMENT_PROVIDER", "mock"),
 		KudaBaseURL:      get("KUDA_BASE_URL", "https://kuda-openapi-uat.kudabank.com/v2.1"),
 		KudaEmail:        get("KUDA_EMAIL", ""),

@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/smtp"
 	"strings"
 	"time"
 )
@@ -26,9 +25,7 @@ func (LogSender) Send(_ context.Context, to, subject, body string) error {
 	return nil
 }
 
-// ResendSender sends through Resend's HTTP API (POST /emails). It is the
-// preferred way to use Resend: one API key, no SMTP port, and clear HTTP
-// errors. MAIL_DRIVER=resend.
+// ResendSender sends through Resend's HTTP API (POST /emails). MAIL_DRIVER=resend.
 type ResendSender struct {
 	APIKey  string
 	From    string
@@ -73,18 +70,4 @@ func (s ResendSender) Send(ctx context.Context, to, subject, body string) error 
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
 	return nil
-}
-
-// SMTPSender works with any SMTP relay (Amazon SES, Brevo, Resend SMTP, ...).
-type SMTPSender struct {
-	Host, User, Pass, From string
-	Port                   int
-}
-
-func (s SMTPSender) Send(_ context.Context, to, subject, body string) error {
-	addr := fmt.Sprintf("%s:%d", s.Host, s.Port)
-	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
-		s.From, to, subject, body)
-	auth := smtp.PlainAuth("", s.User, s.Pass, s.Host)
-	return smtp.SendMail(addr, auth, s.From, []string{to}, []byte(msg))
 }
