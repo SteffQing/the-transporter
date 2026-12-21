@@ -217,7 +217,7 @@ private fun HomeTab(
             verticalArrangement = Arrangement.spacedBy(-TSize.homeSheetOverlap),
         ) {
             Box(Modifier.onSizeChanged { headerHeight = it.height }) {
-                HomeHeader(if (first.isBlank()) greeting else "$greeting, $first", isNight(hour), driverMode, onDriverMode, if (joined) "Where to first?" else "Where to today?")
+                HomeHeader(if (first.isBlank()) greeting else "$greeting, $first", isNight(hour), driverMode, onDriverMode, if (joined) "Where to first?" else "Where to today?", canDrive = s.isDriver)
             }
             Column(
                 Modifier.fillMaxWidth()

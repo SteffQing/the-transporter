@@ -112,18 +112,9 @@ class DashboardScreenTest {
         compose.onNodeWithText("Home").assertExists()
         compose.onNodeWithText("Trips").assertExists()
         compose.onNodeWithText("Profile").assertExists()
-        // Every signed-in user can preview the driver workspace.
-        compose.onNodeWithText("Ride").assertIsSelected()
-        compose.onNodeWithText("Drive").assertIsNotSelected()
-    }
-
-    @Test
-    fun driveSwitch_forNonDriver_showsTheDriverHome() {
-        render(vm())
-        waitForText("Where to today?")
-        compose.onNodeWithText("Drive").performClick()
-        waitForText("Where are you driving?")
-        waitForText("Publish a ride")
+        // Only drivers can switch. Riders become drivers from Profile.
+        compose.onNodeWithText("Ride").assertDoesNotExist()
+        compose.onNodeWithText("Drive").assertDoesNotExist()
     }
 
     @Test
@@ -132,6 +123,8 @@ class DashboardScreenTest {
         api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
         render(vm(api))
         waitForText("Publish a ride")
+        compose.onNodeWithText("Drive").assertIsSelected()
+        compose.onNodeWithText("Ride").assertIsNotSelected()
         compose.onNodeWithText("Ride").performClick()
         waitForText("Where to today?")
         compose.waitForIdle()
@@ -140,16 +133,18 @@ class DashboardScreenTest {
     @Test
     fun fromAndTo_openTheSearch_forRidersAndDrivers() {
         val picked = mutableListOf<Pair<LocationField, Boolean>>()
-        render(vm(), onPickLocation = { field, drive -> picked += field to drive })
+        val api = FakeTransporterApi()
+        api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
+        render(vm(api), onPickLocation = { field, drive -> picked += field to drive })
+        waitForText("Publish a ride")
+        compose.onNodeWithTag("search_to").performClick()
+        compose.onNodeWithText("Ride").performClick()
         waitForText("Where to today?")
         // To can come first: the search asks for the other end.
         compose.onNodeWithTag("search_to").performClick()
         compose.onNodeWithTag("search_from").performClick()
-        compose.onNodeWithText("Drive").performClick()
-        waitForText("Publish a ride")
-        compose.onNodeWithTag("search_to").performClick()
         compose.waitForIdle()
-        assertEquals(listOf(LocationField.TO to false, LocationField.FROM to false, LocationField.TO to true), picked)
+        assertEquals(listOf(LocationField.TO to true, LocationField.TO to false, LocationField.FROM to false), picked)
     }
 
     @Test

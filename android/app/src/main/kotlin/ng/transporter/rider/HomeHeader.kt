@@ -62,7 +62,7 @@ fun isNight(hour: Int): Boolean = hour < 6 || hour >= 19
 
 /** The scene behind the greeting: still artwork under a sky that follows the time of day. */
 @Composable
-fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMode: (Boolean) -> Unit, question: String = "Where to today?") {
+fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMode: (Boolean) -> Unit, question: String = "Where to today?", canDrive: Boolean = true) {
     val reduced = LocalReducedMotion.current
     val ink = if (night) TColor.onPrimary else TColor.text
     BoxWithConstraints(
@@ -85,8 +85,11 @@ fun HomeHeader(greeting: String, night: Boolean, driverMode: Boolean, onDriverMo
         // The words set the height, so large text pushes the hills down instead of covering them.
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = TSpace.screen)) {
             Spacer(Modifier.height(TSpace.md))
-            RoleSwitch(driverMode, night, onDriverMode)
-            Spacer(Modifier.height(TSpace.sm))
+            // Only for someone who does both. Riders become drivers from Profile.
+            if (canDrive) {
+                RoleSwitch(driverMode, night, onDriverMode)
+                Spacer(Modifier.height(TSpace.sm))
+            }
             AnimatedContent(
                 targetState = driverMode,
                 transitionSpec = {

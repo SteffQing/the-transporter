@@ -57,7 +57,6 @@ import ng.transporter.onboarding.CodeScreen
 import ng.transporter.onboarding.CreateAccountScreen
 import ng.transporter.onboarding.DriverIdScreen
 import ng.transporter.onboarding.IntroScreen
-import ng.transporter.onboarding.IntroState
 import ng.transporter.onboarding.LoginScreen
 import ng.transporter.onboarding.OnboardingDraft
 import ng.transporter.onboarding.PasskeyOfferScreen
@@ -261,7 +260,7 @@ private fun AppNavHost(
                 onNavigate = { route ->
                     if (route == Routes.code(Routes.MODE_LOGIN)) nav.navigate(route) else nav.navigate(route) { popUpTo(0) }
                 },
-                onCreateAccount = { nav.navigate(Routes.intro(IntroState.ROLE_PAGE)) },
+                onCreateAccount = { nav.navigate(Routes.SIGNUP) },
             )
         }
         composable(Routes.SIGNUP) {

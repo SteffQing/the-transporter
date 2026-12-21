@@ -282,25 +282,6 @@ class DriverHomeTest {
     }
 
     @Test
-    fun nonDriver_seesTheFormAndHowToBecomeADriver() {
-        api.onMe = { User("u1", "r@example.com", null, "Rita Rider", "rider") }
-        val sessions = InMemorySessionStore(testSession())
-        val vm = DashboardViewModel(api, sessions, FakeRealtime(sessions))
-        compose.setContent {
-            TransporterTheme {
-                DashboardScreen(onDrive = { drove = true }, hour = 9, locationAccess = { LocationAccess(LocationStatus.DEVICE_OFF) }, vm = vm)
-            }
-        }
-        waitForText("Drive")
-        compose.onNodeWithText("Drive").performClick()
-        waitForText("Become a driver")
-        compose.onNodeWithText("Requests").assertDoesNotExist()
-        compose.onNodeWithText("Your location is off").assertDoesNotExist()
-        tapAtTheEnd("Become a driver")
-        assertTrue(drove)
-    }
-
-    @Test
     fun aNewDriver_seesWhatIsLeft_withRealStatus_insteadOfRequests() {
         trips = emptyList()
         api.onDriverMe = { testDriverMe(status = "pending", verified = false) }

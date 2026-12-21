@@ -329,18 +329,4 @@ class MyTripsTest {
         waitForText("Where are you driving?")
     }
 
-    @Test
-    fun drives_forNonDriver_offersToBecomeOne() {
-        openTrips()
-        compose.onNodeWithText("Home").performClick()
-        waitForText("Where to today?")
-        compose.waitForIdle()
-        compose.onNodeWithText("Drive").performClick()
-        waitForText("Where are you driving?")
-        compose.onNodeWithText("Trips").performClick()
-        waitForText("Your drives will show up here")
-        compose.waitForIdle()
-        compose.onNodeWithText("Become a driver").performClick()
-        assertTrue(drove)
-    }
 }
