@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      GOOGLE_MAPS_ANDROID_API_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_API_KEY }}
+      TRANSPORTER_MAP_PROVIDER: ${{ vars.TRANSPORTER_MAP_PROVIDER || 'openmap' }}
     defaults:
       run:
         working-directory: android
@@ -47,21 +47,20 @@ jobs:
         with:
           api-level: 30
           arch: x86_64
-          # Maps SDK requires Google Play services; the plain `default` image
-          # used here omits the Play Store and causes MapsInitializer warnings.
-          target: google_apis_playstore
+          # OpenStreetMap/MapLibre does not require Google Play services.
+          target: default
           profile: pixel_4
           disable-animations: true
           # The emulator action executes script lines in separate shells. Keep
           # the entire sequence in one shell block so cwd and TEST_EXIT persist.
           script: >-
-            cd android && { TEST_EXIT=0; ./gradlew -Ptransporter.mapProvider=google -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_ANDROID_API_KEY" :app:connectedDebugAndroidTest --stacktrace || TEST_EXIT=$?; mkdir -p app/build/outputs/emulator-screenshots; adb pull /sdcard/Android/data/ng.transporter.app/files/google-maps-emulator.png app/build/outputs/emulator-screenshots/google-maps-emulator.png || true; adb logcat -d -v time > app/build/outputs/emulator-screenshots/google-maps-logcat.txt || true; adb shell pm list packages | grep -E "com\\.android\\.vending|com\\.google\\.android\\.gms" > app/build/outputs/emulator-screenshots/google-play-packages.txt || true; exit "$TEST_EXIT"; }
+            cd android && { TEST_EXIT=0; ./gradlew :app:connectedDebugAndroidTest --stacktrace || TEST_EXIT=$?; mkdir -p app/build/outputs/emulator-screenshots; adb pull /sdcard/Android/data/ng.transporter.app/files/open-source-map-emulator.png app/build/outputs/emulator-screenshots/google-maps-emulator.png || true; adb logcat -d -v time > app/build/outputs/emulator-screenshots/open-source-map-logcat.txt || true; adb shell pm list packages | grep -E "com\\.android\\.vending|com\\.google\\.android\\.gms" > app/build/outputs/emulator-screenshots/emulator-packages.txt || true; exit "$TEST_EXIT"; }
 
-      - name: Upload Google Maps emulator screenshot
+      - name: Upload map renderer emulator screenshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: google-maps-emulator-screenshot
+          name: open-source-map-emulator-screenshot
           path: android/app/build/outputs/emulator-screenshots/
           if-no-files-found: warn
           retention-days: 14
