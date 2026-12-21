@@ -802,6 +802,26 @@ func TestGroupBookingsMigrationRollsBackWithoutTouchingBigBookings(t *testing.T)
 	}
 }
 
+func TestThePayReminderGoesOutOnce(t *testing.T) {
+	s, pool, ev := setup(t)
+	ctx := context.Background()
+	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(24*time.Hour))
+	soon, early, short := dbtest.AddBooking(t, pool, tripID, "approved"), dbtest.AddBooking(t, pool, tripID, "approved"), dbtest.AddBooking(t, pool, tripID, "approved")
+	for id, window := range map[string][2]string{soon.ID: {"21 minutes", "9 minutes"}, early.ID: {"5 minutes", "25 minutes"}, short.ID: {"1 minute", "9 minutes"}} {
+		if _, err := pool.Exec(ctx, `UPDATE bookings SET decided_at = now() - $2::text::interval, pay_by = now() + $3::text::interval WHERE id = $1`, id, window[0], window[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.remindToPay(ctx)
+	s.remindToPay(ctx) // as after a restart
+	if got := ev.sent[soon.PassengerID]; len(got) != 1 || got[0] != "booking.pay_soon" {
+		t.Fatalf("events = %v, want one reminder", got)
+	}
+	if len(ev.sent[early.PassengerID])+len(ev.sent[short.PassengerID]) != 0 {
+		t.Fatal("reminded someone too early, or right after their approval")
+	}
+}
+
 func TestCancellingLateKeepsAFeeForTheDriver(t *testing.T) {
 	s, pool, _ := setup(t)
 	s.cfg.Rates.LateCancel = []pricing.CancelStep{{Within: 2 * time.Hour, RefundPct: 50}, {Within: 24 * time.Hour, RefundPct: 75}}

@@ -142,6 +142,8 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/banks` | user | Banks to choose from |
 | GET | `/v1/me/bank-account` | user | `{bank_account}` (masked: bank, last4, account name) or null |
 | PUT | `/v1/me/bank-account` | user | `{bank_code, account_number}`. Runs name enquiry; 422 `name_mismatch` if it isn't in your name |
+| POST | `/v1/me/devices` | user | `{token, platform: "android"}`: this phone gets push notifications for you. Call after signing in and when Firebase changes the token. 204 |
+| DELETE | `/v1/me/devices/{token}` | user | Call when signing out. 204 |
 | GET | `/v1/me/transfers` | user | Your refunds and payouts with status: `ready` (waiting for you to withdraw it), `requested` (an admin is checking it), `queued` (on its way) or `sent`. `note` says why a withdrawal was sent back |
 | POST | `/v1/me/transfers/withdraw` | user | Riders and drivers. Asks for everything `ready` to go to your saved bank account; an admin approves it first -> `{withdrawn_kobo, transfers}`. 409 `bank_account_required` or `nothing_to_withdraw`. Safe to repeat: money leaves `ready` once. Nothing is ever sent without this call |
 | POST | `/v1/webhooks/payments` | provider | Bank calls this when a transfer lands |
@@ -181,11 +183,13 @@ Server -> app events, all shaped `{type, data}`:
 |---|---|---|
 | `booking.requested` | driver | `{trip_id, booking_id}` |
 | `booking.approved` | passenger | `{booking_id, pay_by}` |
+| `booking.pay_soon` | passenger | `{booking_id, trip_id}`: about 10 minutes left to pay, sent once |
 | `booking.declined` / `booking.released` / `booking.expired` | passenger | `{booking_id}` |
-| `booking.confirmed` | driver | `{trip_id, booking_id}` |
+| `booking.confirmed` | driver and passenger | `{trip_id, booking_id}` |
 | `booking.boarded` | passenger | `{trip_id, booking_id}` |
 | `booking.no_show` | passenger | `{trip_id, booking_id}`: the driver is at the stop and reported them missing. Show it loudly; they can still board |
 | `booking.cancelled` | the other side | `{booking_id, trip_id}` |
+| `withdrawal.sent` / `withdrawal.sent_back` | whoever withdrew | `{}`: read `/v1/me/transfers` |
 | `trip.started` / `trip.completed` | confirmed passengers (completed: boarded ones; the driver too when the system completed it) | `{trip_id}` |
 | `trip.cancelled` | passengers with bookings; the driver too when support or the system cancelled | `{trip_id, reason}`. Also sent to a paid passenger who wasn't picked up when the trip completes (reason `not picked up`) |
 | `trip.location` | confirmed passengers | `{trip_id, lat, lng}` |

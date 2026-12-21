@@ -52,6 +52,7 @@ type Service struct {
 	box      *secret.Box
 	rates    pricing.Rates
 	bookings Bookings
+	notify   Notifier
 }
 
 func NewService(pool *pgxpool.Pool, p payment.Provider, box *secret.Box, rates pricing.Rates) *Service {
@@ -60,6 +61,19 @@ func NewService(pool *pgxpool.Pool, p payment.Provider, box *secret.Box, rates p
 
 // SetBookings breaks the trip <-> money import cycle: main wires it.
 func (s *Service) SetBookings(b Bookings) { s.bookings = b }
+
+// Notifier tells a person their money moved. Optional.
+type Notifier interface {
+	Send(userID, eventType string, data any)
+}
+
+func (s *Service) SetNotifier(n Notifier) { s.notify = n }
+
+func (s *Service) tell(userID, event string) {
+	if s.notify != nil {
+		s.notify.Send(userID, event, map[string]string{})
+	}
+}
 
 // ---------- bank accounts ----------
 
@@ -550,6 +564,7 @@ func (s *Service) SendQueued(ctx context.Context) {
 
 func (s *Service) sendOne(ctx context.Context) (bool, error) {
 	found := false
+	var sentTo string
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var id int64
 		var kind, userID, ref string
@@ -598,28 +613,33 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 			err = failed(sendErr.Error())
 		default:
 			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'sent', attempts = attempts + 1, provider_ref = $2, sent_at = now(), last_error = NULL WHERE id = $1`, id, pref)
+			sentTo = userID
 		}
 		return err
 	})
+	if err == nil && sentTo != "" {
+		s.tell(sentTo, "withdrawal.sent")
+	}
 	return found, err
 }
 
 // checkPending asks the bank how pending transfers ended.
 func (s *Service) checkPending(ctx context.Context) {
-	rows, err := s.pool.Query(ctx, `SELECT id, reference, attempts FROM transfers WHERE status = 'pending' ORDER BY created_at LIMIT 20`)
+	rows, err := s.pool.Query(ctx, `SELECT id, user_id, reference, attempts FROM transfers WHERE status = 'pending' ORDER BY created_at LIMIT 20`)
 	if err != nil {
 		slog.Error("pending transfers", "err", err)
 		return
 	}
 	type p struct {
 		id       int64
+		user     string
 		ref      string
 		attempts int
 	}
 	var ps []p
 	for rows.Next() {
 		var x p
-		if rows.Scan(&x.id, &x.ref, &x.attempts) == nil {
+		if rows.Scan(&x.id, &x.user, &x.ref, &x.attempts) == nil {
 			ps = append(ps, x)
 		}
 	}
@@ -631,7 +651,9 @@ func (s *Service) checkPending(ctx context.Context) {
 		}
 		switch state {
 		case payment.TransferSent:
-			_, _ = s.pool.Exec(ctx, `UPDATE transfers SET status = 'sent', sent_at = now(), last_error = NULL WHERE id = $1 AND status = 'pending'`, x.id)
+			if tag, err := s.pool.Exec(ctx, `UPDATE transfers SET status = 'sent', sent_at = now(), last_error = NULL WHERE id = $1 AND status = 'pending'`, x.id); err == nil && tag.RowsAffected() == 1 {
+				s.tell(x.user, "withdrawal.sent")
+			}
 		case payment.TransferFailed:
 			// Confirmed not sent: safe to try again under the same reference.
 			_, _ = s.pool.Exec(ctx, `UPDATE transfers SET status = 'failed', last_error = 'bank reported the transfer failed', next_attempt_at = $2

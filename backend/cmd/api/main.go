@@ -29,6 +29,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/observe"
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
+	"github.com/steffqing/the-transporter/backend/internal/push"
 	"github.com/steffqing/the-transporter/backend/internal/realtime"
 	"github.com/steffqing/the-transporter/backend/internal/routing"
 	"github.com/steffqing/the-transporter/backend/internal/trip"
@@ -164,8 +165,15 @@ func run() error {
 		return err
 	}
 	hub := realtime.NewHub(origins)
+	fcm, err := push.NewFCM(cfg.FirebaseAccount)
+	if err != nil {
+		return fmt.Errorf("FIREBASE_SERVICE_ACCOUNT_JSON: %w", err)
+	}
+	notifier := push.New(pool, hub, fcm)
+	notifier.Run(ctx)
+	moneySvc.SetNotifier(notifier)
 	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates},
-		pool, moneySvc, hub, verification.NewGate(pool, consents), router)
+		pool, moneySvc, notifier, verification.NewGate(pool, consents), router)
 	moneySvc.SetBookings(tripSvc)
 	go tripSvc.RunWorker(ctx)
 	go moneySvc.RunWorker(ctx)
@@ -196,6 +204,7 @@ func run() error {
 	consent.NewHandler(consents).Routes(mux, guards)
 	verification.NewHandler(checks).Routes(mux, guards)
 	money.NewHandler(moneySvc).Routes(mux, guards)
+	notifier.Routes(mux, guards)
 	trip.NewHandler(tripSvc).Routes(mux, guards)
 	admin.NewHandler(pool, cfg.CommissionPct).Routes(mux, guards)
 

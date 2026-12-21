@@ -121,7 +121,7 @@ func (s *Service) SendBack(ctx context.Context, userID string, ids []int64, note
 	if note == "" || len(note) > 300 {
 		return httpx.BadRequest("say why in at most 300 characters; they will see it")
 	}
-	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE transfers SET status = 'ready', review_note = $3
 			WHERE user_id = $1 AND id = ANY($2) AND status = 'requested'`, userID, ids, note)
 		if err != nil {
@@ -132,4 +132,8 @@ func (s *Service) SendBack(ctx context.Context, userID string, ids []int64, note
 		}
 		return nil
 	})
+	if err == nil {
+		s.tell(userID, "withdrawal.sent_back")
+	}
+	return err
 }

@@ -21,6 +21,7 @@ const neverStarted = "the driver didn't start the trip"
 
 // RunWorker handles the clock-driven rules every 30 seconds:
 //   - approved but not paid by pay_by: seat released
+//   - about 10 minutes left to pay: one reminder
 //   - still pending when the car reaches the pickup stop: request expired
 //   - trip not started within startGrace of departure: cancelled, everyone refunded
 //   - trip not completed within completeGrace of its last stop: completed
@@ -31,6 +32,7 @@ func (s *Service) RunWorker(ctx context.Context) {
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
 	for {
+		s.remindToPay(ctx)
 		s.sweep(ctx)
 		s.sweepTrips(ctx)
 		select {
@@ -38,6 +40,34 @@ func (s *Service) RunWorker(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
+	}
+}
+
+// remindToPay nudges once when time is nearly up. Seats whose whole window is
+// short are left out: the approval only just told them.
+func (s *Service) remindToPay(ctx context.Context) {
+	rows, err := s.pool.Query(ctx, `
+		UPDATE bookings SET pay_soon_at = now()
+		WHERE status = 'approved' AND pay_soon_at IS NULL
+		  AND pay_by > now() AND pay_by <= now() + interval '10 minutes'
+		  AND pay_by - COALESCE(decided_at, created_at) > interval '15 minutes'
+		RETURNING id, trip_id, passenger_id`)
+	if err != nil {
+		slog.Error("worker: remind to pay", "err", err)
+		return
+	}
+	type due struct{ id, trip, passenger string }
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (due, error) {
+		var d due
+		err := row.Scan(&d.id, &d.trip, &d.passenger)
+		return d, err
+	})
+	if err != nil {
+		slog.Error("worker: remind to pay", "err", err)
+		return
+	}
+	for _, d := range found {
+		s.notify.Send(d.passenger, "booking.pay_soon", map[string]string{"booking_id": d.id, "trip_id": d.trip})
 	}
 }
 
