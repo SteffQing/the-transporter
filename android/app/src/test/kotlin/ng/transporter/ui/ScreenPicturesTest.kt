@@ -13,6 +13,19 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
+import ng.transporter.model.Bank
+import ng.transporter.model.BanksResponse
+import ng.transporter.model.Transfer
+import ng.transporter.model.TransfersResponse
+import ng.transporter.money.BankAccountScreen
+import ng.transporter.money.BankAccountViewModel
+import ng.transporter.money.MoneyHistoryScreen
+import ng.transporter.money.MoneyHistoryViewModel
+import ng.transporter.papers.FakePaperFiles
+import ng.transporter.papers.LicenceScreen
+import ng.transporter.papers.LicenceViewModel
+import ng.transporter.papers.VehiclePapersScreen
+import ng.transporter.papers.VehiclePapersViewModel
 import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.LatLng
 import ng.transporter.model.PlaceResult
@@ -150,6 +163,56 @@ class ScreenPicturesTest {
         val vm = DashboardViewModel(api, sessions, FakeRealtime(sessions))
         show { DashboardScreen({}, joined = true, hour = 9, locationAccess = { LocationAccess(LocationStatus.READY, HERE) }, vm = vm) }
         picture("new-driver-home")
+    }
+
+    @Test
+    fun licence() {
+        api.onVerification = { VerificationStatus(listOf(testCheck("licence", "rejected", "The photo is blurry"))) }
+        val vm = LicenceViewModel(api, FakePaperFiles(File("build/tmp").apply { mkdirs() }), SavedStateHandle())
+        show { LicenceScreen({}, vm) }
+        compose.waitForIdle()
+        picture("licence")
+    }
+
+    @Test
+    fun vehiclePapers() {
+        val vm = VehiclePapersViewModel(api, FakePaperFiles(File("build/tmp").apply { mkdirs() }), SavedStateHandle())
+        show { VehiclePapersScreen({}, vm) }
+        compose.waitForIdle()
+        picture("vehicle-papers")
+    }
+
+    @Test
+    fun bankAccount() {
+        api.onBanks = { BanksResponse(listOf(Bank("1", "Kuda"))) }
+        val vm = BankAccountViewModel(api)
+        show { BankAccountScreen({}, vm) }
+        picture("bank-account")
+    }
+
+    @Test
+    fun moneyHistory() {
+        api.onTransfers = {
+            TransfersResponse(
+                listOf(
+                    Transfer(2, "payout", tripId = "t1", amountKobo = 1_425_000, status = "needs_account", createdAt = "2026-12-21T09:00:00Z"),
+                    Transfer(1, "refund", bookingId = "b1", amountKobo = 750_000, status = "sent", createdAt = "2026-12-18T09:00:00Z"),
+                ),
+            )
+        }
+        val vm = MoneyHistoryViewModel(api)
+        show { MoneyHistoryScreen({}, {}, vm) }
+        picture("money-history")
+    }
+
+    @Test
+    fun profile() {
+        api.onMe = { testUser(role = "driver") }
+        val sessions = InMemorySessionStore(testSession(role = "driver"))
+        val vm = DashboardViewModel(api, sessions, FakeRealtime(sessions))
+        show { DashboardScreen({}, hour = 9, locationAccess = { LocationAccess(LocationStatus.READY, HERE) }, vm = vm) }
+        compose.onNodeWithText("Profile").performClick()
+        picture("profile")
     }
 
     private fun search(vararg args: Pair<String, String>): LocationSearchViewModel {

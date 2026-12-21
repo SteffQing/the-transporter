@@ -7,17 +7,28 @@ Start here to continue the build. The plan is in [plan.md](docs/plan.md).
 | Part | State | Brief |
 |---|---|---|
 | Home, driver home, On the road, Trips page | In the app | |
+| Map search, no seat limit (plan step 1) | In the app | |
+| Splash, intro, sign up, sign in, driver checklist, vehicle type (plan step 1) | In the app | |
+| Licence, vehicle papers, bank details, money history (plan step 3) | In the app, reached from Profile and the checklist | |
 | Server: no fixed seat cap, vehicle types, refund and rating fields | Written, with tests | `server.md`, items 1 to 3 |
 | Server: phone notifications | Not started | `server.md`, item 4 |
-| App: booking and payment | Only the data fields, the booking event and the road car art. No screens | `booking.md` |
-| App: map search | Not started | `search.md` |
-| App: splash, onboarding, sign-in, driver checklist | Not started | `launch.md` |
+| App: booking and payment (plan step 2) | Only the data fields, the booking event and the road car art. No screens | `booking.md` |
 | Payment screen look | **A "The ticket" chosen**, not built | `lab/pay.html` |
-| Licence and vehicle papers, bank details, money history | Not started, no brief yet | plan step 3 |
 
 The briefs are in `.claude-design/briefs/`, one per helper, and are complete
-instructions. The app still limits riders to 8 seats (`MAX_BOOKING_SEATS`);
-removing it is in `search.md`.
+instructions. `search.md` and `launch.md` are done.
+
+### Not tried on a real phone yet
+
+- The numbered pins, the pin under the moving map and both map providers. Tests use an empty map.
+- The system splash handing over to ours on Android 12 and later, and the older one below it.
+- Taking a photo of a paper on a phone with little memory.
+- Saving a real bank account, which needs Kuda.
+
+### The live server is older than the app
+
+It refuses fields it doesn't know. The app sends `vehicle_type` and, if refused, sends the form
+again without it, so a minibus with more seats than the old limit still fails there until the update.
 
 ## Design specs (`.claude-design/lab/`)
 
@@ -29,7 +40,7 @@ Open the HTML files in a browser.
 - `pay.html`: payment. **A "The ticket" is the chosen one** (phone `pay-a`). Ignore B and C.
 - 3D art is in `lab/img/`, made in Blender by `art/kit.py`. Don't use `group.webp` or `wait.webp` in onboarding.
 - `*.out.js` files are built: `node .claude-design/art/mkflow2.js` and `mkpay.js`.
-- Delete `.claude-design/` once steps 1 and 2 are built and the art they use is in the app.
+- Delete `.claude-design/` once step 2 is built too and its art is in the app.
 
 ## Decisions by the owner
 
@@ -51,17 +62,17 @@ Open the HTML files in a browser.
 
 ## Needed from the owner for phone notifications
 
-1. A Firebase project with an Android app registered as `ng.transporter.app`.
-2. Its `google-services.json`. It is ignored by git, so add its contents as a GitHub Actions secret.
+1. Done: a Firebase project with the Android app `ng.transporter.app`.
+2. The contents of `google-services.json` as a GitHub Actions secret named `GOOGLE_SERVICES_JSON`. The file is ignored by git.
 3. A service account key (Project settings, Service accounts). It is a real secret: put it in the server's `FIREBASE_SERVICE_ACCOUNT_JSON` variable, never in git or chat.
 
 ## Next steps, in order
 
-1. Check the latest CI run on `main` (`gh run list`). It had not finished when this was written. The new server database tests only run there.
-2. The owner is setting up Firebase. Build notifications so everything works without it until the keys arrive.
-3. Do `launch.md`, `search.md`, `booking.md` and `server.md` item 4, in parallel if you can. They touch some of the same files (`MainActivity.kt`, `TransporterApi.kt`, `Models.kt`, `tokens.json`, `Artwork.kt`), so keep edits there small and rebase often.
-4. Then plan steps 3 to 5.
+1. Build `booking.md` (plan step 2), the biggest gap.
+2. Build `server.md` item 4, and notifications in the app. Everything must work without them until the keys arrive.
+3. Ratings, refund status and vehicle art in the app (plan step 4).
+4. Update the live server, after asking, then one full trip on two phones (plan step 5).
 
 There may be no Android SDK where you work: GitHub Actions is the build. `docs/api.md` and
-`docs/trip-lifecycle.md` describe the server. `DESIGN.md` has the design rules, and still needs
-the settled design language written in, as does `docs/design/ONBOARDING_FLOW.md` (plan step 1).
+`docs/trip-lifecycle.md` describe the server. `DESIGN.md` has the design rules, with the settled look
+in section 6.1. `ScreenPicturesTest` draws the new screens into CI's test reports.

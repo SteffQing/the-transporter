@@ -4,7 +4,7 @@ Yes, the design language is settled. Home, Search, Trips, On the road and first 
 
 **Goal:** a rider can join, find a ride, book it, pay and travel, and a driver can get approved, publish, drive and get paid, all in the app.
 
-## 1. Build what you approved
+## 1. Build what you approved (done 21 December)
 - **Search:** map with numbered pins, no vehicles, date or seats. Its button returns to Home. Riders and drivers share it.
 - **First launch B:** splash opening onto the road trip, new passkey art, then straight to Home. Both "Done" screens go.
 - **Driver checklist on Home:** shows what is left before the first trip.
@@ -17,7 +17,7 @@ Yes, the design language is settled. Home, Search, Trips, On the road and first 
 - **No fixed seat limit per booking.** The limit is the trip's seats, which come from the vehicle the driver registered (car 4, SUV or minivan 7, minibus 18, bus 60).
 - The server already supports the rest.
 
-## 3. Let drivers go live
+## 3. Let drivers go live (built 21 December, not tried on a phone yet)
 - **Licence and vehicle papers:** photo uploads with "being checked", "approved" and "fix this" states. Without them, no driver can publish from the app alone.
 - **Bank details and money history** in Profile. Payouts and refunds wait until these are added.
 
