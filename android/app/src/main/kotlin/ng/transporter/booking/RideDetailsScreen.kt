@@ -38,6 +38,7 @@ import ng.transporter.rider.seatLabel
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
 import ng.transporter.ui.ArtImage
+import ng.transporter.ui.Avatar
 import ng.transporter.ui.BackButton
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.RaisedButton
@@ -135,6 +136,7 @@ private fun Driver(d: PlannedDriverCard) {
         horizontalArrangement = Arrangement.spacedBy(TSpace.sm),
     ) {
         ArtImage(Art.vehicle(d.vehicleType), Modifier.width(TSize.rideArtWidth).height(TSize.rideArtHeight))
+        if (d.photo != null) Avatar(d.photo, d.initials, TColor.primary, TColor.onPrimary)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xxs)) {
                 Text(d.name, style = TText.bodyStrong, modifier = Modifier.weight(1f, fill = false))

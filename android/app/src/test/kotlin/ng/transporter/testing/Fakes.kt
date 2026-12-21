@@ -86,6 +86,7 @@ import ng.transporter.rider.CurrentPlaceCache
 import retrofit2.Response
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import okhttp3.RequestBody
 
 // ---- helpers -----------------------------------------------------------------
@@ -397,6 +398,11 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun testNotification(): Response<Unit> = onTestNotification()
     override suspend fun impact(): Impact = onImpact()
     override suspend fun support(): SupportContacts = onSupport()
+    var onDeleteAccount: suspend () -> Response<Unit> = { Response.success(Unit) }
+    override suspend fun deleteAccount(): Response<Unit> = onDeleteAccount()
+    override suspend fun setPhoto(photo: MultipartBody.Part): User = onMe().copy(photo = "p1")
+    override suspend fun removePhoto(): User = onMe().copy(photo = null)
+    override suspend fun photo(name: String): ResponseBody = throw java.io.IOException("no photos in tests")
     var onCases: suspend () -> CasesResponse = { CasesResponse() }
     val opened = mutableListOf<OpenCaseBody>()
     var onCase: suspend (Long) -> CaseThread = { CaseThread(SupportCase(it)) }

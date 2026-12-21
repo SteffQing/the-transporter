@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -162,11 +163,15 @@ func run() error {
 		return errors.New("IDENTITY_PROVIDER must be ninja or manual")
 	}
 	var uploads files.Store = files.Dir(cfg.UploadDir)
+	var photos files.Store = files.Dir(filepath.Join(cfg.UploadDir, "photos"))
 	if cfg.UploadBucket != "" {
 		if cfg.S3Endpoint == "" || cfg.S3Region == "" || cfg.S3KeyID == "" || cfg.S3Secret == "" {
 			return errors.New("UPLOAD_BUCKET needs AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY")
 		}
-		uploads = &files.S3{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.UploadBucket, KeyID: cfg.S3KeyID, Secret: cfg.S3Secret, Prefix: "verification"}
+		bucket := files.S3{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.UploadBucket, KeyID: cfg.S3KeyID, Secret: cfg.S3Secret}
+		papers, faces := bucket, bucket
+		papers.Prefix, faces.Prefix = "verification", "photos"
+		uploads, photos = &papers, &faces
 	}
 	checks := verification.NewService(verification.Config{
 		Files: uploads, Hosted: hosted, Prod: cfg.Env == "prod",
@@ -204,7 +209,7 @@ func run() error {
 	})
 	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
-	users.NewHandler(pool).Routes(mux, guards)
+	users.NewHandler(pool, photos, checks).Routes(mux, guards)
 	geo.NewHandler(geoSvc).Routes(mux, guards)
 	routing.NewHandler(routeSvc).Routes(mux, guards)
 	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
@@ -212,7 +217,7 @@ func run() error {
 	verification.NewHandler(checks).Routes(mux, guards)
 	money.NewHandler(moneySvc).Routes(mux, guards)
 	notifier.Routes(mux, guards)
-	support.NewHandler(pool, notifier, cfg.SupportEmail, cfg.SupportWhatsApp).Routes(mux, guards)
+	support.NewHandler(pool, notifier, mailer, cfg.SupportEmail, cfg.SupportWhatsApp).Routes(mux, guards)
 	trip.NewHandler(tripSvc).Routes(mux, guards)
 	admin.NewHandler(pool, cfg.CommissionPct).Routes(mux, guards)
 

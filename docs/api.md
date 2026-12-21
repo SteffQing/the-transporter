@@ -147,6 +147,10 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/me/notifications` | user | The last 50: `{notifications: [{id, type, title, body, booking_id, trip_id, read, created_at}], unread}`. Saved even when push is off; kept 90 days. The socket sends `notification.new` when there is one |
 | POST | `/v1/me/notifications/read` | user | Marks them all read. 204 |
 | POST | `/v1/me/notifications/test` | user | Pushes a test to your own phones after 5 seconds. 409 says what is missing |
+| DELETE | `/v1/me` | user | Closes the account and deletes personal data; past trips and payments stay without a name. 409 while there is a trip, a booking or money still to settle, or for a suspended driver. 204 |
+| PUT | `/v1/me/photo` | user | Multipart `photo` (JPG or PNG, 5MB). Cut to a 512px square -> your profile, with `photo` |
+| DELETE | `/v1/me/photo` | user | Back to initials |
+| GET | `/v1/photos/{photo}` | user | The JPEG. Drivers' `photo` is on their card |
 | GET | `/v1/me/impact` | user | `{shared_rides, shared_km, co2_saved_grams}`: an estimate, one average petrol car (165 g/km) per completed booking you rode or drove |
 | GET | `/v1/support` | anyone | `{email, whatsapp}` from `SUPPORT_EMAIL` and `SUPPORT_WHATSAPP`; blank when unset |
 | GET | `/v1/me/cases` | user | Your conversations with support: `{cases: [{id, status, booking_id, trip_id, about, last_message, last_from_us, updated_at}]}` |

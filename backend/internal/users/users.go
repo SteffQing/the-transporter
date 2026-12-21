@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
+	"github.com/steffqing/the-transporter/backend/internal/platform/files"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 )
 
@@ -19,17 +20,28 @@ type User struct {
 	Phone     *string   `json:"phone"`
 	FullName  string    `json:"full_name"`
 	Role      string    `json:"role"`
+	Photo     *string   `json:"photo"` // GET /v1/photos/{photo}
 	CreatedAt time.Time `json:"created_at"`
 }
 
 // Small enough that handler and SQL live together; split it if it grows.
-type Handler struct{ pool *pgxpool.Pool }
+type Handler struct {
+	pool   *pgxpool.Pool
+	photos files.Store
+	papers Papers
+}
 
-func NewHandler(pool *pgxpool.Pool) *Handler { return &Handler{pool} }
+func NewHandler(pool *pgxpool.Pool, photos files.Store, papers Papers) *Handler {
+	return &Handler{pool, photos, papers}
+}
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/me", g.User(httpx.Handler(h.me)))
 	mux.Handle("PATCH /v1/me", g.User(httpx.Handler(h.update)))
+	mux.Handle("DELETE /v1/me", g.User(httpx.Handler(h.closeAccount)))
+	mux.Handle("PUT /v1/me/photo", g.User(httpx.Handler(h.setPhoto)))
+	mux.Handle("DELETE /v1/me/photo", g.User(httpx.Handler(h.removePhoto)))
+	mux.Handle("GET /v1/photos/{name}", g.User(httpx.Handler(h.photo)))
 	mux.Handle("GET /v1/me/impact", g.User(httpx.Handler(h.impact)))
 }
 
@@ -111,8 +123,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) error {
 func (h *Handler) get(ctx context.Context, id string) (User, error) {
 	var u User
 	err := h.pool.QueryRow(ctx,
-		`SELECT id, email, phone, full_name, role, created_at FROM users WHERE id = $1`, id).
-		Scan(&u.ID, &u.Email, &u.Phone, &u.FullName, &u.Role, &u.CreatedAt)
+		`SELECT id, email, phone, full_name, role, photo, created_at FROM users WHERE id = $1`, id).
+		Scan(&u.ID, &u.Email, &u.Phone, &u.FullName, &u.Role, &u.Photo, &u.CreatedAt)
 	if db.IsNoRows(err) {
 		return u, httpx.NotFound("user not found")
 	}

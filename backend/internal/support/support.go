@@ -5,6 +5,7 @@ package support
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/mail"
 )
 
 const (
@@ -29,11 +31,12 @@ type Notifier interface {
 type Handler struct {
 	pool            *pgxpool.Pool
 	notify          Notifier
+	mail            mail.Sender
 	email, whatsapp string
 }
 
-func NewHandler(pool *pgxpool.Pool, notify Notifier, email, whatsapp string) *Handler {
-	return &Handler{pool, notify, email, whatsapp}
+func NewHandler(pool *pgxpool.Pool, notify Notifier, mailer mail.Sender, email, whatsapp string) *Handler {
+	return &Handler{pool, notify, mailer, email, whatsapp}
 }
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
@@ -221,6 +224,7 @@ func (h *Handler) open(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	h.tellTeam(ctx)
 	return h.show(w, r, http.StatusCreated, id, user)
 }
 
@@ -239,6 +243,33 @@ func (h *Handler) add(ctx context.Context, id int64, author, owner, text string,
 		return err
 	})
 	return user, err
+}
+
+// tellTeam pushes to every admin signed in on the app, and emails the support
+// address when there is one. What they wrote stays out of both.
+func (h *Handler) tellTeam(ctx context.Context) {
+	rows, err := h.pool.Query(ctx, `SELECT id::text FROM users WHERE role = 'admin'`)
+	if err == nil {
+		var admins []string
+		if admins, err = pgx.CollectRows(rows, pgx.RowTo[string]); err == nil {
+			for _, id := range admins {
+				h.notify.Send(id, "support.waiting", map[string]string{})
+			}
+		}
+	}
+	if err != nil {
+		slog.Error("support: admins not told", "err", err)
+	}
+	if h.email == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if err := h.mail.Send(ctx, h.email, "Someone wrote to support", "There is a new message in Transporter. Open Support in the admin to read and answer it."); err != nil {
+			slog.Error("support: email not sent", "err", err)
+		}
+	}()
 }
 
 func body(r *http.Request) (int64, string, error) {
@@ -265,8 +296,21 @@ func (h *Handler) write(w http.ResponseWriter, r *http.Request) error {
 	if err := h.notTooMany(r.Context(), user); err != nil {
 		return err
 	}
+	// Several messages in a row are one thing to answer.
+	var answered bool
+	err = h.pool.QueryRow(r.Context(), `SELECT m.from_us OR c.status = 'closed' FROM support_cases c JOIN support_messages m ON m.case_id = c.id
+		WHERE c.id = $1 AND c.user_id = $2 ORDER BY m.id DESC LIMIT 1`, id, user).Scan(&answered)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpx.NotFound("case not found")
+	}
+	if err != nil {
+		return err
+	}
 	if _, err := h.add(r.Context(), id, user, user, text, false); err != nil {
 		return err
+	}
+	if answered {
+		h.tellTeam(r.Context())
 	}
 	return h.show(w, r, http.StatusOK, id, user)
 }

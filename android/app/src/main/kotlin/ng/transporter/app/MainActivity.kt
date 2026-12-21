@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,8 +90,10 @@ import ng.transporter.rider.LocationField
 import ng.transporter.rider.LocationSearchScreen
 import ng.transporter.rider.DashboardScreen
 import ng.transporter.rider.SearchResultsScreen
+import ng.transporter.ui.LocalPhotos
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
+import ng.transporter.ui.Photos
 import ng.transporter.ui.TMotion
 import ng.transporter.ui.TransporterTheme
 import javax.inject.Inject
@@ -101,6 +104,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var realtime: RealtimeClient
     @Inject lateinit var draft: OnboardingDraft
     @Inject lateinit var push: PushRegistrar
+    @Inject lateinit var photos: Photos
 
     /** Where a tapped notification leads, until the app has gone there. */
     private var tapped by mutableStateOf<String?>(null)
@@ -115,8 +119,10 @@ class MainActivity : ComponentActivity() {
                 // No padding here: every screen paints its own full-screen background
                 // (so the splash blue reaches behind the status bar and cutout) and
                 // applies WindowInsets.safeDrawing to its content.
-                Surface(Modifier.fillMaxSize()) {
-                    AppNavHost(sessions, realtime, draft, push, tapped) { tapped = null }
+                CompositionLocalProvider(LocalPhotos provides photos) {
+                    Surface(Modifier.fillMaxSize()) {
+                        AppNavHost(sessions, realtime, draft, push, tapped) { tapped = null }
+                    }
                 }
             }
         }
@@ -566,6 +572,7 @@ private fun AppNavHost(
                 },
                 onPrivacy = { nav.navigate(Routes.PRIVACY) },
                 onSignOut = { dashboardVm.signOut() },
+                onDeleted = { dashboardVm.signOut() },
             )
         }
         composable(Routes.DRIVER_NIN) { NinScreen(onBack = { nav.popBackStack() }) }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -32,12 +31,14 @@ import ng.transporter.model.formatNaira
 import ng.transporter.network.Impact
 import ng.transporter.onboarding.Routes
 import ng.transporter.ui.AppIcon
+import ng.transporter.ui.Avatar
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TRadius
 import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TType
+import ng.transporter.ui.initialsOf
 import java.util.Locale
 
 /**
@@ -57,7 +58,7 @@ internal fun ProfileTab(s: DashboardState, onBecomeDriver: () -> Unit, onOpenRou
             Person(s)
             s.idStatus?.takeIf { it != PaperStatus.DONE }?.let { IdCard(it) { onOpenRoute(Routes.DRIVER_IDENTITY) } }
             s.impact?.let { Savings(it) }
-            ProfileRow(AppIcon.Profile, "Your details", "Name, phone and email") { onOpenRoute(Routes.ACCOUNT_DETAILS) }
+            ProfileRow(AppIcon.Profile, "Your details", "Photo, name and phone") { onOpenRoute(Routes.ACCOUNT_DETAILS) }
             ProfileRow(
                 AppIcon.Wallet, "Payment",
                 if (s.readyKobo > 0) "${formatNaira(s.readyKobo)} ready to withdraw" else "Bank account, refunds and payouts",
@@ -82,7 +83,6 @@ internal fun ProfileTab(s: DashboardState, onBecomeDriver: () -> Unit, onOpenRou
 
 @Composable
 private fun Person(s: DashboardState) {
-    val initials = s.userName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.md)) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xxs)) {
@@ -94,9 +94,7 @@ private fun Person(s: DashboardState) {
             if (s.userEmail.isNotBlank()) Text(s.userEmail, style = TText.body.copy(color = TColor.textMuted))
             if (s.userPhone.isNotBlank()) Text(s.userPhone, style = TText.body.copy(color = TColor.textMuted))
         }
-        Box(Modifier.size(TSize.stepButton).background(TColor.primaryTint, CircleShape), contentAlignment = Alignment.Center) {
-            Text(initials.ifBlank { "?" }, style = TText.price.copy(color = TColor.primary))
-        }
+        Avatar(s.photo, initialsOf(s.userName), TColor.primaryTint, TColor.primary, Modifier.size(TSize.stepButton))
     }
 }
 

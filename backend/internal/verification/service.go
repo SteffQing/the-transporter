@@ -369,6 +369,24 @@ func (s *Service) remove(ctx context.Context, id int64, names []string) {
 	}
 }
 
+// Uploads finds every file a person sent that we still have; remove deletes them.
+func (s *Service) Uploads(ctx context.Context, userID string) (remove func(), err error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, user_id, kind, status, details, files, note, submitted_at, reviewed_at
+		FROM checks WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, err
+	}
+	checks, err := collect(rows)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		for _, c := range checks {
+			s.remove(ctx, c.ID, c.Files)
+		}
+	}, nil
+}
+
 func first(v []string) string {
 	if len(v) == 0 {
 		return ""

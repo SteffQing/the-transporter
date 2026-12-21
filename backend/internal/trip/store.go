@@ -200,13 +200,13 @@ func (s *store) driverCard(ctx context.Context, driverID string) (DriverCard, er
 	var c DriverCard
 	var full string
 	err := s.pool.QueryRow(ctx, `
-		SELECT u.id, u.full_name, u.id_verified_at IS NOT NULL,
+		SELECT u.id, u.full_name, u.photo, u.id_verified_at IS NOT NULL,
 			d.vehicle_verified_at IS NOT NULL AND d.licence_verified_at IS NOT NULL,
 			d.vehicle_make, d.vehicle_model, d.vehicle_color, d.plate_number, d.vehicle_type,
 			(SELECT avg(stars)::float8 FROM ratings WHERE to_user = u.id),
 			(SELECT count(*) FROM trips WHERE driver_id = u.id AND status = 'completed')
 		FROM users u JOIN drivers d ON d.user_id = u.id WHERE u.id = $1`, driverID).
-		Scan(&c.UserID, &full, &c.IDVerified, &c.VehicleChecked, &c.VehicleMake, &c.VehicleModel,
+		Scan(&c.UserID, &full, &c.Photo, &c.IDVerified, &c.VehicleChecked, &c.VehicleMake, &c.VehicleModel,
 			&c.VehicleColor, &c.PlateNumber, &c.VehicleType, &c.Rating, &c.Trips)
 	c.Name, c.Initials = shortName(full)
 	return c, err

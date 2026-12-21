@@ -1,6 +1,9 @@
 package ng.transporter.account
 
 import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +43,7 @@ import ng.transporter.rider.SoftPanel
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.AppTextField
 import ng.transporter.ui.Art
+import ng.transporter.ui.Avatar
 import ng.transporter.ui.BackButton
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.RaisedButton
@@ -53,6 +58,7 @@ import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TType
 import ng.transporter.ui.TextAction
+import ng.transporter.ui.initialsOf
 
 @Composable
 internal fun Title(text: String) = Text(text, style = TText.heading, modifier = Modifier.semantics { heading() })
@@ -68,12 +74,21 @@ internal fun Section(text: String) = Text(
 fun AccountDetailsScreen(onBack: () -> Unit, vm: AccountDetailsViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     val saved = s.saved
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), vm::setPhoto)
     ScreenColumn {
         BackButton(onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
             Title("Your details")
             when {
                 saved != null -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+                        Avatar(saved.photo, initialsOf(saved.fullName), TColor.primaryTint, TColor.primary, Modifier.size(TSize.stepButton))
+                        TextAction(if (saved.photo == null) "Add a photo" else "Change photo", {
+                            runCatching { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        }, enabled = !s.photoBusy)
+                        if (saved.photo != null) TextAction("Remove photo", vm::removePhoto, enabled = !s.photoBusy)
+                    }
+                    Text("When you drive, riders see your photo so they know who is picking them up.", style = TText.caption)
                     AppTextField("Full name", s.name, vm::setName, Modifier.fillMaxWidth(), enabled = !s.saving && !s.nameLocked)
                     Text(
                         if (s.nameLocked) "This is the name on your ID, so it can't be changed here."
@@ -121,11 +136,14 @@ fun SettingsScreen(
     onNotifications: () -> Unit,
     onPrivacy: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleted: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val activity = LocalContext.current as Activity
     var testing by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    LaunchedEffect(s.deleted) { if (s.deleted) onDeleted() }
     var removing by remember { mutableStateOf<PasskeyInfo?>(null) }
     ScreenColumn {
         BackButton(onBack)
@@ -161,8 +179,23 @@ fun SettingsScreen(
                 )
             }
             ProfileRow(AppIcon.Document, "Privacy", "What we keep and why", onPrivacy)
+            TextAction("Delete my account", { deleting = true }, enabled = !s.busy)
         }
         SecondaryButton("Sign out", onSignOut)
+    }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text("Delete your account?", style = TText.bodyStrong) },
+            text = {
+                Text(
+                    "This can't be undone. Your details, photo, papers and bank account are deleted now. Past trips and payments stay in our records without your name.",
+                    style = TText.body,
+                )
+            },
+            confirmButton = { TextButton(onClick = { deleting = false; vm.deleteAccount() }) { Text("Delete it", color = TColor.danger) } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep it") } },
+        )
     }
     removing?.let { key ->
         AlertDialog(

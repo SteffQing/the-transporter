@@ -1,0 +1,54 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+---
+
+<BaseLayout
+  title="Delete your account — The Transporter"
+  description="How to delete your Transporter account, what goes and what we have to keep."
+>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <Header />
+  <main id="main" class="wrap legal">
+    <a class="back-link" href="/">← Back to home</a>
+    <article class="prose">
+      <h1>Delete your account</h1>
+      <p>You can delete your account in the Transporter Android app. It happens straight away and can't be undone.</p>
+      <ol>
+        <li>Open the app and sign in.</li>
+        <li>Go to Profile, then Settings.</li>
+        <li>Tap Delete my account and confirm.</li>
+      </ol>
+      <p>Finish or cancel any trip first, and withdraw any money waiting for you.</p>
+      <h2>What we delete</h2>
+      <p>Your name, email, phone number, photo, passkeys, bank account, identity checks and documents, messages to support and notifications.</p>
+      <h2>What we keep</h2>
+      <p>Records of past trips and payments, for 6 years, because the law asks for them. They no longer show your name or contact details. The <a href="/privacy">privacy notice</a> explains more.</p>
+      <h2>Can't open the app?</h2>
+      <p>Use the contact in the <a href="/privacy">privacy notice</a>, writing from the email you signed up with.</p>
+    </article>
+  </main>
+  <Footer />
+</BaseLayout>
+
+<style>
+  .legal {
+    padding-block: var(--space-xl);
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-min);
+    margin-bottom: var(--space-md);
+    color: var(--color-primary);
+    font-size: var(--type-body-strong-size);
+    font-weight: var(--type-body-strong-weight);
+    text-decoration: none;
+  }
+
+  .back-link:hover {
+    text-decoration: underline;
+  }
+</style>

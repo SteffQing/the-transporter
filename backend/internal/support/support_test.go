@@ -1,6 +1,7 @@
 package support
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/dbtest"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/mail"
 )
 
 type sent struct{ to []string }
@@ -29,10 +31,13 @@ func call(h httpx.Handler, userID, id, body string) *httptest.ResponseRecorder {
 func TestAConversationAboutARide(t *testing.T) {
 	pool := dbtest.New(t)
 	n := &sent{}
-	h := NewHandler(pool, n, "", "")
+	h := NewHandler(pool, n, mail.LogSender{}, "", "")
 	trip, driver := dbtest.Trip(t, pool, "completed", time.Now().Add(-3*time.Hour))
 	b := dbtest.AddBooking(t, pool, trip, "completed")
 	stranger, admin := dbtest.User(t, pool, "Ola Other"), dbtest.User(t, pool, "Ade Admin")
+	if _, err := pool.Exec(context.Background(), `UPDATE users SET role = 'admin' WHERE id = $1`, admin); err != nil {
+		t.Fatal(err)
+	}
 
 	if w := call(h.open, stranger, "", `{"booking_id":"`+b.ID+`","text":"hi"}`); w.Code != http.StatusNotFound {
 		t.Fatalf("someone else's booking: HTTP %d, want 404", w.Code)
@@ -54,6 +59,14 @@ func TestAConversationAboutARide(t *testing.T) {
 			t.Fatalf("%s by a stranger: HTTP %d, want 404", name, w.Code)
 		}
 	}
+	// A second message before we answer is not a second alert.
+	if w := call(h.write, b.PassengerID, id, `{"text":"It is blue"}`); w.Code != http.StatusOK {
+		t.Fatalf("write: HTTP %d %s", w.Code, w.Body)
+	}
+	if len(n.to) != 1 || n.to[0] != admin+" support.waiting" {
+		t.Fatalf("team told %v, want once", n.to)
+	}
+	n.to = nil
 	if w := call(h.close, admin, id, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("close: HTTP %d %s", w.Code, w.Body)
 	}

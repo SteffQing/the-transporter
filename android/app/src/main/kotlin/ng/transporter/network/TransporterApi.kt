@@ -31,6 +31,7 @@ import ng.transporter.model.WithdrawResponse
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -113,6 +114,10 @@ interface TransporterApi {
     @POST("v1/me/notifications/read") suspend fun readNotifications(): Response<Unit>
     @POST("v1/me/notifications/test") suspend fun testNotification(): Response<Unit>
     @GET("v1/me/impact") suspend fun impact(): Impact
+    @DELETE("v1/me") suspend fun deleteAccount(): Response<Unit>
+    @Multipart @PUT("v1/me/photo") suspend fun setPhoto(@Part photo: MultipartBody.Part): User
+    @DELETE("v1/me/photo") suspend fun removePhoto(): User
+    @GET("v1/photos/{name}") suspend fun photo(@Path("name") name: String): ResponseBody
     @GET("v1/me/cases") suspend fun cases(): CasesResponse
     @GET("v1/me/cases/{id}") suspend fun case(@Path("id") id: Long): CaseThread
     @POST("v1/me/cases") suspend fun openCase(@Body body: OpenCaseBody): CaseThread

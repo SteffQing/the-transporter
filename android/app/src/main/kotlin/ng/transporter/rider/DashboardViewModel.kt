@@ -124,6 +124,7 @@ data class DashboardState(
     val userName: String = "",
     val userEmail: String = "",
     val userPhone: String = "",
+    val photo: String? = null,
     val role: String = "",
     val bookings: List<PassengerBooking> = emptyList(),
     val driverTrips: List<DriverPublishedTrip> = emptyList(),
@@ -248,6 +249,7 @@ class DashboardViewModel @Inject constructor(
                     userName = me.fullName,
                     userEmail = me.email,
                     userPhone = me.phone.orEmpty(),
+                    photo = me.photo,
                     role = me.role,
                     bookings = bookings,
                     // The driver's own trips come next: until then "none yet" would be a guess.

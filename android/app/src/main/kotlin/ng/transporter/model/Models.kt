@@ -20,6 +20,8 @@ data class User(
     val phone: String? = null,
     @SerialName("full_name") val fullName: String,
     val role: String,
+    /** Names a file on our server; null shows initials. */
+    val photo: String? = null,
 )
 
 @Serializable

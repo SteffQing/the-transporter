@@ -32,6 +32,7 @@ import ng.transporter.model.formatTripWhen
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
 import ng.transporter.ui.ArtImage
+import ng.transporter.ui.Avatar
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TRadius
 import ng.transporter.ui.TSize
@@ -81,7 +82,7 @@ fun NextTripTicket(b: PassengerBooking, onOpen: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(TSpace.xs),
         ) {
-            Initials(b.driver.initials, TColor.primary, TColor.onPrimary)
+            Avatar(b.driver.photo, b.driver.initials, TColor.primary, TColor.onPrimary)
             Column(Modifier.weight(1f)) {
                 Text(b.driver.name, style = TText.bodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (b.driver.vehicle.isNotBlank()) Text(b.driver.vehicle, style = TText.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)

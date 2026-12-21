@@ -36,6 +36,7 @@ data class PlannedDriverCard(
     @SerialName("user_id") val userId: String = "",
     val name: String = "",
     val initials: String = "",
+    val photo: String? = null,
     val rating: Double? = null,
     val trips: Int = 0,
     @SerialName("id_verified") val idVerified: Boolean = false,

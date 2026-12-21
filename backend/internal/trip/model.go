@@ -96,6 +96,7 @@ type DriverCard struct {
 	Initials       string   `json:"initials"`
 	Rating         *float64 `json:"rating"` // nil until the first rating
 	Trips          int      `json:"trips"`
+	Photo          *string  `json:"photo"` // GET /v1/photos/{photo}; nil shows initials
 	IDVerified     bool     `json:"id_verified"`
 	VehicleChecked bool     `json:"vehicle_checked"`
 	VehicleMake    string   `json:"vehicle_make"`
