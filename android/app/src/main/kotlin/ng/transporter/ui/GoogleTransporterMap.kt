@@ -55,7 +55,7 @@ internal fun GoogleTransporterMap(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember(context) { MapView(context).also { it.onCreate(null) } }
     var googleMap by remember(mapView) { mutableStateOf<GoogleMap?>(null) }
-    var mapStatus by remember(mapView) { mutableStateOf("Google Maps loading") }
+    var mapStatus by remember(mapView) { mutableStateOf("Map loading") }
 
     DisposableEffect(mapView, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -75,7 +75,7 @@ internal fun GoogleTransporterMap(
             map.uiSettings.isCompassEnabled = false
             map.uiSettings.isMyLocationButtonEnabled = false
             map.setOnMapLoadedCallback {
-                mapStatus = "Google Maps tiles loaded"
+                mapStatus = "Map loaded"
                 Log.i(TAG, "Google Maps Android SDK map loaded")
             }
         }
