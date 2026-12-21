@@ -216,6 +216,7 @@ object TArt {
     const val roadCarWidth = 0.452f
     const val roadCarHeight = 0.339f
     const val roadCarLeft = 0.24f
+    const val roadCarStop = 0.215f
     const val roadCarUp = 0.095f
     const val roadCarUpEnd = 0.062f
     const val nightBrightness = 0.6f

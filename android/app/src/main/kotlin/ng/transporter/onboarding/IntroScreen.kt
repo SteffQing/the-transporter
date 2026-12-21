@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -106,11 +107,11 @@ fun IntroScreen(onLogin: () -> Unit, onSignup: () -> Unit, vm: IntroViewModel = 
         val tall = roadHeight(maxHeight, TArt.roadTall)
         val mid = roadHeight(maxHeight, TArt.roadMid)
         // The road is drawn at its tallest and slides up under the sheet as the first page leaves.
-        fun lift(px: Float) = -px * position().coerceIn(0f, 1f)
-        RoadScene(position, Modifier.height(tall).graphicsLayer { translationY = lift((tall - mid).toPx()) })
+        val rise = with(LocalDensity.current) { (tall - mid).toPx() }
+        RoadScene(position, Modifier.height(tall), lift = { rise * position().coerceIn(0f, 1f) })
         Box(
             Modifier.fillMaxSize().padding(top = mid - TSize.sheetTop)
-                .offset { IntOffset(0, ((tall - mid).toPx() + lift((tall - mid).toPx())).roundToInt()) }
+                .offset { IntOffset(0, (rise * (1f - position().coerceIn(0f, 1f))).roundToInt()) }
                 .background(TColor.background, RoundedCornerShape(topStart = TRadius.sheet, topEnd = TRadius.sheet)),
         )
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).graphicsLayer { alpha = words.value }) {

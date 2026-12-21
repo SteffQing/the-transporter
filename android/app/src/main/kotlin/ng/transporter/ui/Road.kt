@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.min
+import kotlin.math.abs
 
 /** How much of the screen the road takes: all three share one bottom edge, where the sheet begins. */
 fun roadHeight(screen: Dp, share: Float): Dp = min(screen * share, TSize.roadMaxHeight)
@@ -44,10 +45,11 @@ fun roadHeight(screen: Dp, share: Float): Dp = min(screen * share, TSize.roadMax
 /**
  * One long road, three screens wide, with the car on it. [position] (0 to 2)
  * says how far along we are and [leaving] (0 to 1) drives the car off the
- * edge; both are read while drawing, so moving costs no recomposition.
+ * edge. [lift] raises the ground, in pixels, but not the sun. All three are
+ * read while drawing, so moving costs no recomposition.
  */
 @Composable
-fun RoadScene(position: () -> Float, modifier: Modifier = Modifier, leaving: () -> Float = { 0f }) {
+fun RoadScene(position: () -> Float, modifier: Modifier = Modifier, leaving: () -> Float = { 0f }, lift: () -> Float = { 0f }) {
     BoxWithConstraints(modifier.fillMaxWidth().clipToBounds().background(verticalGradientBrush(TGradient.skyDay))) {
         val screen = maxWidth
         Box(
@@ -60,7 +62,10 @@ fun RoadScene(position: () -> Float, modifier: Modifier = Modifier, leaving: () 
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.align(Alignment.BottomStart)
                 .wrapContentSize(Alignment.BottomStart, unbounded = true)
-                .graphicsLayer { translationX = -position() * screen.toPx() }
+                .graphicsLayer {
+                    translationX = -position() * screen.toPx()
+                    translationY = -lift()
+                }
                 .size(width = screen * ROAD_SCREENS, height = screen * TArt.roadPanorama),
         )
         ArtImage(
@@ -69,8 +74,10 @@ fun RoadScene(position: () -> Float, modifier: Modifier = Modifier, leaving: () 
                 .graphicsLayer {
                     // The road runs a little lower towards the end of the picture.
                     val up = TArt.roadCarUp + (TArt.roadCarUpEnd - TArt.roadCarUp) * (position() / (ROAD_SCREENS - 1))
-                    translationY = -up * screen.toPx()
-                    translationX = leaving() * screen.toPx()
+                    translationY = -up * screen.toPx() - lift()
+                    // It pulls up short of the two riders at the middle stop, never in front of them.
+                    val stop = TArt.roadCarStop * (1f - abs(position() - ROAD_MIDDLE)).coerceAtLeast(0f)
+                    translationX = (leaving() - stop) * screen.toPx()
                 }
                 .width(screen * TArt.roadCarWidth).height(screen * TArt.roadCarHeight),
         )
@@ -78,6 +85,7 @@ fun RoadScene(position: () -> Float, modifier: Modifier = Modifier, leaving: () 
 }
 
 private const val ROAD_SCREENS = 3
+private const val ROAD_MIDDLE = 1f
 
 /** Where the last page of the intro stops, and where sign up stays parked. */
 const val ROAD_END = 2f
