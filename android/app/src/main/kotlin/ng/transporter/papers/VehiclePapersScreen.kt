@@ -69,7 +69,7 @@ fun VehiclePapersScreen(
                 ) {
                     Text("Vehicle papers", style = TText.heading, modifier = Modifier.semantics { heading() })
                     Text(
-                        "Riders only see that they were checked. Your papers are deleted after the review.",
+                        "Riders only see that they were checked. Your papers are deleted after the review. We keep the four photos of your car.",
                         style = TText.body.copy(color = TColor.textMuted),
                     )
                     s.note?.let { FixingCard(it) }

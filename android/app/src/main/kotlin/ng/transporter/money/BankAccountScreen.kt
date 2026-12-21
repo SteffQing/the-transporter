@@ -1,6 +1,7 @@
 package ng.transporter.money
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,7 +120,7 @@ fun BankAccountScreen(onBack: () -> Unit, vm: BankAccountViewModel = hiltViewMod
 private fun BankField(name: String?, enabled: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = TTouch.primaryButton)
-            .clip(RoundedCornerShape(TRadius.pill)).background(TColor.field)
+            .clip(RoundedCornerShape(TRadius.card)).background(TColor.background).border(TSize.outline, TColor.border, RoundedCornerShape(TRadius.card))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = TSpace.lg, vertical = TSpace.xs)
             .testTag("field:Bank"),
