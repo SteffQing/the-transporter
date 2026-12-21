@@ -1,7 +1,9 @@
 package geo
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -55,6 +57,11 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 // with a message the app can show instead of a generic 500.
 func placeError(err error) error {
 	if errors.Is(err, ErrUnavailable) {
+		// The app only hears "try again"; the reason (quota, bad key, timeout) is for us.
+		// A cancelled one is just someone still typing.
+		if !errors.Is(err, context.Canceled) {
+			slog.Warn("place lookup failed", "err", err)
+		}
 		return &httpx.Error{
 			Status:  http.StatusServiceUnavailable,
 			Code:    "geocoder_unavailable",

@@ -95,6 +95,7 @@ fun samePlace(a: PlaceResult, b: PlaceResult): Boolean =
 
 private const val SAME_PLACE_DEGREES = 0.002 // about 200 m
 private const val MAX_RECENT = 3
+private const val MY_LOCATION = "My location"
 private const val PINNED = "Pinned spot"
 private val LOKOJA = LatLng(7.8023, 6.7429)
 
@@ -185,9 +186,9 @@ class LocationSearchViewModel @Inject constructor(
             try {
                 val place = api.reversePlace(at.lat, at.lng).place?.takeIf { it.name.isNotBlank() }?.copy(lat = at.lat, lng = at.lng)
                 if (place == null) {
-                    _state.update {
-                        it.copy(locating = false, notice = if (thenChoose) "We couldn't find your location. Type a place instead." else it.notice)
-                    }
+                    // We know where they are, only not what it's called. The ride needs the spot, not the name.
+                    _state.update { it.copy(locating = false) }
+                    if (thenChoose) choose(PlaceResult(name = MY_LOCATION, lat = at.lat, lng = at.lng))
                     return@launch
                 }
                 currentPlaceCache.save(place)

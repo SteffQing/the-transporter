@@ -214,14 +214,14 @@ class LocationSearchViewModelTest {
     }
 
     @Test
-    fun currentLocation_thatCannotBeNamed_saysSo() = runTest(dispatcher) {
+    fun currentLocation_thatHasNoName_isStillUsed() = runTest(dispatcher) {
         val vm = vm("field" to "FROM")
         vm.setUserLocation(LatLng(7.81, 6.63))
         runCurrent()
         vm.chooseCurrentLocation()
         runCurrent()
-        assertEquals("We couldn't find your location. Type a place instead.", vm.state.value.notice)
-        assertNull(vm.state.value.from)
+        assertEquals("My location", vm.state.value.from?.name)
+        assertEquals(7.81, vm.state.value.from?.lat)
     }
 
     @Test
