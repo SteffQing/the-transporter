@@ -54,7 +54,7 @@ jobs:
           # The emulator action executes script lines in separate shells. Keep
           # the entire sequence in one shell block so cwd and TEST_EXIT persist.
           script: >-
-            cd android && { TEST_EXIT=0; ./gradlew :app:connectedDebugAndroidTest --stacktrace || TEST_EXIT=$?; mkdir -p app/build/outputs/emulator-screenshots; adb pull /sdcard/Android/data/ng.transporter.app/files/open-source-map-emulator.png app/build/outputs/emulator-screenshots/google-maps-emulator.png || true; adb logcat -d -v time > app/build/outputs/emulator-screenshots/open-source-map-logcat.txt || true; adb shell pm list packages | grep -E "com\\.android\\.vending|com\\.google\\.android\\.gms" > app/build/outputs/emulator-screenshots/emulator-packages.txt || true; exit "$TEST_EXIT"; }
+            cd android && { TEST_EXIT=0; ./gradlew :app:connectedDebugAndroidTest --stacktrace || TEST_EXIT=$?; mkdir -p app/build/outputs/emulator-screenshots; adb pull /sdcard/Android/data/ng.transporter.app/files/open-source-map-emulator.png app/build/outputs/emulator-screenshots/open-source-map-emulator.png || true; adb logcat -d -v time > app/build/outputs/emulator-screenshots/open-source-map-logcat.txt || true; adb shell pm list packages | grep -E "com\\.android\\.vending|com\\.google\\.android\\.gms" > app/build/outputs/emulator-screenshots/emulator-packages.txt || true; exit "$TEST_EXIT"; }
 
       - name: Upload map renderer emulator screenshot
         if: always()
