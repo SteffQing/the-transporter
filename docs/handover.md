@@ -38,7 +38,7 @@ Open the HTML files in a browser.
 - Search has no vehicles, date or seats. Its button returns to Home, where date and seats are picked. Same for drivers.
 - No "You're all set" screens, no person in yellow in launch art.
 - Driver home never reuses the rider's ticket.
-- Both manual and automatic approval stay, manual by default.
+- (Not yet confirmed by the owner) The Notion page says every booking needs driver approval, but the server also allows automatic approval. Both were kept, manual by default.
 - Use several helpers in parallel, on Sonnet at medium or high effort.
 
 ## Working rules
