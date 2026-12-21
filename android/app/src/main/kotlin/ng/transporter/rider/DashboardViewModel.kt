@@ -20,6 +20,7 @@ import ng.transporter.model.NearbyTrip
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.ServerEvent
 import ng.transporter.model.parseStopTime
+import ng.transporter.model.readyKobo
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
@@ -133,6 +134,8 @@ data class DashboardState(
     val offeredSeats: Int? = null,
     /** Null until we know; a driver who has everything never sees the list. */
     val papers: List<Paper>? = null,
+    /** Refunds and payouts waiting for them to withdraw. */
+    val readyKobo: Long = 0,
     val startingId: String? = null,
     val startError: String? = null,
     // Search card. All four must be set before Find my ride is enabled;
@@ -237,6 +240,7 @@ class DashboardViewModel @Inject constructor(
                     requests = it.requests.copy(loading = me.role == "driver"),
                 )
             }
+            loadMoney()
             if (me.role == "driver") {
                 loadDriver()
                 refreshDriver()
@@ -244,6 +248,22 @@ class DashboardViewModel @Inject constructor(
         }.onFailure { e ->
             _state.update { it.copy(loading = false, error = e.userMessage()) }
         }
+    }
+
+    private fun loadMoney() = viewModelScope.launch {
+        // Only a line on Profile, so a failure is not worth a message.
+        try {
+            val ready = api.transfers().transfers.readyKobo
+            _state.update { it.copy(readyKobo = ready) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    /** They may have withdrawn since: Profile must not offer the same money again. */
+    fun refreshMoney() {
+        if (_state.value.role.isNotEmpty()) loadMoney()
     }
 
     /** The driver's car, and what is still missing before a first trip. */

@@ -12,6 +12,7 @@ import ng.transporter.model.BankAccount
 import ng.transporter.model.BankAccountResponse
 import ng.transporter.model.Transfer
 import ng.transporter.model.TransfersResponse
+import ng.transporter.model.WithdrawResponse
 import ng.transporter.model.formatTripDay
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.ui.TransporterTheme
@@ -107,7 +108,7 @@ class MoneyHistoryScreenTest {
         var added = 0
         render(onAddBank = { added++ })
         waitForText("Add your bank details")
-        compose.onNodeWithText("₦2,500 is waiting for you.").assertExists()
+        compose.onNodeWithText("₦2,500 is yours. We need an account to send it to.").assertExists()
         compose.onNodeWithText("Add bank account").performClick()
         assertEquals(1, added)
     }
@@ -136,5 +137,29 @@ class MoneyHistoryScreenTest {
         waitForText("Nothing here yet")
         compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backs)
+    }
+
+    @Test
+    fun readyMoney_isWithdrawnWithTheButton_andOnlyThen() {
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 750000), transfer(2, "ready", 250000, "payout"))) }
+        api.onBankAccount = { BankAccountResponse(BankAccount("057", "Zenith Bank", "4321", "TUNDE ADEYEMI")) }
+        var asked = 0
+        api.onWithdraw = { asked++; WithdrawResponse(1_000_000, listOf(transfer(1, "queued", 750000), transfer(2, "queued", 250000, "payout"))) }
+        render()
+        waitForText("₦10,000")
+        compose.onNodeWithText("To Zenith Bank, •••• 4321").assertExists()
+        assertEquals(0, asked)
+        compose.onNodeWithText("Withdraw").performClick()
+        waitForText("₦10,000 is on its way to your bank.")
+        compose.onNodeWithText("Withdraw").assertDoesNotExist()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun readyMoney_withNoBank_asksForOneFirst() {
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 750000))) }
+        render()
+        waitForText("Add your bank details")
+        compose.onNodeWithText("Withdraw").assertDoesNotExist()
     }
 }

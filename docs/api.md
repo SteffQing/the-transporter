@@ -118,10 +118,10 @@ Bookings carry `boarded_at` (null until the driver enters the code), `no_show_at
 the passenger sees it.
 
 `GET /v1/bookings` and `/v1/bookings/{id}` also carry `refund_kobo` and
-`refund_status` (`queued`, `sent`, `needs_account` or `failed`; both null when
+`refund_status` (`ready`, `queued`, `sent` or `failed`; both null when
 nothing is being refunded, and always null for the driver) and `my_rating`, the
-stars the caller gave (null until they rate). `needs_account` means the refund
-waits until the passenger adds bank details. `GET /v1/trips/{id}/bookings` has
+stars the caller gave (null until they rate). `ready` means the refund
+waits until the passenger withdraws it. `GET /v1/trips/{id}/bookings` has
 `my_rating` too: the stars the driver gave that passenger.
 
 See [trip-lifecycle.md](trip-lifecycle.md) for the rules.
@@ -142,7 +142,8 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/banks` | user | Banks to choose from |
 | GET | `/v1/me/bank-account` | user | `{bank_account}` (masked: bank, last4, account name) or null |
 | PUT | `/v1/me/bank-account` | user | `{bank_code, account_number}`. Runs name enquiry; 422 `name_mismatch` if it isn't in your name |
-| GET | `/v1/me/transfers` | user | Your refunds and payouts with status (queued, sent, needs_account = add bank details in settings to receive it) |
+| GET | `/v1/me/transfers` | user | Your refunds and payouts with status: `ready` (waiting for you to withdraw it), `queued` (on its way) or `sent` |
+| POST | `/v1/me/transfers/withdraw` | user | Riders and drivers. Sends everything `ready` to your saved bank account -> `{withdrawn_kobo, transfers}`. 409 `bank_account_required` or `nothing_to_withdraw`. Safe to repeat: money leaves `ready` once. Nothing is ever sent without this call |
 | POST | `/v1/webhooks/payments` | provider | Bank calls this when a transfer lands |
 
 ## Admin

@@ -19,7 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -44,6 +46,7 @@ import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TType
+import ng.transporter.ui.TextAction
 
 /** Refunds and trip payouts, newest first, each with where it stands in words. */
 @Composable
@@ -73,6 +76,7 @@ fun MoneyHistoryScreen(onBack: () -> Unit, onAddBank: () -> Unit, vm: MoneyHisto
             else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
                 item(key = "heading") { Heading() }
                 if (s.needsBank) item(key = "bank-card") { AddBankCard(s.waitingKobo, onAddBank) }
+                if (s.canWithdraw || s.withdrawnKobo > 0 || s.withdrawError != null) item(key = "withdraw") { WithdrawCard(s, vm::withdraw, onAddBank) }
                 items(s.transfers, key = { it.id }) { TransferRow(it) }
             }
         }
@@ -91,8 +95,35 @@ private fun AddBankCard(waitingKobo: Long, onAddBank: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(TSpace.xs),
     ) {
         Text("Add your bank details", style = TText.bodyStrong.copy(color = TColor.coralInk))
-        Text("${formatNaira(waitingKobo)} is waiting for you.", style = TText.body.copy(color = TColor.coralInk))
+        Text("${formatNaira(waitingKobo)} is yours. We need an account to send it to.", style = TText.body.copy(color = TColor.coralInk))
         RaisedButton("Add bank account", onAddBank)
+    }
+}
+
+/** Nothing is sent by itself: this button is the only way money leaves. */
+@Composable
+private fun WithdrawCard(s: MoneyHistoryState, onWithdraw: () -> Unit, onChangeBank: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(TColor.leafSurface, RoundedCornerShape(TRadius.tile)).padding(TSpace.md),
+        verticalArrangement = Arrangement.spacedBy(TSpace.xs),
+    ) {
+        if (s.withdrawnKobo > 0) {
+            Text(
+                "${formatNaira(s.withdrawnKobo)} is on its way to your bank.",
+                style = TText.bodyStrong.copy(color = TColor.leafInk),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (s.canWithdraw) {
+            Text("Ready to withdraw", style = TText.caption)
+            Text(formatNaira(s.readyKobo), style = TText.title)
+            s.bank?.let { Text("To ${it.bankName}, •••• ${it.last4}", style = TText.body.copy(color = TColor.textMuted)) }
+        }
+        ErrorText(s.withdrawError)
+        if (s.canWithdraw) {
+            RaisedButton("Withdraw", onWithdraw, loading = s.withdrawing)
+            TextAction("Change account", onChangeBank, enabled = !s.withdrawing)
+        }
     }
 }
 
@@ -124,6 +155,7 @@ private data class StatusBadge(val text: String, val icon: AppIcon?, val backgro
 
 private fun badgeFor(status: String): StatusBadge = when (status) {
     "sent" -> StatusBadge("Sent", AppIcon.Check, TColor.leafTint, TColor.leafInk)
+    "ready" -> StatusBadge("Ready to withdraw", null, TColor.sunTint, TColor.noteTitle)
     "needs_account" -> StatusBadge("Needs bank details", null, TColor.coralTint, TColor.coralInk)
     else -> StatusBadge("On its way", AppIcon.Clock, TColor.skyTint, TColor.primaryDeep)
 }

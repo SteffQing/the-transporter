@@ -18,7 +18,7 @@ data class BankAccount(
 /** Null until the person adds one. */
 @Serializable data class BankAccountResponse(@SerialName("bank_account") val bankAccount: BankAccount? = null)
 
-/** Money on its way to this person: a refund for a booking, or a payout for a trip. */
+/** Money owed to this person: a refund for a booking, or a payout for a trip. */
 @Serializable
 data class Transfer(
     val id: Long,
@@ -26,9 +26,18 @@ data class Transfer(
     @SerialName("booking_id") val bookingId: String? = null,
     @SerialName("trip_id") val tripId: String? = null,
     @SerialName("amount_kobo") val amountKobo: Long,
-    val status: String, // queued | sent | needs_account
+    val status: String, // ready | queued | sent; an older server also says needs_account
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("sent_at") val sentAt: String? = null,
 )
 
 @Serializable data class TransfersResponse(val transfers: List<Transfer> = emptyList())
+
+@Serializable
+data class WithdrawResponse(
+    @SerialName("withdrawn_kobo") val withdrawnKobo: Long = 0,
+    val transfers: List<Transfer> = emptyList(),
+)
+
+/** What the person can withdraw now. It stays here until they ask for it. */
+val List<Transfer>.readyKobo: Long get() = filter { it.status == "ready" }.sumOf { it.amountKobo }

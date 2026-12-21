@@ -71,7 +71,7 @@ pending when the car reaches the pickup stop -> expired
 | confirmed | Confirmed (with 4-digit boarding code), then On board once the driver enters it | Yes |
 | released | Seat released | No |
 | declined / expired | Not approved / Expired | No |
-| cancelled | Cancelled, refund on the way | No |
+| cancelled | Cancelled, refund ready to withdraw | No |
 | completed | Completed (rate your driver) | |
 
 - Booking needs only the privacy notice accepted. The identity check is
@@ -85,10 +85,10 @@ pending when the car reaches the pickup stop -> expired
 
 ## Money
 
-No wallets and no balances. Bank details are optional and live in settings:
-a refund or payout for someone without them waits ("waiting for bank
-details") and goes out as soon as they add an account in their own name
-(checked by the bank's name enquiry).
+No wallets: money can't be spent or kept in the app. Riders and drivers save a
+bank account in their own name in Profile (checked by the bank's name enquiry)
+and withdraw what they are owed with a button. **Nothing is sent by itself.**
+A refund or payout below is owed at once and waits as "ready" until they do.
 
 1. **Pay:** `POST /v1/bookings/{id}/pay` returns a Kuda account number made
    for that booking, the amount, what has arrived so far, and the deadline
@@ -98,7 +98,7 @@ details") and goes out as soon as they add an account in their own name
    exactly this amount, once". When the amount arrives the seat is
    confirmed. Kuda's guides don't say what it does with a wrong amount on
    such an account, so nothing depends on it: if a short transfer gets
-   through it is held and refunded automatically when the payment window
+   through it is held and owed back when the payment window
    ends (or counted, if the rest arrives in time), and anything over is
    refunded straight away. Nobody refunds by hand. Duplicate webhooks are
    ignored.
@@ -118,8 +118,9 @@ so a payment whose webhook never arrived is still caught. That check and the
 webhooks report the same money, so they are never added together: what
 counts is the larger of "sum of webhook deposits" and "total Kuda reports".
 
-Refunds and payouts are queued in the same transaction as the booking change
-and sent by a worker every 30 seconds with our own unique reference, so a
+Refunds and payouts are written in the same transaction as the booking change.
+Withdrawing (`POST /v1/me/transfers/withdraw`) queues everything that is ready,
+once, and a worker sends it with our own unique reference, so a
 bank outage delays money but never loses or doubles it. A transfer the bank
 accepted but hasn't finished is checked with a status query, never resent
 under a new reference. A failed transfer waits before each new try (1 minute,

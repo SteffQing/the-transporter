@@ -19,7 +19,7 @@ Yes, the design language is settled. Home, Search, Trips, On the road and first 
 
 ## 3. Let drivers go live (built 21 December, not tried on a phone yet)
 - **Licence and vehicle papers:** photo uploads with "being checked", "approved" and "fix this" states. Without them, no driver can publish from the app alone.
-- **Bank details and money history** in Profile. Payouts and refunds wait until these are added.
+- **Bank details and money history** in Profile. Riders and drivers withdraw refunds and payouts with a button; nothing is sent by itself.
 
 ## 4. Finish the edges
 - **Ratings** after a trip, which needs a small server change so nobody is asked twice.

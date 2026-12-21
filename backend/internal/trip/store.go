@@ -421,7 +421,7 @@ func (s *store) insertRating(ctx context.Context, bookingID, from, to string, st
 // refund is everything coming back to a passenger for one booking.
 type refund struct {
 	kobo   int64
-	status string // queued, sent, needs_account or failed
+	status string // ready, queued, sent or failed (needs_account on rows from before withdrawals)
 }
 
 // refundsFor sums the refund transfers of each booking and summarises where
@@ -440,6 +440,7 @@ func (s *store) refundsFor(ctx context.Context, bookingIDs []string) (map[string
 		SELECT booking_id, SUM(amount_kobo)::bigint,
 			CASE WHEN bool_or(status = 'failed') THEN 'failed'
 			     WHEN bool_or(status = 'needs_account') THEN 'needs_account'
+			     WHEN bool_or(status = 'ready') THEN 'ready'
 			     WHEN bool_or(status IN ('queued', 'pending')) THEN 'queued'
 			     ELSE 'sent' END
 		FROM transfers

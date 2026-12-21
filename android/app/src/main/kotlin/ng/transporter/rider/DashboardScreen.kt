@@ -101,7 +101,10 @@ fun DashboardScreen(
     var driverMode by rememberSaveable(s.role) { mutableStateOf(s.isDriver) }
     val reduced = LocalReducedMotion.current
     val openRoad by rememberUpdatedState(onOpenRoad)
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshPapers() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.refreshPapers()
+        vm.refreshMoney()
+    }
     LaunchedEffect(vm) { vm.openTrip.collect { openRoad(it) } }
 
     Box(Modifier.fillMaxSize().background(TColor.background)) {

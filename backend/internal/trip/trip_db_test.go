@@ -822,12 +822,15 @@ func TestBookingsShowTheRefundFromTheRealTransfer(t *testing.T) {
 		t.Fatalf("refund before any cancellation = %v %v, want none", v.RefundKobo, v.RefundStatus)
 	}
 
-	// Cancelling a paid booking queues the refund. The passenger has no bank
-	// account yet, so it waits for one.
+	// Cancelling a paid booking owes the refund, which waits to be withdrawn.
 	if _, err := s.CancelBooking(ctx, who, b.ID, ""); err != nil {
 		t.Fatal(err)
 	}
+	if v := view(); v.RefundStatus == nil || *v.RefundStatus != "ready" {
+		t.Fatalf("a new refund is %v, want ready", v.RefundStatus)
+	}
 	for _, tc := range []struct{ transfer, want string }{
+		{"ready", "ready"},
 		{"needs_account", "needs_account"},
 		{"queued", "queued"},
 		{"pending", "queued"}, // accepted by the bank, not finished

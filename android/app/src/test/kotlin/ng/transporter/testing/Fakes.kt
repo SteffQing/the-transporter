@@ -38,6 +38,7 @@ import ng.transporter.model.TripView
 import ng.transporter.model.User
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
+import ng.transporter.model.WithdrawResponse
 import ng.transporter.network.ApiConfig
 import ng.transporter.network.ApplyBody
 import ng.transporter.network.BankAccountBody
@@ -310,6 +311,7 @@ class FakeTransporterApi : TransporterApi {
     var onBankAccount: suspend () -> BankAccountResponse = { BankAccountResponse() }
     var onSaveBankAccount: suspend (BankAccountBody) -> BankAccountResponse = { BankAccountResponse() }
     var onTransfers: suspend () -> TransfersResponse = { TransfersResponse() }
+    var onWithdraw: suspend () -> WithdrawResponse = { WithdrawResponse() }
     var onWallet: suspend () -> Wallet = { Wallet(0) }
     var onVirtualAccount: suspend () -> VirtualAccount = {
         VirtualAccount("kuda", "0123456789", "Transporter/Ada Obi", "Kuda MFB")
@@ -378,6 +380,7 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun bankAccount(): BankAccountResponse = onBankAccount()
     override suspend fun saveBankAccount(body: BankAccountBody): BankAccountResponse = onSaveBankAccount(body)
     override suspend fun transfers(): TransfersResponse = onTransfers()
+    override suspend fun withdraw(): WithdrawResponse = onWithdraw()
     override suspend fun wallet(): Wallet = onWallet()
     override suspend fun virtualAccount(): VirtualAccount = onVirtualAccount()
 }

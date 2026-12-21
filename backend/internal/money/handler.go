@@ -1,6 +1,7 @@
 package money
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -16,6 +17,7 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/me/bank-account", g.User(httpx.Handler(h.getAccount)))
 	mux.Handle("PUT /v1/me/bank-account", g.User(httpx.Handler(h.setAccount)))
 	mux.Handle("GET /v1/me/transfers", g.User(httpx.Handler(h.transfers)))
+	mux.Handle("POST /v1/me/transfers/withdraw", g.User(httpx.Handler(h.withdraw)))
 	mux.Handle("POST /v1/admin/transfers/{id}/retry", g.Admin(httpx.Handler(h.retry)))
 	// Called by the bank, not the app. Authenticity is checked inside the
 	// provider's ParseWebhook.
@@ -59,6 +61,21 @@ func (h *Handler) transfers(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, map[string]any{"transfers": ts})
+}
+
+// withdraw answers as soon as the money is queued; the worker sends it.
+func (h *Handler) withdraw(w http.ResponseWriter, r *http.Request) error {
+	id := httpx.Caller(r.Context()).UserID
+	total, err := h.svc.Withdraw(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	go h.svc.SendQueued(context.WithoutCancel(r.Context()))
+	ts, err := h.svc.MyTransfers(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"withdrawn_kobo": total, "transfers": ts})
 }
 
 func (h *Handler) retry(w http.ResponseWriter, r *http.Request) error {

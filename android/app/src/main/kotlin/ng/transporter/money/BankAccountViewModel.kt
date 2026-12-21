@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ng.transporter.model.Bank
 import ng.transporter.model.BankAccount
+import ng.transporter.model.readyKobo
 import ng.transporter.network.BankAccountBody
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.apiProblem
@@ -19,6 +20,7 @@ import javax.inject.Inject
 const val ACCOUNT_DIGITS = 10
 const val MSG_SAVED = "Saved."
 const val MSG_SAVED_AND_PAYING = "Saved. Anything waiting for you is on its way."
+const val MSG_SAVED_CAN_WITHDRAW = "Saved. You can withdraw your money from Refunds and payouts."
 
 data class BankAccountState(
     val loading: Boolean = true,
@@ -83,20 +85,24 @@ class BankAccountViewModel @Inject constructor(private val api: TransporterApi) 
         if (!s.canSave || bank == null) return
         _state.update { it.copy(saving = true, numberError = null, error = null) }
         viewModelScope.launch {
-            // Asked before saving: saving releases every transfer that was waiting for an account.
-            val waiting = try {
-                api.transfers().transfers.any { it.status == "needs_account" }
+            // Asked before saving: an older server sends what waited for an account as soon as there is one.
+            val before = try {
+                api.transfers().transfers
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                false
+                emptyList()
             }
             try {
                 val saved = api.saveBankAccount(BankAccountBody(bank.code, s.number)).bankAccount
                 _state.update {
                     it.copy(
                         saving = false, saved = saved ?: it.saved, editing = false, bank = null, number = "",
-                        confirmation = if (waiting) MSG_SAVED_AND_PAYING else MSG_SAVED,
+                        confirmation = when {
+                            before.any { it.status == "needs_account" } -> MSG_SAVED_AND_PAYING
+                            before.readyKobo > 0 -> MSG_SAVED_CAN_WITHDRAW
+                            else -> MSG_SAVED
+                        },
                     )
                 }
             } catch (e: CancellationException) {

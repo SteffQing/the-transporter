@@ -45,6 +45,8 @@ Open the HTML files in a browser.
 ## Decisions by the owner
 
 - Bank transfer is the only payment method.
+- Refunds and payouts are withdrawn by the person with a button, riders and drivers alike. Nothing is sent by itself.
+- One profile for everyone. Driving adds to it: riders see Become a driver there, drivers see their papers.
 - No fixed seat limit per booking. The registered vehicle sets it.
 - Search has no vehicles, date or seats. Its button returns to Home, where date and seats are picked. Same for drivers.
 - No "You're all set" screens, no person in yellow in launch art.
@@ -58,7 +60,7 @@ Open the HTML files in a browser.
 - Never add attribution lines to commits or pull requests: no `Co-Authored-By`, no "Generated with". The message explains the reasoning.
 - Colours, sizes and motion come from `packages/tokens/tokens.json`; run its build.
 - Tests come with each flow. CI must pass, and every push to `main` makes a test build.
-- Ask the owner before touching the live server. It still needs migrations 0017 to 0019.
+- Ask the owner before touching the live server. It still needs migrations 0017 to 0020.
 
 ## Needed from the owner for phone notifications
 

@@ -2,17 +2,17 @@
 //
 //	collect  approved booking -> a one-off account for the booking amount, open until pay_by
 //	confirm  transfers into it add up; once they reach the amount the booking is confirmed
-//	         (anything over is refunded straight away)
+//	         (anything over is owed back straight away)
 //	close    booking released or cancelled before it was fully paid -> account closed,
 //	         whatever arrived is refunded
-//	refund   paid booking cancelled -> transfer to the passenger's bank account
-//	payout   trip completed -> one transfer to the driver for all its bookings, minus commission
+//	refund   paid booking cancelled -> owed to the passenger
+//	payout   trip completed -> one amount owed to the driver for all its bookings, minus commission
+//	withdraw the person asks for what they are owed -> transfers to their bank account
 //
-// A bank account is optional and lives in settings. A refund or payout for
-// someone without one waits as "needs_account" and goes out as soon as they
-// add it. Outbound transfers are queued inside the same transaction that
-// changes the booking, then sent by a worker, so a bank outage never loses
-// or doubles a payment.
+// Nothing leaves by itself. A refund or payout is written inside the same
+// transaction that changes the booking and waits as "ready" until the person
+// withdraws it, which needs a bank account in their own name. A worker then
+// sends it, so a bank outage never loses or doubles a payment.
 package money
 
 import (
@@ -125,19 +125,12 @@ func (s *Service) SetBankAccount(ctx context.Context, userID, bankCode, acct str
 	if err != nil {
 		return BankAccount{}, err
 	}
-	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
-			VALUES ($1, $2, $3, $4, $5, $6)
-			ON CONFLICT (user_id) DO UPDATE SET bank_code = EXCLUDED.bank_code, bank_name = EXCLUDED.bank_name,
-				account_enc = EXCLUDED.account_enc, last4 = EXCLUDED.last4, account_name = EXCLUDED.account_name, updated_at = now()`,
-			userID, bankCode, bankName, enc, acct[6:], holder); err != nil {
-			return err
-		}
-		// Anything that was waiting for an account can go now.
-		_, err := tx.Exec(ctx, `UPDATE transfers SET status = 'queued', next_attempt_at = now() WHERE user_id = $1 AND status = 'needs_account'`, userID)
-		return err
-	})
-	if err != nil {
+	// Saving an account sends nothing: the person withdraws when they want to.
+	if _, err := s.pool.Exec(ctx, `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (user_id) DO UPDATE SET bank_code = EXCLUDED.bank_code, bank_name = EXCLUDED.bank_name,
+			account_enc = EXCLUDED.account_enc, last4 = EXCLUDED.last4, account_name = EXCLUDED.account_name, updated_at = now()`,
+		userID, bankCode, bankName, enc, acct[6:], holder); err != nil {
 		return BankAccount{}, err
 	}
 	b, err := s.BankAccount(ctx, userID)
@@ -307,7 +300,7 @@ func (s *Service) settle(ctx context.Context, tx pgx.Tx, paymentID int64) (strin
 			return "", err
 		}
 		// The total only grows, so it makes each extra refund's reference unique.
-		return "", s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, total-handled, fmt.Sprintf("refund:extra:%d:%d", paymentID, total))
+		return "", s.owe(ctx, tx, "refund", passengerID, &bookingID, nil, total-handled, fmt.Sprintf("refund:extra:%d:%d", paymentID, total))
 	}
 	if total < amount {
 		_, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2 WHERE id = $1`, paymentID, total)
@@ -322,13 +315,13 @@ func (s *Service) settle(ctx context.Context, tx pgx.Tx, paymentID int64) (strin
 		if _, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2, status = 'closed', closed_at = now() WHERE id = $1`, paymentID, total); err != nil {
 			return "", err
 		}
-		return "", s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, total, "refund:booking:"+bookingID)
+		return "", s.owe(ctx, tx, "refund", passengerID, &bookingID, nil, total, "refund:booking:"+bookingID)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE payments SET received_kobo = $2, status = 'paid', paid_at = now() WHERE id = $1`, paymentID, total); err != nil {
 		return "", err
 	}
 	if total > amount {
-		if err := s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, total-amount, "refund:excess:"+bookingID); err != nil {
+		if err := s.owe(ctx, tx, "refund", passengerID, &bookingID, nil, total-amount, "refund:excess:"+bookingID); err != nil {
 			return "", err
 		}
 	}
@@ -364,7 +357,7 @@ func (s *Service) closeEnded(ctx context.Context) error {
 		}
 		for _, c := range cs {
 			if c.received > 0 {
-				if err := s.queue(ctx, tx, "refund", c.passenger, &c.booking, nil, c.received, "refund:booking:"+c.booking); err != nil {
+				if err := s.owe(ctx, tx, "refund", c.passenger, &c.booking, nil, c.received, "refund:booking:"+c.booking); err != nil {
 					return err
 				}
 			}
@@ -411,7 +404,7 @@ func (s *Service) reconcile(ctx context.Context) {
 // ---------- refunds and payouts ----------
 // Both run inside the caller's transaction, next to the booking change.
 
-// Refund queues the booking amount back to the passenger (any overpayment
+// Refund owes the booking amount back to the passenger (any overpayment
 // was already refunded when it arrived). No-op if the booking was never paid;
 // a partly paid one is refunded when its payment closes.
 func (s *Service) Refund(ctx context.Context, tx pgx.Tx, bookingID, passengerID string) error {
@@ -423,10 +416,10 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, bookingID, passengerID 
 	if err != nil {
 		return err
 	}
-	return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, amount, "refund:booking:"+bookingID)
+	return s.owe(ctx, tx, "refund", passengerID, &bookingID, nil, amount, "refund:booking:"+bookingID)
 }
 
-// RefundPart queues part of a paid booking's fare back to the passenger
+// RefundPart owes part of a paid booking's fare back to the passenger
 // (a no-show's refund, or the no-show fee returned after a dispute). why
 // names the occasion and keeps the transfer's reference unique per booking.
 func (s *Service) RefundPart(ctx context.Context, tx pgx.Tx, bookingID, passengerID, why string, amountKobo int64) error {
@@ -440,10 +433,10 @@ func (s *Service) RefundPart(ctx context.Context, tx pgx.Tx, bookingID, passenge
 	if !paid {
 		return nil
 	}
-	return s.queue(ctx, tx, "refund", passengerID, &bookingID, nil, amountKobo, "refund:"+why+":"+bookingID)
+	return s.owe(ctx, tx, "refund", passengerID, &bookingID, nil, amountKobo, "refund:"+why+":"+bookingID)
 }
 
-// Payout queues the driver's share of every given booking amount as one transfer.
+// Payout owes the driver their share of every given booking amount, as one transfer.
 func (s *Service) Payout(ctx context.Context, tx pgx.Tx, tripID, driverID string, amounts []int64) error {
 	var total int64
 	for _, a := range amounts {
@@ -453,16 +446,39 @@ func (s *Service) Payout(ctx context.Context, tx pgx.Tx, tripID, driverID string
 	if total == 0 {
 		return nil
 	}
-	return s.queue(ctx, tx, "payout", driverID, nil, &tripID, total, "payout:trip:"+tripID)
+	return s.owe(ctx, tx, "payout", driverID, nil, &tripID, total, "payout:trip:"+tripID)
 }
 
-func (s *Service) queue(ctx context.Context, tx pgx.Tx, kind, userID string, bookingID, tripID *string, amount int64, ref string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO transfers (kind, user_id, booking_id, trip_id, amount_kobo, reference,
-			status)
-		VALUES ($1, $2, $3, $4, $5, $6,
-			CASE WHEN EXISTS (SELECT 1 FROM bank_accounts WHERE user_id = $2) THEN 'queued' ELSE 'needs_account' END)
+func (s *Service) owe(ctx context.Context, tx pgx.Tx, kind, userID string, bookingID, tripID *string, amount int64, ref string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO transfers (kind, user_id, booking_id, trip_id, amount_kobo, reference, status)
+		VALUES ($1, $2, $3, $4, $5, $6, 'ready')
 		ON CONFLICT (reference) DO NOTHING`, kind, userID, bookingID, tripID, amount, ref)
 	return err
+}
+
+// Withdraw sends everything a person is owed to their saved bank account and
+// returns how much that is. Each transfer leaves "ready" in one statement, so
+// two taps, or two phones, can't send the same money twice.
+func (s *Service) Withdraw(ctx context.Context, userID string) (int64, error) {
+	account, err := s.BankAccount(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	if account == nil {
+		return 0, &httpx.Error{Status: http.StatusConflict, Code: "bank_account_required", Message: "add your bank account first"}
+	}
+	var total int64
+	err = s.pool.QueryRow(ctx, `WITH going AS (
+			UPDATE transfers SET status = 'queued', next_attempt_at = now()
+			WHERE user_id = $1 AND status = 'ready' RETURNING amount_kobo)
+		SELECT COALESCE(SUM(amount_kobo), 0)::bigint FROM going`, userID).Scan(&total)
+	if err != nil {
+		return 0, err
+	}
+	if total == 0 {
+		return 0, &httpx.Error{Status: http.StatusConflict, Code: "nothing_to_withdraw", Message: "there is nothing to withdraw right now"}
+	}
+	return total, nil
 }
 
 // ---------- the sender ----------
@@ -550,7 +566,7 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 		err = tx.QueryRow(ctx, `SELECT bank_code, account_name, account_enc FROM bank_accounts WHERE user_id = $1`, userID).
 			Scan(&bankCode, &name, &enc)
 		if db.IsNoRows(err) {
-			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'needs_account' WHERE id = $1`, id)
+			_, err = tx.Exec(ctx, `UPDATE transfers SET status = 'ready' WHERE id = $1`, id)
 			return err
 		}
 		if err != nil {

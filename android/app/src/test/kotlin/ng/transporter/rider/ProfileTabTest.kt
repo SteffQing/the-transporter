@@ -22,8 +22,8 @@ class ProfileTabTest {
     private var signedOut = 0
     private var becameDriver = 0
 
-    private fun render(role: String) {
-        val state = DashboardState(loading = false, userName = "Tunde Adeyemi", userEmail = "tunde@example.com", userPhone = "+2348030000000", role = role)
+    private fun render(role: String, papers: List<Paper>? = null, ready: Long = 0) {
+        val state = DashboardState(loading = false, userName = "Tunde Adeyemi", userEmail = "tunde@example.com", userPhone = "+2348030000000", role = role, papers = papers, readyKobo = ready)
         compose.setContent {
             TransporterTheme {
                 ProfileTab(state, onSignOut = { signedOut++ }, onBecomeDriver = { becameDriver++ }, onOpenRoute = { opened += it })
@@ -44,7 +44,7 @@ class ProfileTabTest {
     }
 
     @Test
-    fun aRider_seesOnlyBankAndMoneyRows_andBecomeADriver() {
+    fun aRider_hasTheSameProfile_andCanBecomeADriver() {
         render("rider")
         compose.onNodeWithText("Driver's licence").assertDoesNotExist()
         compose.onNodeWithText("Vehicle papers").assertDoesNotExist()
@@ -79,5 +79,19 @@ class ProfileTabTest {
         compose.onNodeWithText("Sign out").performScrollTo().performClick()
         assertEquals(1, becameDriver)
         assertEquals(1, signedOut)
+    }
+
+    @Test
+    fun aDriver_seesWhereEachPaperStands_andOnlyTheIdThatIsMissing() {
+        render("driver", listOf(Paper(Paper.Kind.ID, PaperStatus.ADD), Paper(Paper.Kind.LICENCE, PaperStatus.CHECKING), Paper(Paper.Kind.VEHICLE, PaperStatus.DONE)))
+        compose.onNodeWithText("Your ID").performScrollTo().assertExists()
+        compose.onNodeWithText("Being checked").performScrollTo().assertExists()
+        compose.onNodeWithText("Approved").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun aRiderWithARefund_seesItCanBeWithdrawn() {
+        render("rider", ready = 750_000)
+        compose.onNodeWithText("₦7,500 ready to withdraw").performScrollTo().assertExists()
     }
 }

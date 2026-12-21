@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
 import ng.transporter.model.Bank
+import ng.transporter.model.BankAccount
+import ng.transporter.model.BankAccountResponse
 import ng.transporter.model.BanksResponse
 import ng.transporter.model.Transfer
 import ng.transporter.model.TransfersResponse
@@ -195,24 +197,27 @@ class ScreenPicturesTest {
         api.onTransfers = {
             TransfersResponse(
                 listOf(
-                    Transfer(2, "payout", tripId = "t1", amountKobo = 1_425_000, status = "needs_account", createdAt = "2026-12-21T09:00:00Z"),
+                    Transfer(2, "payout", tripId = "t1", amountKobo = 1_425_000, status = "ready", createdAt = "2026-12-21T09:00:00Z"),
                     Transfer(1, "refund", bookingId = "b1", amountKobo = 750_000, status = "sent", createdAt = "2026-12-18T09:00:00Z"),
                 ),
             )
         }
+        api.onBankAccount = { BankAccountResponse(BankAccount("1", "Kuda", "4321", "ADA OBI")) }
         val vm = MoneyHistoryViewModel(api)
         show { MoneyHistoryScreen({}, {}, vm) }
         picture("money-history")
     }
 
-    @Test
-    fun profile() {
-        api.onMe = { testUser(role = "driver") }
-        val sessions = InMemorySessionStore(testSession(role = "driver"))
+    @Test fun profileDriver() = profile("driver")
+    @Test fun profileRider() = profile("rider")
+
+    private fun profile(role: String) {
+        api.onMe = { testUser(role = role) }
+        val sessions = InMemorySessionStore(testSession(role = role))
         val vm = DashboardViewModel(api, sessions, FakeRealtime(sessions))
         show { DashboardScreen({}, hour = 9, locationAccess = { LocationAccess(LocationStatus.READY, HERE) }, vm = vm) }
         compose.onNodeWithText("Profile").performClick()
-        picture("profile")
+        picture("profile-$role")
     }
 
     private fun search(vararg args: Pair<String, String>): LocationSearchViewModel {

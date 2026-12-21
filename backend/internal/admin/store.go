@@ -71,7 +71,7 @@ type Movement struct {
 	Email      string    `json:"email"`
 	FullName   string    `json:"full_name"`
 	AmountKobo int64     `json:"amount_kobo"`
-	Status     string    `json:"status"` // payment: paid | part_paid | closed. transfer: queued | pending | sent | failed | needs_account
+	Status     string    `json:"status"` // payment: paid | part_paid | closed. transfer: ready | queued | pending | sent | failed | needs_account
 	Error      *string   `json:"error"`
 	At         time.Time `json:"at"`
 }

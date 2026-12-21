@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ng.transporter.model.BankAccount
 import ng.transporter.model.Transfer
+import ng.transporter.model.readyKobo
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
 import javax.inject.Inject
@@ -19,10 +21,18 @@ data class MoneyHistoryState(
     val loading: Boolean = true,
     val error: String? = null,
     val transfers: List<Transfer> = emptyList(),
-    val hasBankAccount: Boolean = false,
+    val bank: BankAccount? = null,
+    val withdrawing: Boolean = false,
+    val withdrawError: String? = null,
+    /** How much was just sent on its way, until the next visit. */
+    val withdrawnKobo: Long = 0,
 ) {
-    /** What is held back because there is nowhere to send it, in kobo. */
-    val waitingKobo: Long get() = transfers.filter { it.status == "needs_account" }.sumOf { it.amountKobo }
+    val hasBankAccount: Boolean get() = bank != null
+    val readyKobo: Long get() = transfers.readyKobo
+
+    /** What is theirs but can't go anywhere yet. An older server calls it needs_account. */
+    val waitingKobo: Long get() = readyKobo + transfers.filter { it.status == "needs_account" }.sumOf { it.amountKobo }
+    val canWithdraw: Boolean get() = readyKobo > 0 && hasBankAccount
 
     /** The card asking for bank details: only when something waits and no account is saved. */
     val needsBank: Boolean get() = waitingKobo > 0 && !hasBankAccount
@@ -47,11 +57,33 @@ class MoneyHistoryViewModel @Inject constructor(private val api: TransporterApi)
             try {
                 val transfers = api.transfers().transfers
                 val bank = api.bankAccount().bankAccount
-                _state.update { it.copy(loading = false, transfers = transfers, hasBankAccount = bank != null) }
+                _state.update { it.copy(loading = false, transfers = transfers, bank = bank) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.userMessage()) }
+            }
+        }
+    }
+
+    /** Sends everything that is ready to the saved account. */
+    fun withdraw() {
+        val s = _state.value
+        if (!s.canWithdraw || s.withdrawing) return
+        // A reload that started earlier would bring back the old list.
+        job?.cancel()
+        _state.update { it.copy(withdrawing = true, withdrawError = null, withdrawnKobo = 0) }
+        viewModelScope.launch {
+            try {
+                val sent = api.withdraw()
+                _state.update { it.copy(withdrawing = false, transfers = sent.transfers, withdrawnKobo = sent.withdrawnKobo) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The answer may have been lost after the server acted, so the list is read again
+                // instead of guessing. Asking twice is safe: money is ready only once.
+                _state.update { it.copy(withdrawing = false, withdrawError = e.userMessage()) }
+                load()
             }
         }
     }

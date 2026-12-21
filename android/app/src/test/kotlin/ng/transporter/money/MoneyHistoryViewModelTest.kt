@@ -145,4 +145,23 @@ class MoneyHistoryViewModelTest {
         runCurrent()
         assertEquals(1, calls)
     }
+
+    @Test
+    fun tappingWithdrawTwice_asksOnce_andAFailureReadsTheListAgain() = runTest(dispatcher) {
+        var status = "ready"
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, status, 150000))) }
+        api.onBankAccount = { BankAccountResponse(account) }
+        var asked = 0
+        // The server got it, but the answer never came back.
+        api.onWithdraw = { asked++; status = "queued"; throw IOException("offline") }
+        val vm = MoneyHistoryViewModel(api)
+        runCurrent()
+        assertTrue(vm.state.value.canWithdraw)
+        vm.withdraw()
+        vm.withdraw()
+        runCurrent()
+        assertEquals(1, asked)
+        assertEquals("No connection. Check your internet and try again.", vm.state.value.withdrawError)
+        assertFalse("the money already left, so it isn't offered again", vm.state.value.canWithdraw)
+    }
 }

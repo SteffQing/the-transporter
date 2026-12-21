@@ -518,7 +518,7 @@ type PassengerBooking struct {
 	Driver DriverCard `json:"driver"`
 	// What is coming back to the passenger, from the real transfer records:
 	// the total of every refund queued for this booking and where it has got
-	// to (queued, sent, needs_account or failed). Both are null when nothing
+	// to (ready, queued, sent or failed). Both are null when nothing
 	// is being refunded.
 	RefundKobo   *int64  `json:"refund_kobo"`
 	RefundStatus *string `json:"refund_status"`

@@ -24,6 +24,7 @@ import ng.transporter.model.TripView
 import ng.transporter.model.User
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
+import ng.transporter.model.WithdrawResponse
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -157,6 +158,8 @@ interface TransporterApi {
     @GET("v1/me/bank-account") suspend fun bankAccount(): BankAccountResponse
     @PUT("v1/me/bank-account") suspend fun saveBankAccount(@Body body: BankAccountBody): BankAccountResponse
     @GET("v1/me/transfers") suspend fun transfers(): TransfersResponse
+    // Sends everything that is ready to the saved account. Nothing is ever sent without it.
+    @POST("v1/me/transfers/withdraw") suspend fun withdraw(): WithdrawResponse
 
     // ---- wallet ----
     @GET("v1/wallet") suspend fun wallet(): Wallet

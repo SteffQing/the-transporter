@@ -23,6 +23,7 @@ const statusLabel: Record<Movement["status"], [string, Tone]> = {
   paid: ["Received", "good"],
   part_paid: ["Part paid", "wait"],
   closed: ["Closed, refunded", "plain"],
+  ready: ["Not withdrawn yet", "wait"],
   queued: ["Sending", "wait"],
   pending: ["Bank processing", "wait"],
   sent: ["Sent", "good"],

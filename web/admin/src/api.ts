@@ -44,7 +44,7 @@ export type Movement = {
   email: string;
   full_name: string;
   amount_kobo: number;
-  status: "paid" | "part_paid" | "closed" | "queued" | "pending" | "sent" | "failed" | "needs_account";
+  status: "paid" | "part_paid" | "closed" | "ready" | "queued" | "pending" | "sent" | "failed" | "needs_account";
   error: string | null;
   at: string;
 };

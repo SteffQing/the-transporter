@@ -11,6 +11,7 @@ import (
 
 	"github.com/steffqing/the-transporter/backend/internal/payment"
 	"github.com/steffqing/the-transporter/backend/internal/platform/dbtest"
+	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 )
@@ -236,6 +237,100 @@ func TestFailedTransferWaitsBeforeRetrying(t *testing.T) {
 	s.SendQueued(ctx)
 	if st, attempts, _ := state(); st != "sent" || attempts != 2 {
 		t.Fatalf("after the outage: status %s, attempts %d; want sent, 2", st, attempts)
+	}
+}
+
+// addBank saves an account without the bank's name check.
+func addBank(t *testing.T, s *Service, pool *pgxpool.Pool, user string) {
+	t.Helper()
+	enc, err := s.box.Seal("0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `INSERT INTO bank_accounts (user_id, bank_code, bank_name, account_enc, last4, account_name)
+		VALUES ($1, '999', 'Mock Bank', $2, '6789', 'PAT PASSENGER')`, user, enc); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func owed(t *testing.T, s *Service, pool *pgxpool.Pool, user, ref string, kobo int64) {
+	t.Helper()
+	tx, err := pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.owe(context.Background(), tx, "refund", user, nil, nil, kobo, ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func errCode(err error) string {
+	var e *httpx.Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
+}
+
+func TestMoneyWaitsUntilItIsWithdrawn(t *testing.T) {
+	s, pool, bnk := setup(t)
+	ctx := context.Background()
+	user, other := dbtest.User(t, pool, "Pat Passenger"), dbtest.User(t, pool, "Ola Other")
+	owed(t, s, pool, user, "refund:test:a", 50000)
+	owed(t, s, pool, user, "refund:test:b", 25000)
+	owed(t, s, pool, other, "refund:test:c", 90000)
+
+	if _, err := s.Withdraw(ctx, user); errCode(err) != "bank_account_required" {
+		t.Fatalf("withdraw without a bank account: %v", err)
+	}
+	addBank(t, s, pool, user)
+	addBank(t, s, pool, other)
+	s.SendQueued(ctx)
+	if bnk.tries != 0 {
+		t.Fatal("money left before anyone asked for it")
+	}
+
+	total, err := s.Withdraw(ctx, user)
+	if err != nil || total != 75000 {
+		t.Fatalf("withdraw = %d, %v; want 75000", total, err)
+	}
+	if _, err := s.Withdraw(ctx, user); errCode(err) != "nothing_to_withdraw" {
+		t.Fatalf("second withdraw: %v", err)
+	}
+	s.SendQueued(ctx)
+	s.SendQueued(ctx)
+	if bnk.tries != 2 {
+		t.Fatalf("the bank was asked %d times, want once per transfer", bnk.tries)
+	}
+	if n := dbtest.One[int](t, pool, `SELECT count(*) FROM transfers WHERE user_id = $1 AND status = 'sent'`, user); n != 2 {
+		t.Fatalf("%d sent, want 2", n)
+	}
+	if st := dbtest.One[string](t, pool, `SELECT status FROM transfers WHERE user_id = $1`, other); st != "ready" {
+		t.Fatalf("someone else's money is %s, want ready", st)
+	}
+}
+
+func TestTwoWithdrawalsAtOnceSendTheMoneyOnce(t *testing.T) {
+	s, pool, _ := setup(t)
+	user := dbtest.User(t, pool, "Pat Passenger")
+	addBank(t, s, pool, user)
+	owed(t, s, pool, user, "refund:test:a", 50000)
+	totals := make(chan int64, 8)
+	for range 8 {
+		go func() {
+			n, _ := s.Withdraw(context.Background(), user)
+			totals <- n
+		}()
+	}
+	var sum int64
+	for range 8 {
+		sum += <-totals
+	}
+	if sum != 50000 {
+		t.Fatalf("withdrawn %d in total, want 50000", sum)
 	}
 }
 

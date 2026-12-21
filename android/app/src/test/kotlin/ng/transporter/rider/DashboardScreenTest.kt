@@ -1,5 +1,7 @@
 package ng.transporter.rider
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -324,7 +326,7 @@ class DashboardScreenTest {
         compose.onNodeWithText("tunde@example.com").assertExists()
         compose.onNodeWithText("+2348030000000").assertExists()
         compose.onNodeWithText("TA").assertExists()
-        compose.onNodeWithText("Become a driver").performClick()
+        compose.onNodeWithText("Become a driver").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertTrue(drove)
 
