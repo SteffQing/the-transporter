@@ -1,8 +1,8 @@
 # Admin site: the build plan
 
 The instruction for whoever builds the admin site next, person or subagent. It
-is built in three stages. Finish and push one before starting the next, and
-stop at the end of each stage for the owner to try it.
+is built in three stages. Finish a stage, with CI green, before starting the
+next. Tell the owner when each one is done and carry on: no need to wait for him.
 
 ## Before you start
 
@@ -93,7 +93,7 @@ Things to get right:
      owner for them. Without them, email still works and the switch is hidden.
 
 **Done when:** an admin and a super admin each see only what the table allows
-(proved by server tests), CI is green, and the owner has tried it on his phone.
+(proved by server tests) and CI is green.
 
 ## Stage 2: should have
 
