@@ -1,6 +1,7 @@
 package ng.transporter.rider
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -27,9 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,9 +94,8 @@ fun UpcomingNote(
     onContinue: () -> Unit,
 ) {
     val reduced = LocalReducedMotion.current
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val drag = remember { Animatable(0f) }
+    var drag by remember { mutableFloatStateOf(0f) }
     var place by remember { mutableStateOf<Offset?>(null) }
     // 0 where it was peeled from, 1 in its new place.
     val flight = remember { Animatable(if (movedFrom == null || reduced) 1f else 0f) }
@@ -105,7 +105,7 @@ fun UpcomingNote(
         if (!stuck) launch { inView.bringIntoView() }
         flight.animateTo(1f, tween(TMotion.Duration.deliberate, easing = Motion.emphasized))
     }
-    val move = { onMove((place ?: Offset.Zero) + Offset(drag.value, 0f)) }
+    val move = { onMove((place ?: Offset.Zero) + Offset(drag, 0f)) }
     val peelPx = with(density) { TMotion.Distance.peel.toPx() }
     val shape = RoundedCornerShape(TRadius.note, TRadius.note, TRadius.sheet, TRadius.note)
 
@@ -115,6 +115,19 @@ fun UpcomingNote(
             .bringIntoViewRequester(inView)
             .onGloballyPositioned { place = it.positionInRoot() }
             .offset(y = if (stuck) -TSize.noteLift else 0.dp)
+            // Before the layer: inside it, the finger would be measured from the moving note.
+            .draggable(
+                rememberDraggableState { delta -> drag += delta },
+                Orientation.Horizontal,
+                enabled = stuck,
+                onDragStopped = {
+                    when {
+                        abs(drag) > peelPx -> move()
+                        reduced -> drag = 0f
+                        else -> animate(drag, 0f, animationSpec = Motion.playful()) { value, _ -> drag = value }
+                    }
+                },
+            )
             .graphicsLayer {
                 val from = movedFrom
                 val to = place
@@ -123,21 +136,9 @@ fun UpcomingNote(
                     translationX = (from.x - to.x) * left
                     translationY = (from.y - to.y) * left
                 }
-                translationX += drag.value
-                rotationZ = if (stuck) TArt.noteTilt + drag.value / size.width.coerceAtLeast(1f) * MAX_SWING else 0f
+                translationX += drag
+                rotationZ = if (stuck) TArt.noteTilt + drag / size.width.coerceAtLeast(1f) * MAX_SWING else 0f
             }
-            .draggable(
-                rememberDraggableState { delta -> scope.launch { drag.snapTo(drag.value + delta) } },
-                Orientation.Horizontal,
-                enabled = stuck,
-                onDragStopped = {
-                    when {
-                        abs(drag.value) > peelPx -> move()
-                        reduced -> drag.snapTo(0f)
-                        else -> drag.animateTo(0f, Motion.playful())
-                    }
-                },
-            )
             .testTag(if (stuck) "note_stuck" else "note_below"),
     ) {
         Column(

@@ -8,10 +8,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import kotlinx.coroutines.CompletableDeferred
 import ng.transporter.model.DriverBookingRequest
 import ng.transporter.model.DriverBookingRequestsResponse
@@ -89,6 +91,13 @@ class DriverHomeTest {
     }
 
     private fun tap(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
+
+    /** For the last thing on the page: scrolling only until it shows leaves it under the bottom bar. */
+    private fun tapAtTheEnd(text: String) {
+        compose.onRoot().performTouchInput { swipeUp(startY = centerY, endY = top + 1f) }
+        compose.waitForIdle()
+        compose.onNodeWithText(text).performClick()
+    }
 
     @Test
     fun note_liesOverTheForm_withPublishStillThere_andPeelsOffAndBack() {
@@ -256,7 +265,7 @@ class DriverHomeTest {
         render()
         waitForText("We couldn't check your requests")
         api.onDriverTrips = { DriverTripsResponse(trips) }
-        tap("Try again")
+        tapAtTheEnd("Try again")
         waitForText("Waiting for your answer")
     }
 
@@ -275,7 +284,7 @@ class DriverHomeTest {
         waitForText("Become a driver")
         compose.onNodeWithText("Requests").assertDoesNotExist()
         compose.onNodeWithText("Your location is off").assertDoesNotExist()
-        tap("Become a driver")
+        tapAtTheEnd("Become a driver")
         assertTrue(drove)
     }
 }
