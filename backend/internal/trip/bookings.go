@@ -551,7 +551,7 @@ func (s *Service) BookingDetail(ctx context.Context, caller httpx.Identity, id s
 		return PassengerBooking{}, err
 	}
 	if caller.UserID == t.DriverID {
-		views[0].BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
+		views[0].BoardingCode = ""                            // the passenger shows it at pickup; the driver can't look it up
 		views[0].RefundKobo, views[0].RefundStatus = nil, nil // the passenger's money, not the driver's business
 	}
 	return views[0], nil
