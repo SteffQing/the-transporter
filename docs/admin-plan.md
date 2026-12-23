@@ -138,13 +138,27 @@ What was decided on the way:
 - Lists keep the server's order: sorting only the loaded part would mislead.
   The counts next to the filters on Trips and People are gone for that reason.
 
-## Stage 3: later
+## Stage 3: later (done, December 2026)
 
-1. **Commission and refund rules** changed from the site instead of `.env`. A
+1. [x] **Commission and refund rules** changed from the site instead of `.env`. A
    change applies to new bookings only: keep the rule each booking was made
    under. Show an example fare before saving.
-2. **Routes**: the busiest ones, and searches that found no ride. Store places
+2. [x] **Routes**: the busiest ones, and searches that found no ride. Store places
    and dates only, never who searched.
+
+What was decided on the way:
+
+- The three `.env` values only make the first rule, when none is saved. Saved
+  rules can't be changed or deleted, and every booking points at the one it was
+  made under. A booking with none falls back to the `.env` values.
+- Payout, late-cancel refunds, no-show refunds and the overview commission all
+  use each booking's own rule.
+- Searches are kept for 90 days as place names, coordinates rounded to about
+  1 km, the travel day, the day of the search and how many rides came back.
+- Busiest routes group trips by first and last stop name, so two stops in one
+  town are separate routes.
+- On a phone, Rules and Routes are reached from Account: the bottom bar has room
+  for five tabs.
 
 ## At the end of each stage
 
