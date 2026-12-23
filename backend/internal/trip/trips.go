@@ -19,6 +19,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/listing"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 	"github.com/steffqing/the-transporter/backend/internal/routing"
+	"github.com/steffqing/the-transporter/backend/internal/rules"
 )
 
 // Notifier pushes realtime events to a user's apps (the realtime hub).
@@ -41,7 +42,9 @@ type Router interface {
 
 type Config struct {
 	PayWindow time.Duration
-	Rates     pricing.Rates
+	// Rates holds the price guardrail, and the commission and refund rules for a
+	// booking that has no saved version (see ratesFor).
+	Rates pricing.Rates
 }
 
 type Service struct {
@@ -53,10 +56,11 @@ type Service struct {
 	gate   Gatekeeper
 	router Router
 	track  *tracker
+	rules  *rules.Cache
 }
 
 func NewService(cfg Config, pool *pgxpool.Pool, m *money.Service, n Notifier, g Gatekeeper, r Router) *Service {
-	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, money: m, notify: n, gate: g, router: r}
+	s := &Service{cfg: cfg, pool: pool, store: &store{pool}, money: m, notify: n, gate: g, router: r, rules: rules.NewCache()}
 	s.track = newTracker(s)
 	return s
 }
@@ -827,7 +831,7 @@ func (s *Service) completeTx(ctx context.Context, tx pgx.Tx, t Trip) (tripEnd, e
 	if err != nil {
 		return out, err
 	}
-	var amounts []int64
+	var earned []money.Earning // each with the commission of its own booking
 	// Passengers who cancelled late left a fee, shared like a fare.
 	left, err := s.store.tripBookings(ctx, tx, t.ID, Cancelled)
 	if err != nil {
@@ -835,14 +839,22 @@ func (s *Service) completeTx(ctx context.Context, tx pgx.Tx, t Trip) (tripEnd, e
 	}
 	for _, b := range left {
 		if b.CancelFeeKobo > 0 {
-			amounts = append(amounts, b.CancelFeeKobo)
+			rates, err := s.ratesFor(ctx, tx, b)
+			if err != nil {
+				return out, err
+			}
+			earned = append(earned, money.Earning{AmountKobo: b.CancelFeeKobo, CommissionPct: rates.CommissionPct})
 		}
 	}
 	for _, b := range bs {
 		if b.BoardedAt == nil && b.NoShowAt != nil {
 			// The driver waited at the stop and the passenger wasn't there:
 			// part of the fare goes back, the rest is shared like a fare.
-			refund, fee := s.cfg.Rates.NoShowSplit(b.AmountKobo)
+			rates, err := s.ratesFor(ctx, tx, b)
+			if err != nil {
+				return out, err
+			}
+			refund, fee := rates.NoShowSplit(b.AmountKobo)
 			reason := didntShow
 			if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: NoShow, reason: &reason}); err != nil {
 				return out, err
@@ -854,7 +866,7 @@ func (s *Service) completeTx(ctx context.Context, tx pgx.Tx, t Trip) (tripEnd, e
 				return out, err
 			}
 			if fee > 0 {
-				amounts = append(amounts, fee)
+				earned = append(earned, money.Earning{AmountKobo: fee, CommissionPct: rates.CommissionPct})
 			}
 			out.completed = append(out.completed, b.PassengerID)
 			continue
@@ -874,10 +886,14 @@ func (s *Service) completeTx(ctx context.Context, tx pgx.Tx, t Trip) (tripEnd, e
 		if _, err := s.store.moveBooking(ctx, tx, b.ID, Confirmed, bookingChange{to: Completed}); err != nil {
 			return out, err
 		}
-		amounts = append(amounts, b.AmountKobo)
+		rates, err := s.ratesFor(ctx, tx, b)
+		if err != nil {
+			return out, err
+		}
+		earned = append(earned, money.Earning{AmountKobo: b.AmountKobo, CommissionPct: rates.CommissionPct})
 		out.completed = append(out.completed, b.PassengerID)
 	}
-	return out, s.money.Payout(ctx, tx, t.ID, t.DriverID, amounts)
+	return out, s.money.Payout(ctx, tx, t.ID, t.DriverID, earned)
 }
 
 func (s *Service) afterComplete(e tripEnd) {
@@ -1008,4 +1024,18 @@ func (s *Service) afterCancel(e tripEnd, tellDriver bool) {
 	if tellDriver {
 		s.notify.Send(e.driverID, "trip.cancelled", data)
 	}
+}
+
+// ratesFor is the commission and refund rules a booking was made under, never
+// the current ones. A booking with no saved version (made before they were kept
+// in the database, and not yet stamped) gets the ones from the .env.
+func (s *Service) ratesFor(ctx context.Context, q db.DBTX, b Booking) (pricing.Rates, error) {
+	if b.RulesID == nil {
+		return s.cfg.Rates, nil
+	}
+	r, err := s.rules.Get(ctx, q, *b.RulesID)
+	if err != nil {
+		return pricing.Rates{}, err
+	}
+	return r.Rates(s.cfg.Rates), nil
 }

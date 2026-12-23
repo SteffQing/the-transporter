@@ -35,6 +35,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/push"
 	"github.com/steffqing/the-transporter/backend/internal/realtime"
 	"github.com/steffqing/the-transporter/backend/internal/routing"
+	"github.com/steffqing/the-transporter/backend/internal/rules"
 	"github.com/steffqing/the-transporter/backend/internal/trip"
 	"github.com/steffqing/the-transporter/backend/internal/users"
 	"github.com/steffqing/the-transporter/backend/internal/verification"
@@ -113,6 +114,11 @@ func run() error {
 		return fmt.Errorf("LATE_CANCEL_REFUND: %w", err)
 	}
 	rates := pricing.Rates{CommissionPct: cfg.CommissionPct, MaxKoboPerKm: cfg.MaxKoboPerKm, NoShowRefundPct: cfg.NoShowRefundPct, LateCancel: lateCancel}
+	// The three rules in .env only start the first saved version; after that the
+	// admin site changes them (internal/rules).
+	if err := rules.Seed(ctx, pool, rates); err != nil {
+		return fmt.Errorf("save the first fare rules: %w", err)
+	}
 
 	// ---- services ----
 	tokens := auth.NewTokens(cfg.JWTSecret, cfg.AccessTTL)
@@ -125,7 +131,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	moneySvc := money.NewService(pool, provider, box, rates)
+	moneySvc := money.NewService(pool, provider, box)
 	if err := moneySvc.UnlockAccounts(ctx); err != nil {
 		return fmt.Errorf("unlock saved account numbers: %w", err)
 	}

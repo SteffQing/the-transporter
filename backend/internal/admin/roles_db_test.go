@@ -54,7 +54,7 @@ func newSite(t *testing.T) *site {
 	tokens := auth.NewTokens("test-secret", 15*time.Minute)
 	authSvc := auth.NewService(auth.Config{Secret: "test-secret", OTPTTL: time.Minute, MaxAttempts: 5, RefreshTTL: time.Hour}, pool, tokens, mail.LogSender{})
 	rates := pricing.Rates{CommissionPct: 15, MaxKoboPerKm: 15000}
-	moneySvc := money.NewService(pool, &payment.Mock{}, box, rates)
+	moneySvc := money.NewService(pool, &payment.Mock{}, box)
 	consents := consent.NewService(pool)
 	gate := verification.NewGate(pool, consents)
 	trips := trip.NewService(trip.Config{PayWindow: time.Hour, Rates: rates}, pool, moneySvc, quiet{}, gate, nil)
@@ -168,6 +168,8 @@ func TestEachRoleReachesOnlyWhatTheTableAllows(t *testing.T) {
 		{"POST", "/v1/admin/admins", super},
 		{"PUT", "/v1/admin/admins/" + nobody, super},
 		{"DELETE", "/v1/admin/admins/" + nobody, super},
+		{"GET", "/v1/admin/rules", both},
+		{"POST", "/v1/admin/rules", super},
 	} {
 		for role, id := range people {
 			allowed := role == "super_admin" || role == "admin" && !e.superOnly

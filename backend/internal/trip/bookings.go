@@ -353,7 +353,12 @@ func (s *Service) CancelBooking(ctx context.Context, caller httpx.Identity, book
 		}
 		refund, fee := cur.AmountKobo, int64(0)
 		if isPassenger {
-			refund, fee = s.cfg.Rates.CancelSplit(cur.AmountKobo, time.Until(cur.BoardAt))
+			// The rules the booking was made under, which are also the ones the app showed.
+			rates, err := s.ratesFor(ctx, tx, cur)
+			if err != nil {
+				return err
+			}
+			refund, fee = rates.CancelSplit(cur.AmountKobo, time.Until(cur.BoardAt))
 		}
 		if promised != nil && refund < *promised {
 			return &httpx.Error{Status: http.StatusConflict, Code: "refund_changed", Message: "what you get back has changed; look again before you cancel"}
@@ -630,9 +635,9 @@ type CancelRule struct {
 	RefundPct     int64 `json:"refund_pct"`
 }
 
-func (s *Service) cancelRules() []CancelRule {
+func cancelRules(rates pricing.Rates) []CancelRule {
 	out := []CancelRule{}
-	for _, step := range s.cfg.Rates.LateCancel {
+	for _, step := range rates.LateCancel {
 		out = append(out, CancelRule{int(step.Within / time.Minute), step.RefundPct})
 	}
 	return out
@@ -694,13 +699,17 @@ func (s *Service) passengerViews(ctx context.Context, viewerID string, bs []Book
 		if err != nil {
 			return nil, err
 		}
+		rates, err := s.ratesFor(ctx, s.pool, b)
+		if err != nil {
+			return nil, err
+		}
 		if !b.Status.holdsSeat() && b.Status != Completed {
 			b.BoardingCode = "" // only useful while the seat is yours
 		}
 		v := PassengerBooking{Booking: b, Board: bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
-			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt), Trip: t.Status, Driver: card, LateCancel: s.cancelRules()}
+			Alight: bookingStop(t, b.AlightM, b.AlightName, b.AlightLat, b.AlightLng, b.AlightAt), Trip: t.Status, Driver: card, LateCancel: cancelRules(rates)}
 		if viewerID == b.PassengerID && b.Status == Confirmed && t.Status == Published {
-			refund, _ := s.cfg.Rates.CancelSplit(b.AmountKobo, time.Until(b.BoardAt))
+			refund, _ := rates.CancelSplit(b.AmountKobo, time.Until(b.BoardAt))
 			v.CancelRefundKobo = &refund
 		}
 		if r, ok := refunds[b.ID]; ok {

@@ -69,7 +69,7 @@ func setupWith(t *testing.T, router Router) (*Service, *pgxpool.Pool, *events) {
 		t.Fatal(err)
 	}
 	rates := pricing.Rates{CommissionPct: 15, MaxKoboPerKm: 15000, NoShowRefundPct: 50}
-	m := money.NewService(pool, &payment.Mock{}, box, rates)
+	m := money.NewService(pool, &payment.Mock{}, box)
 	ev := &events{}
 	s := NewService(Config{PayWindow: 30 * time.Minute, Rates: rates}, pool, m, ev, openGate{}, router)
 	m.SetBookings(s)

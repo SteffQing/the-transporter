@@ -137,4 +137,7 @@ type Booking struct {
 	CancelFeeKobo int64      `json:"cancel_fee_kobo"` // kept because the passenger cancelled late
 	CancelReason  *string    `json:"cancel_reason"`
 	CreatedAt     time.Time  `json:"created_at"`
+	// The version of the commission and refund rules this booking was made
+	// under (internal/rules). Nil only for a booking that predates them.
+	RulesID *int64 `json:"-"`
 }

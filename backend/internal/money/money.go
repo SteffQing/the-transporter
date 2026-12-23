@@ -51,7 +51,6 @@ type Service struct {
 	pool     *pgxpool.Pool
 	provider payment.Provider
 	box      *secret.Box
-	rates    pricing.Rates
 	bookings Bookings
 	notify   Notifier
 	alerts   Alerts
@@ -86,8 +85,8 @@ func (s *Service) UnlockAccounts(ctx context.Context) error {
 	return nil
 }
 
-func NewService(pool *pgxpool.Pool, p payment.Provider, box *secret.Box, rates pricing.Rates) *Service {
-	return &Service{pool: pool, provider: p, box: box, rates: rates}
+func NewService(pool *pgxpool.Pool, p payment.Provider, box *secret.Box) *Service {
+	return &Service{pool: pool, provider: p, box: box}
 }
 
 // SetBookings breaks the trip <-> money import cycle: main wires it.
@@ -508,11 +507,18 @@ func (s *Service) RefundPart(ctx context.Context, tx pgx.Tx, bookingID, passenge
 	return s.owe(ctx, tx, "refund", passengerID, &bookingID, nil, amountKobo, "refund:"+why+":"+bookingID)
 }
 
-// Payout owes the driver their share of every given booking amount, as one transfer.
-func (s *Service) Payout(ctx context.Context, tx pgx.Tx, tripID, driverID string, amounts []int64) error {
+// Earning is money a booking brought in that the driver gets a share of, with
+// the commission of the rules that booking was made under.
+type Earning struct {
+	AmountKobo    int64
+	CommissionPct int64
+}
+
+// Payout owes the driver their share of every given earning, as one transfer.
+func (s *Service) Payout(ctx context.Context, tx pgx.Tx, tripID, driverID string, earnings []Earning) error {
 	var total int64
-	for _, a := range amounts {
-		share, _ := s.rates.Split(a)
+	for _, e := range earnings {
+		share, _ := pricing.Rates{CommissionPct: e.CommissionPct}.Split(e.AmountKobo)
 		total += share
 	}
 	if total == 0 {

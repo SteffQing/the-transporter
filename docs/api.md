@@ -94,7 +94,7 @@ Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...],
 | GET | `/v1/bookings` | My bookings with stops, driver card, boarding code while the seat is mine |
 | GET | `/v1/bookings/{id}` | |
 | POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
-| POST | `/v1/bookings/{id}/cancel` | `{reason?, refund_kobo?}`. A paid booking is refunded: `cancel_refund_kobo` on the booking says how much, in full unless `LATE_CANCEL_REFUND` applies (`late_cancel` lists the rules). Send the amount you showed as `refund_kobo`: if it would now be less, you get a 409 `refund_changed` and nothing is cancelled |
+| POST | `/v1/bookings/{id}/cancel` | `{reason?, refund_kobo?}`. A paid booking is refunded: `cancel_refund_kobo` on the booking says how much, in full unless the late-cancel rules of that booking apply (`late_cancel` lists them; they are the rules the booking was made under). Send the amount you showed as `refund_kobo`: if it would now be less, you get a 409 `refund_changed` and nothing is cancelled |
 | POST | `/v1/bookings/{id}/rating` | `{stars, comment?}` after completion (drivers use it too) |
 
 ## Trips (drivers)
@@ -202,6 +202,8 @@ with `{q, after, status or role}`: the text stays out of URLs that way.
 | POST | `/v1/admin/admins` | **Super.** `{email, role}`. 404 until they have signed in once; 409 for a driver's account |
 | PUT | `/v1/admin/admins/{id}` | **Super.** `{role}`. Signs them out everywhere. 409 for your own role or the last super admin |
 | DELETE | `/v1/admin/admins/{id}` | **Super.** Back to an ordinary account, signed out everywhere |
+| GET | `/v1/admin/rules` | Commission and refund rules: `{current, history}`, every version newest first, each `{id, commission_pct, no_show_refund_pct, late_cancel: [{within_minutes, refund_pct}], created_by, created_by_name, created_at}`. `created_by` is null for the first one, made from `.env` |
+| POST | `/v1/admin/rules` | **Super.** `{commission_pct, no_show_refund_pct, late_cancel}` -> 201 and the new version. Commission 0 to 50, refunds 0 to 100, at most 10 late-cancel steps with different times (1 minute to 30 days) where cancelling earlier never gives back less: else 400. 409 if nothing changed. Applies to bookings made after it: each booking keeps the version it was made under for its payout, late-cancel refund, no-show refund and `late_cancel` list. Logged as `rules.changed` |
 
 When a check or a withdrawal starts waiting, admins hear about it: in browsers
 registered as `web` at once, otherwise by email, at most one round every 15

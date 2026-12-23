@@ -29,6 +29,7 @@ const (
 	AdminChanged       = "admin.changed"
 	AdminRemoved       = "admin.removed"
 	MoneyDownloaded    = "money.downloaded"
+	RulesChanged       = "rules.changed"
 )
 
 // Entry is one thing an admin did. It can never be removed, so account numbers

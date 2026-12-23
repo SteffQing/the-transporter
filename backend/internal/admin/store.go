@@ -103,19 +103,21 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 			COALESCE(SUM(earned) FILTER (WHERE status IN ('completed', 'no_show') AND (ended_at AT TIME ZONE 'Africa/Lagos')::date = `+today+`), 0),
 			COALESCE(SUM(earned) FILTER (WHERE status IN ('completed', 'no_show') AND ended_at > now() - interval '7 days'), 0),
 			COALESCE(SUM(earned) FILTER (WHERE status IN ('completed', 'no_show') AND ended_at > now() - interval '30 days'), 0),
-			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'confirmed'), 0)
-		FROM (SELECT status, ended_at, amount_kobo,
-				CASE WHEN status = 'no_show' THEN no_show_fee_kobo ELSE amount_kobo END AS earned
-			FROM bookings
+			COALESCE(SUM(amount_kobo) FILTER (WHERE status = 'confirmed'), 0),
+			-- Our cut: each booking at the commission of the rules it was made under.
+			COALESCE(SUM(earned * pct / 100) FILTER (WHERE status IN ('completed', 'no_show') AND ended_at > now() - interval '7 days'), 0),
+			COALESCE(SUM(earned * pct / 100) FILTER (WHERE status IN ('completed', 'no_show') AND ended_at > now() - interval '30 days'), 0)
+		FROM (SELECT b.status, b.ended_at, b.amount_kobo,
+				CASE WHEN b.status = 'no_show' THEN b.no_show_fee_kobo ELSE b.amount_kobo END AS earned,
+				COALESCE(r.commission_pct, $1) AS pct
+			FROM bookings b LEFT JOIN fare_rules r ON r.id = b.rules_id
 			UNION ALL -- late-cancellation fees count once the trip has run
-			SELECT 'completed', t.completed_at, b.cancel_fee_kobo, b.cancel_fee_kobo
-			FROM bookings b JOIN trips t ON t.id = b.trip_id
-			WHERE b.cancel_fee_kobo > 0 AND t.status = 'completed') bookings`).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &m.HeldKobo)
+			SELECT 'completed', t.completed_at, b.cancel_fee_kobo, b.cancel_fee_kobo, COALESCE(r.commission_pct, $1)
+			FROM bookings b JOIN trips t ON t.id = b.trip_id LEFT JOIN fare_rules r ON r.id = b.rules_id
+			WHERE b.cancel_fee_kobo > 0 AND t.status = 'completed') bookings`, commissionPct).Scan(&m.GrossTodayKobo, &m.Gross7dKobo, &m.Gross30dKobo, &m.HeldKobo, &m.Commission7dKobo, &m.Commission30dKobo)
 	if err != nil {
 		return m, err
 	}
-	m.Commission7dKobo = m.Gross7dKobo * commissionPct / 100
-	m.Commission30dKobo = m.Gross30dKobo * commissionPct / 100
 	err = s.pool.QueryRow(ctx, `
 		SELECT
 			(SELECT COALESCE(SUM(received_kobo), 0) FROM payments

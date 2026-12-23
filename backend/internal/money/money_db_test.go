@@ -13,7 +13,6 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/dbtest"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
-	"github.com/steffqing/the-transporter/backend/internal/pricing"
 )
 
 const testKey = "ZGV2LW9ubHktaW5zZWN1cmUtZGF0YS1rZXktMzJieSE=" // 32 bytes, tests only
@@ -50,7 +49,7 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool, *bank) {
 		t.Fatal(err)
 	}
 	b := &bank{Mock: &payment.Mock{}}
-	s := NewService(pool, b, box, pricing.Rates{CommissionPct: 15, MaxKoboPerKm: 15000})
+	s := NewService(pool, b, box)
 	s.SetBookings(fakeBookings{})
 	return s, pool, b
 }

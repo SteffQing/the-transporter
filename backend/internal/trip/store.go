@@ -261,13 +261,13 @@ func (s *store) setTripStatus(ctx context.Context, q db.DBTX, id string, from []
 
 const bookingCols = `id, trip_id, passenger_id, board_m, alight_m, board_name, alight_name, board_at, alight_at,
 	board_lat, board_lng, alight_lat, alight_lng, seats, amount_kobo, status, pay_by, boarding_code, boarded_at,
-	no_show_at, no_show_fee_kobo, cancel_fee_kobo, cancel_reason, created_at`
+	no_show_at, no_show_fee_kobo, cancel_fee_kobo, cancel_reason, created_at, rules_id`
 
 func scanBooking(row pgx.Row) (Booking, error) {
 	var b Booking
 	err := row.Scan(&b.ID, &b.TripID, &b.PassengerID, &b.BoardM, &b.AlightM, &b.BoardName, &b.AlightName,
 		&b.BoardAt, &b.AlightAt, &b.BoardLat, &b.BoardLng, &b.AlightLat, &b.AlightLng, &b.Seats, &b.AmountKobo,
-		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.NoShowAt, &b.NoShowFeeKobo, &b.CancelFeeKobo, &b.CancelReason, &b.CreatedAt)
+		&b.Status, &b.PayBy, &b.BoardingCode, &b.BoardedAt, &b.NoShowAt, &b.NoShowFeeKobo, &b.CancelFeeKobo, &b.CancelReason, &b.CreatedAt, &b.RulesID)
 	return b, err
 }
 
@@ -278,15 +278,18 @@ func collectBookings(rows pgx.Rows, err error) ([]Booking, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Booking, error) { return scanBooking(row) })
 }
 
+// insertBooking also stamps the booking with the newest version of the rules:
+// every split for it later, whatever is saved in between, uses that one.
 func (s *store) insertBooking(ctx context.Context, q db.DBTX, b Booking) (Booking, error) {
 	if b.Status == "" {
 		b.Status = Pending
 	}
 	out, err := scanBooking(q.QueryRow(ctx, `
 		INSERT INTO bookings (trip_id, passenger_id, board_m, alight_m, board_name, alight_name, board_at, alight_at,
-			board_lat, board_lng, alight_lat, alight_lng, seats, amount_kobo, boarding_code, status, pay_by, decided_at)
+			board_lat, board_lng, alight_lat, alight_lng, seats, amount_kobo, boarding_code, status, pay_by, decided_at, rules_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-			CASE WHEN $16 = 'approved' THEN now() END) RETURNING `+bookingCols,
+			CASE WHEN $16 = 'approved' THEN now() END,
+			(SELECT id FROM fare_rules ORDER BY id DESC LIMIT 1)) RETURNING `+bookingCols,
 		b.TripID, b.PassengerID, b.BoardM, b.AlightM, b.BoardName, b.AlightName, b.BoardAt, b.AlightAt,
 		b.BoardLat, b.BoardLng, b.AlightLat, b.AlightLng, b.Seats, b.AmountKobo, b.BoardingCode, b.Status, b.PayBy))
 	if db.IsUniqueViolation(err) {

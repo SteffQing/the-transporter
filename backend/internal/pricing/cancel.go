@@ -32,11 +32,53 @@ func ParseCancelSteps(s string) ([]CancelStep, error) {
 		}
 		out = append(out, CancelStep{d, n})
 	}
+	return sortSteps(out)
+}
+
+// sortSteps puts the steps shortest notice first and checks they make sense:
+// no two with the same time, and cancelling earlier never gives back less.
+func sortSteps(steps []CancelStep) ([]CancelStep, error) {
+	out := slices.Clone(steps)
 	slices.SortFunc(out, func(a, b CancelStep) int { return int((a.Within - b.Within) / time.Second) })
 	for i := 1; i < len(out); i++ {
 		if out[i].Within == out[i-1].Within || out[i].RefundPct < out[i-1].RefundPct {
 			return nil, fmt.Errorf("cancelling earlier can't give back less than cancelling later")
 		}
+	}
+	return out, nil
+}
+
+// Limits for rules typed in on the admin site.
+const (
+	MaxCommissionPct = 50
+	maxCancelSteps   = 10
+	maxCancelWithin  = 30 * 24 * time.Hour
+)
+
+// CheckRates is the check for rules saved from the admin site: the same one
+// ParseCancelSteps applies to the .env value, plus sensible ranges. The steps
+// come back shortest notice first. The messages are shown to admins.
+func CheckRates(commissionPct, noShowRefundPct int64, steps []CancelStep) ([]CancelStep, error) {
+	if commissionPct < 0 || commissionPct > MaxCommissionPct {
+		return nil, fmt.Errorf("commission must be between 0 and %d percent", MaxCommissionPct)
+	}
+	if noShowRefundPct < 0 || noShowRefundPct > 100 {
+		return nil, fmt.Errorf("the no-show refund must be between 0 and 100 percent")
+	}
+	if len(steps) > maxCancelSteps {
+		return nil, fmt.Errorf("use at most %d late-cancel rules", maxCancelSteps)
+	}
+	for _, st := range steps {
+		if st.Within <= 0 || st.Within > maxCancelWithin {
+			return nil, fmt.Errorf("a late-cancel time must be between 1 minute and 30 days before pickup")
+		}
+		if st.RefundPct < 0 || st.RefundPct > 100 {
+			return nil, fmt.Errorf("a late-cancel refund must be between 0 and 100 percent")
+		}
+	}
+	out, err := sortSteps(steps)
+	if err != nil {
+		return nil, fmt.Errorf("late-cancel times must all differ, and cancelling earlier can't give back less than cancelling later")
 	}
 	return out, nil
 }

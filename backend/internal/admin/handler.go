@@ -36,6 +36,8 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/admin/people/{id}", g.Admin(httpx.Handler(h.person)))
 	mux.Handle("POST /v1/admin/people/{id}/block", g.Admin(httpx.Handler(h.block)))
 	mux.Handle("POST /v1/admin/people/{id}/unblock", g.Admin(httpx.Handler(h.unblock)))
+	mux.Handle("GET /v1/admin/rules", g.Admin(httpx.Handler(h.rules)))
+	mux.Handle("POST /v1/admin/rules", g.SuperAdmin(httpx.Handler(h.saveRules)))
 	mux.Handle("GET /v1/admin/admins", g.SuperAdmin(httpx.Handler(h.admins)))
 	mux.Handle("POST /v1/admin/admins", g.SuperAdmin(httpx.Handler(h.addAdmin)))
 	mux.Handle("PUT /v1/admin/admins/{id}", g.SuperAdmin(httpx.Handler(h.changeAdmin)))

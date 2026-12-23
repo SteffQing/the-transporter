@@ -44,3 +44,48 @@ func TestParseCancelStepsRefusesNonsense(t *testing.T) {
 		t.Errorf("empty = %v, %v; want no rules", got, err)
 	}
 }
+
+func TestCheckRates(t *testing.T) {
+	step := func(h time.Duration, pct int64) CancelStep { return CancelStep{h * time.Hour, pct} }
+	good, err := CheckRates(15, 50, []CancelStep{step(24, 75), step(2, 50)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(good) != 2 || good[0].Within != 2*time.Hour || good[1].Within != 24*time.Hour {
+		t.Errorf("steps should come back shortest notice first: %v", good)
+	}
+	for _, edge := range [][2]int64{{0, 0}, {50, 100}} {
+		if _, err := CheckRates(edge[0], edge[1], nil); err != nil {
+			t.Errorf("commission %d and no-show %d should be allowed: %v", edge[0], edge[1], err)
+		}
+	}
+	for name, c := range map[string]struct {
+		commission, noShow int64
+		steps              []CancelStep
+	}{
+		"commission too high":     {51, 50, nil},
+		"commission below zero":   {-1, 50, nil},
+		"no-show refund over 100": {15, 101, nil},
+		"no-show refund below 0":  {15, -1, nil},
+		"refund over 100":         {15, 50, []CancelStep{step(2, 101)}},
+		"refund below 0":          {15, 50, []CancelStep{step(2, -5)}},
+		"no time":                 {15, 50, []CancelStep{{0, 50}}},
+		"negative time":           {15, 50, []CancelStep{{-time.Hour, 50}}},
+		"more than 30 days":       {15, 50, []CancelStep{step(31*24, 50)}},
+		"same time twice":         {15, 50, []CancelStep{step(2, 50), step(2, 60)}},
+		"earlier gives back less": {15, 50, []CancelStep{step(2, 75), step(24, 50)}},
+		"too many steps":          {15, 50, manySteps(11)},
+	} {
+		if got, err := CheckRates(c.commission, c.noShow, c.steps); err == nil {
+			t.Errorf("%s was accepted as %v", name, got)
+		}
+	}
+}
+
+func manySteps(n int) []CancelStep {
+	out := make([]CancelStep, n)
+	for i := range out {
+		out[i] = CancelStep{time.Duration(i+1) * time.Hour, int64(i * 5)}
+	}
+	return out
+}
