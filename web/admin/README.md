@@ -20,7 +20,7 @@ src/
     SearchBox.tsx     finds anyone, at the top of every page
     restrict.tsx      suspend a driver, block a person
     ui.tsx            Status, Segmented, Sheet, PageHead, PersonLink, ReasonForm, ErrorNote
-  pages/              Overview, Checks, Withdrawals, People, Person, Trips, Activity,
+  pages/              Overview, Checks, Withdrawals, People, Person, Trips, Routes, Activity,
                       Admins, Rules, Account, SignIn
 public/sw.js          shows alerts, also while the site is closed
 ```
@@ -84,6 +84,19 @@ site reads them on the Rules page (on a phone: Account > Rules); super admins
 change them. Saving shows an example N10,000 seat, worked out with the same
 whole-kobo sums as the server (`src/fare.ts`), and says plainly that bookings
 already made keep their old rules. The server checks the numbers again.
+
+## Routes
+
+The busiest routes and the searches that found no ride, for 7, 30 or 90 days.
+Read-only, for both roles. Every successful passenger search is stored in
+`route_searches` as: the place names searched (may be empty), the coordinates
+rounded to 2 decimals (about 1 km), the day they want to travel, the day they
+searched (a date, not a time, so a row can't be matched to a request log) and
+how many trips it found. **Never** who searched, seats, address or device.
+Rows are deleted after 90 days by the trip worker. Busiest routes come from the
+trips themselves (first and last stop name, case ignored), so they don't depend
+on searches. A failed search isn't kept and a problem while keeping one never
+fails the search.
 
 ## Older servers
 

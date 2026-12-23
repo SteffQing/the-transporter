@@ -26,12 +26,22 @@ const neverStarted = "the driver didn't start the trip"
 //   - trip not started within startGrace of departure: cancelled, everyone refunded
 //   - trip not completed within completeGrace of its last stop: completed
 //     for the driver (boarded passengers pay, the rest are refunded)
+//   - searches older than 90 days (the Routes page) deleted, every 6 hours
 //
 // Runs inside the API process (one server, no job queue needed).
 func (s *Service) RunWorker(ctx context.Context) {
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
+	var lastPrune time.Time
 	for {
+		if time.Since(lastPrune) >= 6*time.Hour {
+			lastPrune = time.Now()
+			if n, err := s.PruneSearches(ctx); err != nil {
+				slog.Error("worker: delete old searches", "err", err)
+			} else if n > 0 {
+				slog.Info("worker: deleted old searches", "rows", n)
+			}
+		}
 		s.remindToPay(ctx)
 		s.sweep(ctx)
 		s.sweepTrips(ctx)

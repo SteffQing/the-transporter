@@ -418,6 +418,7 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Board.At.Before(out[j].Board.At) })
+	s.recordSearch(ctx, q, len(out))
 	return out, nil
 }
 

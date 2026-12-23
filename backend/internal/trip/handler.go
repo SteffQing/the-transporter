@@ -39,6 +39,7 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("POST /v1/trips/{id}/complete", g.Driver(httpx.Handler(h.tripAction(h.svc.Complete))))
 	mux.Handle("POST /v1/trips/{id}/cancel", g.Driver(httpx.Handler(h.cancelTrip)))
 
+	mux.Handle("GET /v1/admin/routes", g.Admin(httpx.Handler(h.adminRoutes)))
 	mux.Handle("GET /v1/admin/trips", g.Admin(httpx.Handler(h.adminTrips)))
 	mux.Handle("POST /v1/admin/trips/{id}/cancel", g.Admin(httpx.Handler(h.adminCancelTrip)))
 	mux.Handle("GET /v1/admin/trips/{id}/bookings", g.Admin(httpx.Handler(h.adminTripBookings)))

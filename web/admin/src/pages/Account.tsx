@@ -42,6 +42,11 @@ export function Account() {
           <p className="muted">Commission and refunds.{isSuper ? " Change them here." : ""}</p>
           <Link href="/rules" className="button-link">See the rules</Link>
         </section>
+        <section className="section">
+          <h2>Routes</h2>
+          <p className="muted">The busiest routes, and searches that found no ride.</p>
+          <Link href="/routes" className="button-link">See routes</Link>
+        </section>
       </div>
 
       {isSuper && (

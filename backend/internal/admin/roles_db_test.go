@@ -159,6 +159,7 @@ func TestEachRoleReachesOnlyWhatTheTableAllows(t *testing.T) {
 		{"GET", "/v1/admin/trips", both},
 		{"GET", "/v1/admin/trips/" + nobody + "/bookings", both},
 		{"POST", "/v1/admin/trips/" + nobody + "/cancel", both},
+		{"GET", "/v1/admin/routes", both},
 		{"GET", "/v1/admin/withdrawals", both},
 		{"POST", "/v1/admin/withdrawals/" + nobody + "/approve", super},
 		{"POST", "/v1/admin/withdrawals/" + nobody + "/send-back", super},

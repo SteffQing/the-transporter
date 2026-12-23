@@ -39,6 +39,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link href="/rules" className="nav-link nav-wide" aria-current={current("/rules")}>
           Rules
         </Link>
+        <Link href="/routes" className="nav-link nav-wide" aria-current={current("/routes")}>
+          Routes
+        </Link>
         {isSuper && (
           <>
             <Link href="/activity" className="nav-link nav-wide" aria-current={current("/activity")}>
