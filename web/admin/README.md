@@ -11,6 +11,7 @@ src/
   auth.ts             passkey and email-code sign-in (admins and super admins)
   push.ts             alerts in this browser (Firebase, loaded only when used)
   hooks.ts            useApi, useList, useSession, useIsSuper, useMediaQuery
+  fare.ts            the rules' types and the fare sums for the example on Rules
   format.ts           naira and date formatting
   components/
     Table.tsx         THE table: the only file that imports @tanstack/react-table
@@ -20,7 +21,7 @@ src/
     restrict.tsx      suspend a driver, block a person
     ui.tsx            Status, Segmented, Sheet, PageHead, PersonLink, ReasonForm, ErrorNote
   pages/              Overview, Checks, Withdrawals, People, Person, Trips, Activity,
-                      Admins, Account, SignIn
+                      Admins, Rules, Account, SignIn
 public/sw.js          shows alerts, also while the site is closed
 ```
 
@@ -74,6 +75,15 @@ the database refuses to change or delete an entry. Super admins read all of it
 on the Activity page (on a phone: Account > Activity log); a person's page shows
 what concerns them. A new kind of action needs a name in
 `backend/internal/activity` and words in `pages/Activity.tsx`.
+
+## Rules
+
+Commission, the no-show refund and the late-cancel refunds are saved as versions
+in the database, not in `.env` (which only seeds the first one). Everyone on the
+site reads them on the Rules page (on a phone: Account > Rules); super admins
+change them. Saving shows an example N10,000 seat, worked out with the same
+whole-kobo sums as the server (`src/fare.ts`), and says plainly that bookings
+already made keep their old rules. The server checks the numbers again.
 
 ## Older servers
 

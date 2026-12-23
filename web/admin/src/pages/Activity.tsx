@@ -30,6 +30,7 @@ const words: Record<string, (a: Entry) => string> = {
   "admin.changed": (a) => `Role changed to ${role(a.detail)}`,
   "admin.removed": () => "Removed as admin",
   "money.downloaded": (a) => `Downloaded money, ${a.detail.split(" to ").map(date).join(" to ")}`,
+  "rules.changed": (a) => `Changed the fare rules: ${a.detail}`,
 };
 
 /** named: whether to show who an entry is about. */

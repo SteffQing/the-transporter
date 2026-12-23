@@ -16,6 +16,7 @@ import { Checks } from "./pages/Checks";
 import { Overview } from "./pages/Overview";
 import { People } from "./pages/People";
 import { Person } from "./pages/Person";
+import { Rules } from "./pages/Rules";
 import { SignIn } from "./pages/SignIn";
 import { Trips } from "./pages/Trips";
 import { Withdrawals } from "./pages/Withdrawals";
@@ -53,6 +54,7 @@ function App() {
         <Route path="/people" component={People} />
         <Route path="/people/:id">{(p) => <Person key={p.id} id={p.id} />}</Route>
         <Route path="/trips" component={Trips} />
+        <Route path="/rules" component={Rules} />
         {session.role === "super_admin" && <Route path="/activity" component={Activity} />}
         {session.role === "super_admin" && <Route path="/admins" component={Admins} />}
         <Route path="/account" component={Account} />

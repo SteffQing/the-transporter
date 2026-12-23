@@ -36,6 +36,14 @@ export function Account() {
 
       <Alerts isSuper={isSuper} />
 
+      <div className="account-admins">
+        <section className="section">
+          <h2>Rules</h2>
+          <p className="muted">Commission and refunds.{isSuper ? " Change them here." : ""}</p>
+          <Link href="/rules" className="button-link">See the rules</Link>
+        </section>
+      </div>
+
       {isSuper && (
         <div className="account-admins">
           <section className="section">

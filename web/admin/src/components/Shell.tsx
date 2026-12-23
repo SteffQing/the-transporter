@@ -36,6 +36,9 @@ export function Shell({ children }: { children: ReactNode }) {
           </Link>
         ))}
         {/* Five tabs is all a phone has room for: there, these are under Account. */}
+        <Link href="/rules" className="nav-link nav-wide" aria-current={current("/rules")}>
+          Rules
+        </Link>
         {isSuper && (
           <>
             <Link href="/activity" className="nav-link nav-wide" aria-current={current("/activity")}>
