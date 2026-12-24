@@ -238,7 +238,7 @@ private fun TimeField(time: String, problem: String?, onClick: () -> Unit) {
             }
             Text("Change", style = TText.caption.copy(color = TColor.primary))
         }
-        Text(problem ?: "Leave between 6 AM and 6 PM, arrive by 8 PM", style = TText.caption.copy(color = if (problem != null) TColor.danger else TColor.textMuted))
+        if (problem != null) Text(problem, style = TText.caption.copy(color = TColor.danger))
     }
 }
 

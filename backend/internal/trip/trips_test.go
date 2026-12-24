@@ -220,7 +220,7 @@ func TestTripsLeaveBetween6AMAnd6PM(t *testing.T) {
 	if arrivesInTime(at(18, 0), 120) != nil {
 		t.Error("6 PM with a 2 hour drive arrives at 8 PM and should be allowed")
 	}
-	if err := arrivesInTime(at(18, 0), 121); httpStatus(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "leave by 5:59 PM") {
+	if err := arrivesInTime(at(18, 0), 121); httpStatus(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "night trips aren't supported; for this drive leave by 5:59 PM") {
 		t.Errorf("6 PM with a 2h 1m drive: %v", err)
 	}
 	if err := arrivesInTime(at(15, 0), 6*60); err == nil || !strings.Contains(err.Error(), "leave by 2:00 PM") {
@@ -229,7 +229,7 @@ func TestTripsLeaveBetween6AMAnd6PM(t *testing.T) {
 	if arrivesInTime(at(7, 0), 13*60) != nil {
 		t.Error("7 AM with a 13 hour drive arrives at 8 PM")
 	}
-	if err := arrivesInTime(at(6, 0), 15*60); err == nil || !strings.Contains(err.Error(), "too long") {
+	if err := arrivesInTime(at(6, 0), 15*60); err == nil || !strings.Contains(err.Error(), "too long to finish by 8 PM") {
 		t.Errorf("a 15 hour drive: %v", err)
 	}
 }

@@ -1153,8 +1153,8 @@ func arrivesInTime(t time.Time, driveMinutes int) error {
 	}
 	latest := latestArrivalMin - driveMinutes
 	if latest < firstDepartureMin {
-		return httpx.BadRequest("this drive is too long to arrive by 8 PM")
+		return httpx.BadRequest("night trips aren't supported, and this drive is too long to finish by 8 PM")
 	}
 	leave := time.Date(2000, 1, 1, latest/60, latest%60, 0, 0, time.UTC).Format("3:04 PM")
-	return httpx.BadRequest(fmt.Sprintf("trips must arrive by 8 PM; for this drive leave by %s", leave))
+	return httpx.BadRequest(fmt.Sprintf("night trips aren't supported; for this drive leave by %s", leave))
 }

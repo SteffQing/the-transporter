@@ -238,7 +238,7 @@ class DriverPublishViewModelTest {
         api.onRouteAlternatives = { _, _, _, _ -> RouteAlternativesResponse(listOf(RouteResponse(id = "long", provider = "google", distanceM = 300_000, durationS = 7_320))) }
         val longVm = vm()
         longVm.setTime(18, 0)
-        assertEquals("Trips must arrive by 8 PM. For this drive, leave by 5:58 PM.", longVm.state.value.timeProblem)
+        assertEquals("Night trips aren't supported. For this drive, leave by 5:58 PM.", longVm.state.value.timeProblem)
         longVm.setTime(17, 58)
         assertNull(longVm.state.value.timeProblem)
     }
@@ -251,9 +251,9 @@ class DriverPublishViewModelTest {
         assertNull(problem("2027-01-05", "06:00"))
         assertNull(problem("2027-01-05", "18:00"))
         assertEquals("Trips leave between 6 AM and 6 PM.", problem("2027-01-05", "18:01"))
-        assertEquals("Trips must arrive by 8 PM. For this drive, leave by 5:00 PM.", problem("2027-01-05", "18:00", drive = 3 * 3_600))
+        assertEquals("Night trips aren't supported. For this drive, leave by 5:00 PM.", problem("2027-01-05", "18:00", drive = 3 * 3_600))
         assertNull(problem("2027-01-05", "07:00", drive = 13 * 3_600))
-        assertEquals("This drive is too long to arrive by 8 PM.", problem("2027-01-05", "06:00", drive = 15 * 3_600))
+        assertEquals("Night trips aren't supported, and this drive is too long to finish by 8 PM.", problem("2027-01-05", "06:00", drive = 15 * 3_600))
         assertNull(problem("2027-01-05", "18:00", drive = null)) // no route yet: the server still checks
         assertEquals("Leave at least 30 minutes from now.", problem("2027-01-04", "10:15"))
         assertNull(problem("2027-01-04", "10:30"))

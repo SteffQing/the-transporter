@@ -195,8 +195,8 @@ internal fun departureTimeProblem(
         t.isBefore(FIRST_DEPARTURE) || t.isAfter(LAST_DEPARTURE) -> "Trips leave between 6 AM and 6 PM."
         arrivalMin != null && arrivalMin > latestMin -> {
             val leaveBy = latestMin - driveMinutes(driveS)
-            if (leaveBy < FIRST_DEPARTURE.hour * 60) "This drive is too long to arrive by 8 PM."
-            else "Trips must arrive by 8 PM. For this drive, leave by ${timeLabel("%02d:%02d".format(leaveBy / 60, leaveBy % 60))}."
+            if (leaveBy < FIRST_DEPARTURE.hour * 60) "Night trips aren't supported, and this drive is too long to finish by 8 PM."
+            else "Night trips aren't supported. For this drive, leave by ${timeLabel("%02d:%02d".format(leaveBy / 60, leaveBy % 60))}."
         }
         d.atTime(t).atZone(LAGOS).isBefore(now.plusMinutes(MIN_LEAD_MINUTES)) -> "Leave at least 30 minutes from now."
         else -> null
