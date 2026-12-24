@@ -72,7 +72,7 @@ class SearchResultsViewModelTest {
         runCurrent()
         val s = vm.state.value
         assertEquals(
-            listOf<Any?>("Zariagi", "Minna", "2026-12-21", 2, 7.8123, 6.6393, 9.6139, 6.5569, 25),
+            listOf<Any?>("Zariagi", "Minna", "2026-12-21", 2, 7.8123, 6.6393, 9.6139, 6.5569, 10),
             args,
         )
         assertEquals("Zariagi to Minna", s.routeTitle)
@@ -91,7 +91,7 @@ class SearchResultsViewModelTest {
         }
         val vm = vm()
         runCurrent()
-        assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null, 25), args)
+        assertEquals(listOf<Any?>("Abuja", "Lokoja", "2026-12-21", 2, null, null, null, null, 10), args)
     }
 
     @Test
