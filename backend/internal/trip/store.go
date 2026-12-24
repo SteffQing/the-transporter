@@ -143,10 +143,8 @@ func (s *store) searchCandidates(ctx context.Context, from, to time.Time) ([]Tri
 	if err != nil {
 		return nil, err
 	}
-	for i := range trips {
-		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
-			return nil, err
-		}
+	if err := s.fillStops(ctx, s.pool, tripPtrs(trips)); err != nil {
+		return nil, err
 	}
 	return trips, nil
 }
@@ -178,10 +176,8 @@ func (s *store) nearbyCandidates(ctx context.Context, userID string, from, to ti
 	if err != nil {
 		return nil, err
 	}
-	for i := range trips {
-		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
-			return nil, err
-		}
+	if err := s.fillStops(ctx, s.pool, tripPtrs(trips)); err != nil {
+		return nil, err
 	}
 	return trips, nil
 }
@@ -239,10 +235,8 @@ func (s *store) driverTrips(ctx context.Context, driverID string) ([]Trip, error
 	if err != nil {
 		return nil, err
 	}
-	for i := range trips {
-		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i]); err != nil {
-			return nil, err
-		}
+	if err := s.fillStops(ctx, s.pool, tripPtrs(trips)); err != nil {
+		return nil, err
 	}
 	return trips, nil
 }
@@ -548,10 +542,12 @@ func (s *store) adminTrips(ctx context.Context, q listing.Query) ([]AdminTrip, *
 		return nil, nil, err
 	}
 	trips, next := listing.Cut(trips, func(t AdminTrip) listing.Cursor { return listing.Cursor{At: t.DepartureAt, ID: t.ID} })
+	ptrs := make([]*Trip, len(trips))
 	for i := range trips {
-		if trips[i].Stops, err = s.stops(ctx, s.pool, trips[i].Trip); err != nil {
-			return nil, nil, err
-		}
+		ptrs[i] = &trips[i].Trip
+	}
+	if err := s.fillStops(ctx, s.pool, ptrs); err != nil {
+		return nil, nil, err
 	}
 	return trips, next, nil
 }

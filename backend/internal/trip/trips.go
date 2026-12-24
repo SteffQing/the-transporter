@@ -459,7 +459,10 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 	}
 	now := time.Now()
 	out := make([]Result, 0, len(trips))
-	cards := map[string]DriverCard{}
+	heldBy, cards, err := s.store.seatsAndCards(ctx, trips)
+	if err != nil {
+		return nil, err
+	}
 	for i := range trips {
 		t := &trips[i]
 		if t.DriverID == q.PassengerID {
@@ -472,10 +475,7 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 		if !ok {
 			continue
 		}
-		holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
-		if err != nil {
-			return nil, err
-		}
+		holds := heldBy[t.ID]
 		card, ok := cards[t.DriverID]
 		if !ok {
 			if card, err = s.store.driverCard(ctx, t.DriverID); err != nil {
@@ -554,7 +554,10 @@ func (s *Service) Nearby(ctx context.Context, passengerID string, q NearbyQuery)
 	}
 
 	out := make([]NearbyResult, 0, q.Limit)
-	cards := make(map[string]DriverCard)
+	heldBy, cards, err := s.store.seatsAndCards(ctx, trips)
+	if err != nil {
+		return nil, err
+	}
 	for i := range trips {
 		t := &trips[i]
 		if t.route == nil {
@@ -570,10 +573,7 @@ func (s *Service) Nearby(ctx context.Context, passengerID string, q NearbyQuery)
 		if off > float64(q.RadiusKm)*1000 {
 			continue
 		}
-		holds, err := s.store.heldSeats(ctx, s.pool, t.ID)
-		if err != nil {
-			return nil, err
-		}
+		holds := heldBy[t.ID]
 		seatsLeft := seatsFree(t.SeatsTotal, holds, 0, t.TotalDistanceM)
 		if seatsLeft == 0 {
 			continue
@@ -779,20 +779,18 @@ func (s *Service) DriverTrips(ctx context.Context, driverID string) ([]DriverTri
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]string, len(trips))
+	for i, t := range trips {
+		ids[i] = t.ID
+	}
+	counts, err := s.store.seatCounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]DriverTrip, len(trips))
 	for i, t := range trips {
-		out[i].Trip = t
-		bs, err := s.store.tripBookings(ctx, s.pool, t.ID, Pending, Confirmed)
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range bs {
-			if b.Status == Pending {
-				out[i].Pending++
-			} else {
-				out[i].SeatsConfirmed += b.Seats
-			}
-		}
+		c := counts[t.ID]
+		out[i] = DriverTrip{Trip: t, Pending: c.pending, SeatsConfirmed: c.confirmed}
 	}
 	return out, nil
 }

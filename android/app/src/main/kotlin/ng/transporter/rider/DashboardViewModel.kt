@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -330,9 +333,12 @@ class DashboardViewModel @Inject constructor(
         val showing = _state.value.role.isNotEmpty() || showSaved()
         _state.update { it.copy(loading = !showing, error = null) }
         runCatching {
-            val me = fresh(Saved.ME, User.serializer()) { api.me() }
-            val bookings = fresh(Saved.BOOKINGS, BookingsResponse.serializer()) { api.bookings() }.bookings
-            me to bookings
+            // Both at once: each is a round trip to the server.
+            coroutineScope {
+                val me = async { fresh(Saved.ME, User.serializer()) { api.me() } }
+                val bookings = async { fresh(Saved.BOOKINGS, BookingsResponse.serializer()) { api.bookings() }.bookings }
+                me.await() to bookings.await()
+            }
         }.onSuccess { (me, bookings) ->
             showAccount(me, bookings)
             loadMoney()
@@ -446,8 +452,13 @@ class DashboardViewModel @Inject constructor(
             _state.update { it.copy(driverTrips = trips) }
             val upcoming = _state.value.upcomingTrip
             val asked = trips.filter { it.status == "published" && it.pendingRequests > 0 && it.id != upcoming?.id }
-            val riders = upcoming?.let { api.driverTripBookings(it.id).bookings }.orEmpty()
-            val pending = (riders + asked.flatMap { api.driverTripBookings(it.id).bookings }).filter { it.status == "pending" }
+            // Every trip's riders at once, not one trip after another.
+            val (riders, others) = coroutineScope {
+                val mine = async { upcoming?.let { api.driverTripBookings(it.id).bookings }.orEmpty() }
+                val rest = asked.map { t -> async { api.driverTripBookings(t.id).bookings } }
+                mine.await() to rest.awaitAll().flatten()
+            }
+            val pending = (riders + others).filter { it.status == "pending" }
             _state.update { it.copy(requests = it.requests.copy(loading = false, pending = pending, riders = riders)) }
             cache.put(Saved.REQUESTS, SavedRequests.serializer(), SavedRequests(trips, pending, riders))
         } catch (e: CancellationException) {

@@ -11,6 +11,8 @@ import ng.transporter.onboarding.YourCarScreen
 import ng.transporter.onboarding.YourCarViewModel
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
+import ng.transporter.testing.MemoryResponseCache
+import ng.transporter.rider.Saved
 import ng.transporter.network.VerificationStatus
 import ng.transporter.rider.PaperStatus
 import ng.transporter.testing.testCheck
@@ -43,8 +45,8 @@ class VehicleTest {
     private fun waitForText(text: String) =
         compose.waitUntil(4_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
-    private fun show(): VehicleViewModel {
-        val vm = VehicleViewModel(api)
+    private fun show(cache: MemoryResponseCache? = null): VehicleViewModel {
+        val vm = if (cache == null) VehicleViewModel(api) else VehicleViewModel(api, cache)
         compose.setContent { TransporterTheme { VehicleScreen({}, { added++ }, vm = vm) } }
         return vm
     }
@@ -180,5 +182,30 @@ class VehicleTest {
         assertEquals("ABC123, 1 seat", vehicleFacts(corolla.copy(seats = 1)))
         assertTrue(hasVehicle(corolla))
         assertFalse(hasVehicle(corolla.copy(plateNumber = "")))
+    }
+
+    @Test
+    fun theSavedVehicle_showsAtOnce_whileItChecks() {
+        val cache = MemoryResponseCache()
+        kotlinx.coroutines.runBlocking { cache.put(Saved.DRIVER, DriverMe.serializer(), DriverMe(corolla)) }
+        val answer = kotlinx.coroutines.CompletableDeferred<DriverMe>()
+        api.onDriverMe = { answer.await() }
+        val vm = VehicleViewModel(api, cache)
+        compose.setContent { TransporterTheme { VehicleScreen({}, { added++ }, vm = vm) } }
+        waitForText("Silver Toyota Corolla")
+        answer.complete(DriverMe(corolla.copy(vehicleColor = "Black")))
+        waitForText("Black Toyota Corolla")
+    }
+
+    @Test
+    fun deleting_forgetsTheSavedVehicle() {
+        val cache = MemoryResponseCache()
+        val vm = show(cache)
+        waitForText("Silver Toyota Corolla")
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Delete it").performClick()
+        compose.waitUntil(4_000) { vm.state.value.vehicle == null }
+        val saved = kotlinx.coroutines.runBlocking { cache.get(Saved.DRIVER, DriverMe.serializer()) }
+        assertFalse(hasVehicle(saved!!.driver))
     }
 }

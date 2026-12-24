@@ -692,15 +692,31 @@ func (s *Service) passengerViews(ctx context.Context, viewerID string, bs []Book
 	if err != nil {
 		return nil, err
 	}
+	tripIDs := make([]string, len(bs))
+	for i, b := range bs {
+		tripIDs[i] = b.TripID
+	}
+	trips, err := s.store.tripsByID(ctx, tripIDs)
+	if err != nil {
+		return nil, err
+	}
+	driverIDs := make([]string, 0, len(trips))
+	for _, t := range trips {
+		driverIDs = append(driverIDs, t.DriverID)
+	}
+	cards, err := s.store.driverCards(ctx, driverIDs)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]PassengerBooking, 0, len(bs))
 	for _, b := range bs {
-		t, err := s.store.getTrip(ctx, s.pool, b.TripID, false)
-		if err != nil {
-			return nil, err
+		t, ok := trips[b.TripID]
+		if !ok {
+			return nil, httpx.NotFound("trip not found")
 		}
-		card, err := s.store.driverCard(ctx, t.DriverID)
-		if err != nil {
-			return nil, err
+		card, ok := cards[t.DriverID]
+		if !ok {
+			return nil, pgx.ErrNoRows // as driverCard did for a driver with no drivers row
 		}
 		rates, err := s.ratesFor(ctx, s.pool, b)
 		if err != nil {
@@ -803,12 +819,18 @@ func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, erro
 	if err != nil {
 		return nil, err
 	}
+	passengerIDs := make([]string, len(bs))
+	for i, b := range bs {
+		passengerIDs[i] = b.PassengerID
+	}
+	cards, err := s.store.passengerCards(ctx, passengerIDs)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]RequestView, 0, len(bs))
 	for _, b := range bs {
-		name, rating, verified, err := s.store.passengerCard(ctx, b.PassengerID)
-		if err != nil {
-			return nil, err
-		}
+		c := cards[b.PassengerID]
+		name, rating, verified := c.name, c.rating, c.verified
 		b.BoardingCode = "" // the passenger shows it at pickup; the driver can't look it up
 		v := RequestView{Booking: b, PassengerName: name, PassengerRating: rating, PassengerVerified: verified,
 			Board:  bookingStop(t, b.BoardM, b.BoardName, b.BoardLat, b.BoardLng, b.BoardAt),
