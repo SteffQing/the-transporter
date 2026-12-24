@@ -219,17 +219,6 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun photoChanged_showsTheNewPhotoAtOnce() = runTest(dispatcher) {
-        api.onMe = { User("u1", "t@example.com", null, "Tunde A", "rider") }
-        val vm = vm()
-        runCurrent()
-        vm.photoChanged("p1")
-        assertEquals("p1", vm.state.value.photo)
-        vm.photoChanged(null)
-        assertNull(vm.state.value.photo)
-    }
-
-    @Test
     fun load_failure_showsTheMessage_andStopsLoading() = runTest(dispatcher) {
         api.onMe = { throw IOException("offline") }
         val vm = vm()

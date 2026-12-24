@@ -50,9 +50,10 @@ import ng.transporter.account.EmergencyNumbersScreen
 import ng.transporter.account.NotificationsScreen
 import ng.transporter.account.PasskeysScreen
 import ng.transporter.account.PaymentScreen
-import ng.transporter.account.PhotoViewModel
 import ng.transporter.account.SafetyScreen
 import ng.transporter.account.SettingsScreen
+import ng.transporter.account.VehiclesScreen
+import ng.transporter.account.VehiclesViewModel
 import ng.transporter.account.SupportScreen
 import ng.transporter.account.SupportViewModel
 import ng.transporter.account.TrustedContactsScreen
@@ -355,7 +356,6 @@ private fun AppNavHost(
             }
             // A driver with a trip out there is waiting for requests.
             if (home.driverTrips.any { it.status == "published" }) AskToNotify()
-            val photoVm: PhotoViewModel = hiltViewModel()
             DashboardScreen(
                 // Someone whose ID is already verified isn't asked for it again.
                 onDrive = { nav.navigate(Routes.becomeDriver(vm.state.value.idStatus == PaperStatus.DONE)) },
@@ -386,7 +386,6 @@ private fun AppNavHost(
                 onOpenRoute = { nav.navigate(it) },
                 joined = joined,
                 vm = vm,
-                photo = photoVm,
             )
         }
         composable(
@@ -579,11 +578,22 @@ private fun AppNavHost(
         composable(Routes.ACCOUNT_VEHICLE) {
             val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
             val back: () -> Unit = {
-                dashboardVm.load() // the car may have changed
+                dashboardVm.load() // the first vehicle may have changed
                 nav.popBackStack()
             }
             BackHandler(onBack = back)
-            YourCarScreen(onDone = back, editing = true, onBack = back)
+            VehiclesScreen(onBack = back, onAdd = { nav.navigate(Routes.ACCOUNT_VEHICLE_ADD) })
+        }
+        composable(Routes.ACCOUNT_VEHICLE_ADD) {
+            val vehiclesVm: VehiclesViewModel = hiltViewModel(nav.getBackStackEntry(Routes.ACCOUNT_VEHICLE))
+            YourCarScreen(
+                onDone = {
+                    vehiclesVm.load()
+                    nav.popBackStack()
+                },
+                adding = true,
+                onBack = { nav.popBackStack() },
+            )
         }
         composable(Routes.DRIVER_NIN) { NinScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.DRIVER_LICENCE) { LicenceScreen(onBack = { nav.popBackStack() }) }

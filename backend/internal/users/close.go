@@ -58,6 +58,7 @@ func (h *Handler) closeAccount(w http.ResponseWriter, r *http.Request) error {
 			`DELETE FROM bank_accounts WHERE user_id = $1`,
 			`DELETE FROM checks WHERE user_id = $1`,
 			`DELETE FROM restrictions WHERE user_id = $1`,
+			`DELETE FROM vehicles WHERE driver_id = $1`,
 			// What they agreed to and when stays as proof; where they were doesn't.
 			`UPDATE consents SET ip = '', user_agent = '' WHERE user_id = $1`,
 			// Past riders' bookings still need this row to load.

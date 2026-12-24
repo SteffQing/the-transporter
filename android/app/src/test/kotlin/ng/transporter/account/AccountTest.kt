@@ -20,7 +20,6 @@ import ng.transporter.network.UpdateMeBody
 import ng.transporter.network.VerificationStatus
 import ng.transporter.onboarding.Routes
 import ng.transporter.papers.FakePaperFiles
-import ng.transporter.push.PushRegistrar
 import ng.transporter.testing.FakePasskeys
 import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
@@ -59,7 +58,7 @@ class AccountTest {
     private fun waitForNoText(text: String) =
         compose.waitUntil(4_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
 
-    private fun settingsVm() = SettingsViewModel(api, PushRegistrar.None, sessions, contacts)
+    private fun settingsVm() = SettingsViewModel(api, sessions, contacts)
 
     @Test
     fun details_sendOnlyWhatChanged() {
@@ -97,7 +96,7 @@ class AccountTest {
     }
 
     @Test
-    fun aPhoto_isChangedFromThePicture_withoutLosingWhatTheyTyped() {
+    fun aPickedPhoto_waitsForSave_withWhatTheyTyped() {
         val vm = AccountDetailsViewModel(api, files)
         compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
         waitForText("Save")
@@ -106,12 +105,52 @@ class AccountTest {
         waitForText("Choose a photo")
         compose.onNodeWithText("Remove photo").assertDoesNotExist()
         compose.runOnIdle { vm.setPhone("08039999999"); vm.setPhoto(Uri.parse("content://photos/1")) }
-        waitForText("Remove photo")
+        // The sheet closes once the photo is ready, and nothing is sent yet.
+        waitForNoText("Choose a photo")
+        waitForText("Tap Save to keep this photo.")
+        assertEquals(0, api.photoUploads)
+        assertEquals(null, vm.state.value.saved?.photo)
+        assertTrue(vm.state.value.hasPhoto)
         assertEquals("08039999999", vm.state.value.phone)
+
+        compose.onNodeWithText("Save").performClick()
+        waitForText("Saved.")
+        assertEquals(1, api.photoUploads)
         assertEquals("p1", vm.state.value.saved?.photo)
+        assertEquals(null, vm.state.value.pendingPhoto)
+        assertTrue(FACE_SCOPE in files.cleared)
+    }
+
+    @Test
+    fun removingAPhoto_alsoWaitsForSave() {
+        api.onMe = { User("u1", "ada@example.com", "+2348031234567", "Ada Obi", "rider", photo = "p1") }
+        val vm = AccountDetailsViewModel(api, files)
+        compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
+        waitForText("Save")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Change profile photo").performClick()
+        waitForText("Remove photo")
         compose.onNodeWithText("Remove photo").performClick()
         waitForNoText("Remove photo")
+        assertEquals(PhotoChange.Remove, vm.state.value.pendingPhoto)
+        assertFalse(vm.state.value.hasPhoto)
+        assertEquals(0, api.photoRemovals)
+        compose.onNodeWithText("Save").performClick()
+        waitForText("Saved.")
+        assertEquals(1, api.photoRemovals)
         assertEquals(null, vm.state.value.saved?.photo)
+    }
+
+    @Test
+    fun removingAPhotoThatWasNeverSaved_justDropsIt() {
+        val vm = AccountDetailsViewModel(api, files)
+        compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
+        waitForText("Save")
+        compose.runOnIdle { vm.setPhoto(Uri.parse("content://photos/1")) }
+        compose.waitUntil(4_000) { vm.state.value.pendingPhoto != null }
+        compose.runOnIdle { vm.removePhoto() }
+        assertEquals(null, vm.state.value.pendingPhoto)
+        assertFalse(vm.state.value.canSave)
     }
 
     @Test
@@ -230,12 +269,16 @@ class AccountTest {
     }
 
     @Test
-    fun theTestNotification_saysWhatToDoNext() {
-        val vm = settingsVm()
-        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, {}, vm) } }
-        waitForText("Send a test notification")
-        compose.onNodeWithText("Send a test notification").performScrollTo().performClick()
-        waitForText("On its way. Leave the app now: it should show in about 5 seconds.")
+    fun settings_haveTheAccountRowsTogether_andYourDataLast() {
+        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, {}, settingsVm()) } }
+        waitForText("ada@example.com")
+        listOf("Signing in", "On this phone", "Send a test notification").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+        // One Account group holds email, passkeys and notifications; Your data comes after it.
+        assertTrue(top("Account") < top("Email address"))
+        assertTrue(top("Notifications") < top("Your data"))
+        assertTrue(top("Your data") < top("Privacy"))
+        assertTrue(top("Privacy") < top("Delete my account"))
     }
 
     @Test

@@ -456,9 +456,6 @@ class DashboardViewModel @Inject constructor(
 
     fun hopped() = _state.update { it.copy(hop = false) }
 
-    /** A new profile photo was saved (or removed): Profile shows it at once. */
-    fun photoChanged(photo: String?) = _state.update { it.copy(photo = photo) }
-
     /** Only the next 30 days (today through today + 29) can be searched. */
     fun selectDate(date: LocalDate, today: LocalDate = LocalDate.now()) {
         if (date !in searchWindow(today)) return

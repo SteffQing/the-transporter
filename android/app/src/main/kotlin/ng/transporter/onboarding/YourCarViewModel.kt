@@ -3,7 +3,6 @@ package ng.transporter.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,12 +24,10 @@ data class YourCarState(
     val type: VehicleType = VehicleType.CAR,
     val seats: Int = VehicleType.CAR.maxSeats,
     val loading: Boolean = false,
-    /** The driver's current car is being fetched to edit. */
-    val prefilling: Boolean = false,
     val error: String? = null,
 ) {
     val canContinue: Boolean
-        get() = !loading && !prefilling && make.isNotBlank() && model.isNotBlank() && plate.isNotBlank()
+        get() = !loading && make.isNotBlank() && model.isNotBlank() && plate.isNotBlank()
 }
 
 @HiltViewModel
@@ -53,49 +50,28 @@ class YourCarViewModel @Inject constructor(
     fun onType(type: VehicleType) = _state.update { if (it.type == type) it else it.copy(type = type, seats = type.maxSeats, error = null) }
 
     /**
-     * For a driver who is changing their car: fills the form from GET /v1/driver/me.
-     * Sending it again is POST /v1/driver/apply, which updates the same car.
+     * Signing up: POST /v1/driver/apply, then refresh the session so the token says "driver".
+     * [adding] a vehicle to a driver's list: POST /v1/driver/vehicles. Vehicles are never edited.
      */
-    fun prefill() {
-        if (_state.value.prefilling) return
-        _state.update { it.copy(prefilling = true, error = null) }
-        viewModelScope.launch {
-            try {
-                val d = api.driverMe().driver
-                val type = VehicleType.entries.firstOrNull { it.key == d.vehicleType } ?: VehicleType.CAR
-                _state.update {
-                    it.copy(
-                        make = d.vehicleMake, model = d.vehicleModel, color = d.vehicleColor, plate = d.plateNumber.uppercase(),
-                        type = type, seats = d.seats.coerceIn(1, type.maxSeats),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.userMessage()) }
-            } finally {
-                _state.update { it.copy(prefilling = false) }
-            }
-        }
-    }
-
-    /** POST /v1/driver/apply, then refresh the session so the token says "driver". */
-    fun submit() = viewModelScope.launch {
+    fun submit(adding: Boolean = false) = viewModelScope.launch {
         val s = _state.value
         if (!s.canContinue) return@launch
         _state.update { it.copy(loading = true, error = null) }
+        val body = ApplyBody(
+            vehicleMake = s.make.trim(),
+            vehicleModel = s.model.trim(),
+            vehicleColor = s.color.trim(),
+            plateNumber = s.plate.trim().uppercase(),
+            seats = s.seats,
+            vehicleType = s.type.key,
+        )
         runCatching {
-            api.applyAsDriver(
-                ApplyBody(
-                    vehicleMake = s.make.trim(),
-                    vehicleModel = s.model.trim(),
-                    vehicleColor = s.color.trim(),
-                    plateNumber = s.plate.trim().uppercase(),
-                    seats = s.seats,
-                    vehicleType = s.type.key,
-                ),
-            )
-            sessions.current()?.let { sessions.save(api.refresh(RefreshBody(it.refreshToken))) }
+            if (adding) {
+                api.addVehicle(body)
+            } else {
+                api.applyAsDriver(body)
+                sessions.current()?.let { sessions.save(api.refresh(RefreshBody(it.refreshToken))) }
+            }
         }
             .onSuccess { _done.trySend(Unit) }
             .onFailure { e -> _state.update { it.copy(error = e.userMessage()) } }

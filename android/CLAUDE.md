@@ -83,13 +83,13 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
     driver/       DriverTripScreen/ViewModel (on the road), publish and requests screens,
                   LocationService (foreground GPS); DriverHomeScreen is an old placeholder
     account/      Pages opened from Profile: Your details, Payment, Settings (grouped list) with its
-                  own Email and Passkeys pages, Support and Safety (grouped rows, FAQ accordions),
-                  trusted contacts, notifications; PhotoSheet/PhotoViewModel (profile photo)
+                  own Email and Passkeys pages, Your vehicles (a list: add or delete, never edit), Support and Safety (grouped rows, FAQ accordions),
+                  trusted contacts, notifications; PhotoSheet (profile photo, saved with Your details)
     model/        @Serializable data classes matching docs/api.md
     network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
     ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput,
                   BackButton), ListGroup.kt (GroupTitle, ListGroup, GroupRow, ExpandableRow/FaqRow:
-                  rows inside one rounded surface, accordions), Road.kt (the road behind every sign-up step), Logo.kt, Tokens.kt
+                  rows inside one rounded surface, accordions), Markdown.kt (legal texts from the API), Road.kt (the road behind every sign-up step), Logo.kt, Tokens.kt
                   (generated — never edit by hand), Skeleton.kt (shimmer blocks),
                   TransporterMap.kt (MapLibre, OpenFreeMap Positron style, default
                   attribution/logo off, manual OSM attribution label), GoogleTransporterMap.kt,

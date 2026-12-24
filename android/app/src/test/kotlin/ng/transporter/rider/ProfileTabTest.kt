@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import ng.transporter.account.PhotoActions
+import ng.transporter.account.PhotoSheet
 import ng.transporter.network.Impact
 import ng.transporter.onboarding.Routes
 import ng.transporter.ui.TransporterTheme
@@ -26,6 +27,7 @@ class ProfileTabTest {
     private val opened = mutableListOf<String>()
     private var becameDriver = 0
     private var removed = 0
+    private var sheetClosed = 0
 
     private fun render(
         role: String,
@@ -36,17 +38,14 @@ class ProfileTabTest {
         driverStatus: String? = null,
         vehicleLine: String = "",
         photo: String? = null,
-        photoBusy: Boolean = false,
-        photoError: String? = null,
     ) {
         val state = DashboardState(
             loading = false, userName = "Tunde Adeyemi", userEmail = "tunde@example.com", userPhone = "+2348030000000",
             role = role, papers = papers, readyKobo = ready, riderId = riderId, impact = impact,
             driverStatus = driverStatus, vehicleLine = vehicleLine, photo = photo,
         )
-        val actions = PhotoActions(busy = photoBusy, error = photoError, onRemove = { removed++ })
         compose.setContent {
-            TransporterTheme { ProfileTab(state, onBecomeDriver = { becameDriver++ }, onOpenRoute = { opened += it }, photo = actions) }
+            TransporterTheme { ProfileTab(state, onBecomeDriver = { becameDriver++ }, onOpenRoute = { opened += it }) }
         }
     }
 
@@ -55,7 +54,7 @@ class ProfileTabTest {
         render("rider")
         compose.onNodeWithText("Tunde Adeyemi").assertExists()
         compose.onNodeWithText("TA").assertExists()
-        compose.onNodeWithContentDescription("Change profile photo").assertExists()
+        compose.onNodeWithContentDescription("Change profile photo").assertDoesNotExist()
         compose.onNodeWithText("tunde@example.com").assertDoesNotExist()
         compose.onNodeWithText("+2348030000000").assertDoesNotExist()
     }
@@ -73,7 +72,7 @@ class ProfileTabTest {
             opened,
         )
         compose.onNodeWithText("Driver's licence").assertDoesNotExist()
-        compose.onNodeWithText("Your vehicle").assertDoesNotExist()
+        compose.onNodeWithText("Your vehicles").assertDoesNotExist()
         compose.onNodeWithText("Become a driver").performScrollTo().performClick()
         assertEquals(1, becameDriver)
     }
@@ -107,20 +106,20 @@ class ProfileTabTest {
     }
 
     @Test
-    fun aDriver_hasTheirVehicleAndEarnings() {
+    fun aDriver_seesTheirFirstVehicle_andNoEarningsRow() {
         render("driver", vehicleLine = "Toyota Corolla, ABC123AA, 4 seats", ready = 1_250_000)
         compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats").performScrollTo().assertExists()
-        compose.onNodeWithText("Your vehicle").performScrollTo().performClick()
-        compose.onNodeWithText("Earnings and payouts").performScrollTo().performClick()
-        assertEquals(listOf(Routes.ACCOUNT_VEHICLE, Routes.MONEY_HISTORY), opened)
-        // The same money is offered on the Payment row too, so it shows twice.
-        compose.onAllReady("₦12,500 ready to withdraw", 2)
+        compose.onNodeWithText("Your vehicles").performScrollTo().performClick()
+        assertEquals(listOf(Routes.ACCOUNT_VEHICLE), opened)
+        compose.onNodeWithText("Earnings and payouts").assertDoesNotExist()
+        // The money is on the Payment row only.
+        compose.onAllReady("₦12,500 ready to withdraw", 1)
     }
 
     @Test
     fun aDriverWithoutACarOnRecord_isAskedToAddOne() {
         render("driver")
-        compose.onNodeWithText("Make, model, plate and seats").performScrollTo().assertExists()
+        compose.onNodeWithText("Add the vehicle you drive").performScrollTo().assertExists()
     }
 
     @Test
@@ -131,10 +130,10 @@ class ProfileTabTest {
     }
 
     @Test
-    fun anApprovedDriver_isToldTheyCanPublish() {
+    fun anApprovedDriver_hasTheBadge_butNoStatusRow() {
         render("driver", driverStatus = "approved")
         compose.onNodeWithText("Driver approved").assertExists()
-        compose.onNodeWithText("Approved, you can publish trips").performScrollTo().assertExists()
+        compose.onNodeWithText("Approved, you can publish trips").assertDoesNotExist()
     }
 
     @Test
@@ -150,7 +149,7 @@ class ProfileTabTest {
         render("driver")
         compose.onNodeWithText("Driver pending").assertDoesNotExist()
         compose.onNodeWithText("Waiting for approval").assertDoesNotExist()
-        compose.onNodeWithText("Your vehicle").performScrollTo().assertExists()
+        compose.onNodeWithText("Your vehicles").performScrollTo().assertExists()
     }
 
     @Test
@@ -199,36 +198,50 @@ class ProfileTabTest {
     }
 
     @Test
-    fun tappingThePicture_opensThePhotoSheet_withNoRemoveUntilThereIsAPhoto() {
-        render("rider")
-        compose.onNodeWithContentDescription("Change profile photo").performClick()
+    fun thePicture_isOnlyShown_itChangesOnYourDetails() {
+        render("rider", photo = "p1")
+        compose.onNodeWithContentDescription("Change profile photo").assertDoesNotExist()
+        compose.onNodeWithText("TA").performClick()
+        compose.onNodeWithText("Choose a photo").assertDoesNotExist()
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    // The photo sheet itself, as Your details uses it.
+
+    private fun sheet(hasPhoto: Boolean, busy: Boolean = false, error: String? = null) {
+        val actions = PhotoActions(busy = busy, error = error, onRemove = { removed++ })
+        compose.setContent { TransporterTheme { PhotoSheet(hasPhoto = hasPhoto, photo = actions, onClose = { sheetClosed++ }) } }
+    }
+
+    @Test
+    fun theSheet_hasNoRemoveUntilThereIsAPhoto() {
+        sheet(hasPhoto = false)
         compose.onNodeWithText("Choose a photo").assertExists()
         compose.onNodeWithText("Remove photo").assertDoesNotExist()
     }
 
     @Test
-    fun withAPhoto_theSheetCanRemoveIt() {
-        render("rider", photo = "p1")
-        compose.onNodeWithContentDescription("Change profile photo").performClick()
+    fun withAPhoto_theSheetCanRemoveIt_andCloses() {
+        sheet(hasPhoto = true)
         compose.onNodeWithText("Remove photo").performClick()
         assertEquals(1, removed)
+        assertEquals(1, sheetClosed)
     }
 
     @Test
-    fun whileThePhotoUploads_theSheetShowsProgress_andCantBeUsedTwice() {
-        render("rider", photo = "p1", photoBusy = true)
-        compose.onNodeWithContentDescription("Change profile photo").performClick()
-        compose.onNodeWithText("Saving your photo").assertExists()
+    fun whileAPickedPhotoIsMadeReady_theSheetShowsProgress_andCantBeUsedTwice() {
+        sheet(hasPhoto = true, busy = true)
+        compose.onNodeWithText("Getting your photo ready").assertExists()
         compose.onNodeWithText("Choose a photo").assertIsNotEnabled()
         compose.onNodeWithText("Remove photo").assertIsNotEnabled()
     }
 
     @Test
     fun aPhotoProblem_staysInTheSheet() {
-        render("rider", photoError = "That file is over 5 MB. Choose a smaller one.")
-        compose.onNodeWithContentDescription("Change profile photo").performClick()
+        sheet(hasPhoto = false, error = "That file is over 5 MB. Choose a smaller one.")
         compose.onNodeWithText("That file is over 5 MB. Choose a smaller one.").assertExists()
     }
+
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllReady(text: String, count: Int) {
         assertEquals(count, onAllNodesWithText(text).fetchSemanticsNodes().size)

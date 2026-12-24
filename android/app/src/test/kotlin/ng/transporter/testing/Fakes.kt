@@ -40,6 +40,9 @@ import ng.transporter.model.TripStatus
 import ng.transporter.model.TripDetail
 import ng.transporter.model.TripView
 import ng.transporter.model.User
+import ng.transporter.model.Vehicle
+import ng.transporter.model.VehicleResponse
+import ng.transporter.model.VehiclesResponse
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.model.WithdrawResponse
@@ -323,6 +326,13 @@ class FakeTransporterApi : TransporterApi {
     var onReportNoShow: suspend (String) -> Unit = {}
     var onApplyAsDriver: suspend (ApplyBody) -> Unit = {}
     var onDriverMe: suspend () -> DriverMe = { testDriverMe() }
+    /** The driver's vehicles; add and delete change this list. */
+    val vehicles = mutableListOf<Vehicle>()
+    var onVehicles: suspend () -> List<Vehicle> = { vehicles.toList() }
+    var onAddVehicle: suspend (ApplyBody) -> Vehicle = { b ->
+        Vehicle("v${vehicles.size + 1}", b.vehicleMake, b.vehicleModel, b.vehicleColor, b.plateNumber, b.seats, b.vehicleType).also { vehicles += it }
+    }
+    var onDeleteVehicle: suspend (String) -> Unit = { id -> vehicles.removeAll { it.id == id } }
     var onGoOnline: suspend (LatLngBody) -> Unit = {}
     var onGoOffline: suspend () -> Unit = {}
     var onSubmitNin: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "nin") }
@@ -399,8 +409,10 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun support(): SupportContacts = onSupport()
     var onDeleteAccount: suspend () -> Response<Unit> = { Response.success(Unit) }
     override suspend fun deleteAccount(): Response<Unit> = onDeleteAccount()
-    override suspend fun setPhoto(photo: MultipartBody.Part): User = onMe().copy(photo = "p1")
-    override suspend fun removePhoto(): User = onMe().copy(photo = null)
+    var photoUploads = 0
+    var photoRemovals = 0
+    override suspend fun setPhoto(photo: MultipartBody.Part): User { photoUploads++; return onMe().copy(photo = "p1") }
+    override suspend fun removePhoto(): User { photoRemovals++; return onMe().copy(photo = null) }
     override suspend fun photo(name: String): ResponseBody = throw java.io.IOException("no photos in tests")
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
@@ -422,6 +434,9 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun completeTrip(id: String): DriverPublishedTrip = onCompleteTrip(id)
     override suspend fun applyAsDriver(body: ApplyBody) = onApplyAsDriver(body)
     override suspend fun driverMe(): DriverMe = onDriverMe()
+    override suspend fun vehicles() = VehiclesResponse(onVehicles())
+    override suspend fun addVehicle(body: ApplyBody) = VehicleResponse(onAddVehicle(body))
+    override suspend fun deleteVehicle(id: String): Response<Unit> { onDeleteVehicle(id); return Response.success(Unit) }
     override suspend fun goOnline(body: LatLngBody) = onGoOnline(body)
     override suspend fun goOffline() = onGoOffline()
     override suspend fun verification(): VerificationStatus = onVerification()

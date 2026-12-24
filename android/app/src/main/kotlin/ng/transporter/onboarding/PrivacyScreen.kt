@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
 import ng.transporter.ui.BackButton
 import ng.transporter.ui.ErrorText
+import ng.transporter.ui.MarkdownText
 import ng.transporter.ui.PrimaryButton
 import ng.transporter.ui.ScreenColumn
 import ng.transporter.ui.TColor
@@ -67,10 +69,9 @@ fun PrivacyScreen(onBack: () -> Unit, vm: PrivacyViewModel = hiltViewModel()) {
             ErrorText(s.error)
             if (!s.loading && s.error != null) PrimaryButton("Try again", vm::load)
         } else {
-            Text(
+            MarkdownText(
                 s.document?.text.orEmpty(),
-                style = TText.body,
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = TSpace.lg),
             )
         }
     }

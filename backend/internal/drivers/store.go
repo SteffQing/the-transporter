@@ -55,21 +55,28 @@ func (s *Store) Get(ctx context.Context, userID string) (Driver, error) {
 	return d, err
 }
 
-// Apply creates or updates a pending driver profile and marks the user a driver.
+// Apply creates a pending driver profile, adds the vehicle to their list and
+// marks the user a driver. Applying again with a plate they have updates that
+// vehicle; a new plate adds one.
 func (s *Store) Apply(ctx context.Context, d Driver) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := restrict.CheckBlocked(ctx, tx, d.UserID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `INSERT INTO drivers (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, d.UserID); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO drivers (user_id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type)
+			INSERT INTO vehicles (driver_id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (user_id) DO UPDATE SET
+			ON CONFLICT (driver_id, plate_number) DO UPDATE SET
 				vehicle_make = EXCLUDED.vehicle_make, vehicle_model = EXCLUDED.vehicle_model,
-				vehicle_color = EXCLUDED.vehicle_color, plate_number = EXCLUDED.plate_number,
-				seats = EXCLUDED.seats, vehicle_type = EXCLUDED.vehicle_type`,
+				vehicle_color = EXCLUDED.vehicle_color, seats = EXCLUDED.seats, vehicle_type = EXCLUDED.vehicle_type`,
 			d.UserID, d.VehicleMake, d.VehicleModel, d.VehicleColor, d.PlateNumber, d.Seats, d.VehicleType)
 		if err != nil {
+			return err
+		}
+		if err := copyFirstVehicle(ctx, tx, d.UserID); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE users SET role = 'driver' WHERE id = $1`, d.UserID)

@@ -29,7 +29,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.model.formatNaira
 import ng.transporter.onboarding.Routes
-import ng.transporter.push.AskToNotify
 import ng.transporter.rider.SoftPanel
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.AppTextField
@@ -75,9 +74,13 @@ fun AccountDetailsScreen(onBack: () -> Unit, vm: AccountDetailsViewModel = hiltV
             when {
                 saved != null -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.md)) {
-                        PhotoAvatar(saved.photo, saved.fullName, { photoSheet = true })
+                        val pending = s.pendingPhoto
+                        PhotoAvatar(
+                            if (pending == PhotoChange.Remove) null else saved.photo, saved.fullName, { photoSheet = true },
+                            preview = (pending as? PhotoChange.New)?.preview,
+                        )
                         Text(
-                            "Tap your picture to add or change your photo. When you drive, riders see it so they know who is picking them up.",
+                            if (s.pendingPhoto != null) "Tap Save to keep this photo." else "Tap your picture to add or change your photo. When you drive, riders see it so they know who is picking them up.",
                             style = TText.caption, modifier = Modifier.weight(1f),
                         )
                     }
@@ -105,7 +108,7 @@ fun AccountDetailsScreen(onBack: () -> Unit, vm: AccountDetailsViewModel = hiltV
     }
     if (photoSheet && saved != null) {
         PhotoSheet(
-            hasPhoto = saved.photo != null,
+            hasPhoto = s.hasPhoto,
             photo = PhotoActions(s.photoBusy, s.error, vm::setPhoto, vm::removePhoto, vm::clearError),
             onClose = { photoSheet = false },
         )
@@ -144,7 +147,6 @@ fun SettingsScreen(
     vm: SettingsViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
-    var testing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     LaunchedEffect(s.deleted) { if (s.deleted) onDeleted() }
     ScreenColumn {
@@ -154,38 +156,19 @@ fun SettingsScreen(
             GroupTitle("Account")
             ListGroup {
                 GroupRow(AppIcon.Mail, "Email address", line = s.email ?: "The address you sign in with", onClick = onEmail)
-            }
-            GroupTitle("Signing in")
-            ListGroup {
                 GroupRow(AppIcon.Fingerprint, "Passkeys", line = "Sign in with your fingerprint, face or screen lock", onClick = onPasskeys)
-            }
-            GroupTitle("On this phone")
-            ListGroup {
                 GroupRow(AppIcon.Bell, "Notifications", line = "Choose what this phone shows", onClick = onNotifications)
-                GroupRow(
-                    AppIcon.Megaphone, "Send a test notification", line = "Check that this phone shows them",
-                    onClick = { if (!s.busy) { testing = true; vm.testNotification() } },
-                )
-            }
-            if (testing) AskToNotify()
-            if (s.testSent) {
-                Text(
-                    "On its way. Leave the app now: it should show in about 5 seconds.",
-                    style = TText.body.copy(color = TColor.leafInk), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
             }
             GroupTitle("Your data")
             ListGroup {
                 GroupRow(AppIcon.Document, "Privacy", line = "What we keep and why", onClick = onPrivacy)
-            }
-            ErrorText(s.error)
-            ListGroup(Modifier.padding(top = TSpace.xs)) {
                 GroupRow(
                     AppIcon.Close, "Delete my account", line = "Remove your details, photo and papers",
                     onClick = { if (!s.busy) deleting = true },
                     iconTint = TColor.danger, iconBackground = TColor.dangerTint, titleColor = TColor.danger,
                 )
             }
+            ErrorText(s.error)
         }
         SecondaryButton("Sign out", onSignOut)
     }

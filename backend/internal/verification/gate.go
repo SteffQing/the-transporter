@@ -76,8 +76,14 @@ func (g *Gate) CanPublish(ctx context.Context, userID string) error {
 	return nil
 }
 
+// VehicleSeats is the passenger seats of the vehicle trips use. A driver who
+// deleted all their vehicles has none, and must add one before publishing.
 func (g *Gate) VehicleSeats(ctx context.Context, driverID string) (int, error) {
 	var seats int
-	err := g.pool.QueryRow(ctx, `SELECT seats FROM drivers WHERE user_id = $1`, driverID).Scan(&seats)
+	var plate string
+	err := g.pool.QueryRow(ctx, `SELECT seats, plate_number FROM drivers WHERE user_id = $1`, driverID).Scan(&seats, &plate)
+	if err == nil && plate == "" {
+		return 0, notReady("vehicle_required", "add a vehicle before you publish a trip")
+	}
 	return seats, err
 }

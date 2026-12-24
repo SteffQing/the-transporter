@@ -37,9 +37,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import ng.transporter.account.PhotoActions
-import ng.transporter.account.PhotoAvatar
-import ng.transporter.account.PhotoSheet
+import ng.transporter.ui.Avatar
+import ng.transporter.ui.initialsOf
 import ng.transporter.model.formatNaira
 import ng.transporter.network.Impact
 import ng.transporter.onboarding.Routes
@@ -58,16 +57,14 @@ import java.util.Locale
 /**
  * Who they are, their money and settings, the same for everyone. Driving sits
  * below a thick break, because it is a second hat and not part of the account.
- * [photo] does the photo work; the picture on top opens its sheet.
+ * The photo is only shown here; it changes on Your details.
  */
 @Composable
 internal fun ProfileTab(
     s: DashboardState,
     onBecomeDriver: () -> Unit,
     onOpenRoute: (String) -> Unit,
-    photo: PhotoActions = PhotoActions(),
 ) {
-    var photoSheet by remember { mutableStateOf(false) }
     var co2Sheet by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -77,7 +74,7 @@ internal fun ProfileTab(
         verticalArrangement = Arrangement.spacedBy(TSpace.lg),
     ) {
         Column(Modifier.padding(horizontal = TSpace.screen), verticalArrangement = Arrangement.spacedBy(TSpace.md)) {
-            Person(s, onPhoto = { photoSheet = true }, onCo2 = { co2Sheet = true })
+            Person(s, onCo2 = { co2Sheet = true })
             s.idStatus?.takeIf { it != PaperStatus.DONE }?.let { IdCard(it) { onOpenRoute(Routes.DRIVER_IDENTITY) } }
             ListGroup {
                 GroupRow(AppIcon.Profile, "Your details", line = "Photo, name and phone", onClick = { onOpenRoute(Routes.ACCOUNT_DETAILS) })
@@ -91,7 +88,7 @@ internal fun ProfileTab(
                 GroupRow(AppIcon.Settings, "Settings", line = "Email, passkeys, notifications and privacy", onClick = { onOpenRoute(Routes.ACCOUNT_SETTINGS) })
             }
         }
-        Box(Modifier.fillMaxWidth().height(TSpace.sm).background(TColor.surface))
+        SectionBreak()
         Column(Modifier.padding(horizontal = TSpace.screen), verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
             Text("Driving", style = TText.lead.copy(fontWeight = TType.price.weight), modifier = Modifier.semantics { heading() })
             if (s.isDriver) DrivingGroup(s, onOpenRoute) else {
@@ -101,12 +98,11 @@ internal fun ProfileTab(
             }
         }
     }
-    if (photoSheet) PhotoSheet(hasPhoto = s.photo != null, photo = photo, onClose = { photoSheet = false })
     val impact = s.impact
     if (co2Sheet && impact != null) Co2Sheet(impact) { co2Sheet = false }
 }
 
-/** A driver's own things: where they stand, the car, the papers and the money. */
+/** A driver's own things: a problem with their account, the vehicles and the papers. */
 @Composable
 private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
     fun status(kind: Paper.Kind, otherwise: String) = s.papers?.firstOrNull { it.kind == kind }?.words(otherwise) ?: otherwise
@@ -116,10 +112,6 @@ private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
                 AppIcon.Clock, "Waiting for approval",
                 iconTint = TColor.noteTitle, iconBackground = TColor.sunTint,
             )
-            "approved" -> GroupRow(
-                AppIcon.CheckCircle, "Approved, you can publish trips",
-                iconTint = TColor.leafInk, iconBackground = TColor.leafTint,
-            )
             "suspended" -> GroupRow(
                 AppIcon.Shield, "Suspended, contact support",
                 onClick = { onOpenRoute(Routes.ACCOUNT_SUPPORT) },
@@ -127,7 +119,7 @@ private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
             )
         }
         GroupRow(
-            AppIcon.Car, "Your vehicle", line = s.vehicleLine.ifBlank { "Make, model, plate and seats" },
+            AppIcon.Car, "Your vehicles", line = s.vehicleLine.ifBlank { "Add the vehicle you drive" },
             onClick = { onOpenRoute(Routes.ACCOUNT_VEHICLE) },
         )
         GroupRow(
@@ -138,20 +130,16 @@ private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
             AppIcon.Document, "Vehicle papers", line = status(Paper.Kind.VEHICLE, "Photos, insurance and ownership"),
             onClick = { onOpenRoute(Routes.DRIVER_VEHICLE_PAPERS) },
         )
-        GroupRow(
-            AppIcon.Swap, "Earnings and payouts",
-            line = if (s.readyKobo > 0) "${formatNaira(s.readyKobo)} ready to withdraw" else "What you earned and what is paid out",
-            onClick = { onOpenRoute(Routes.MONEY_HISTORY) },
-        )
     }
 }
 
 /** The picture, then the name with the badge straight after it, then small facts about them. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Person(s: DashboardState, onPhoto: () -> Unit, onCo2: () -> Unit) {
+private fun Person(s: DashboardState, onCo2: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.md)) {
-        PhotoAvatar(s.photo, s.userName, onPhoto)
+        // Only shown here: the photo changes on Your details.
+        Avatar(s.photo, initialsOf(s.userName), TColor.primaryTint, TColor.primary, Modifier.size(TSize.avatarHero), initialsStyle = TText.price)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
                 Text(
@@ -274,4 +262,19 @@ private fun Paper.words(toAdd: String): String = when (status) {
     PaperStatus.CHECKING -> "Being checked"
     PaperStatus.FIX -> "Needs fixing"
     PaperStatus.ADD -> toAdd
+}
+
+/**
+ * The break between the account and Driving: a band of surface colour whose
+ * edges curve, as if the page above ends in rounded corners and the page
+ * below starts with them.
+ */
+@Composable
+private fun SectionBreak() {
+    val curve = TRadius.sheet
+    Column(Modifier.fillMaxWidth().background(TColor.surface)) {
+        Box(Modifier.fillMaxWidth().height(curve).background(TColor.background, RoundedCornerShape(bottomStart = curve, bottomEnd = curve)))
+        Box(Modifier.fillMaxWidth().height(TSpace.sm))
+        Box(Modifier.fillMaxWidth().height(curve).background(TColor.background, RoundedCornerShape(topStart = curve, topEnd = curve)))
+    }
 }

@@ -12,7 +12,6 @@ import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.orThrow
 import ng.transporter.network.userMessage
-import ng.transporter.push.PushRegistrar
 import javax.inject.Inject
 
 data class SettingsState(
@@ -20,14 +19,12 @@ data class SettingsState(
     val email: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
-    val testSent: Boolean = false,
     val deleted: Boolean = false,
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val api: TransporterApi,
-    private val push: PushRegistrar,
     private val sessions: SessionStore,
     private val trusted: TrustedContacts,
 ) : ViewModel() {
@@ -49,28 +46,9 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun testNotification() {
-        if (_state.value.busy) return
-        _state.update { it.copy(busy = true, error = null, testSent = false) }
-        viewModelScope.launch {
-            try {
-                // In case signing in happened with no connection.
-                push.register()
-                api.testNotification().orThrow()
-                _state.update { it.copy(testSent = true) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.userMessage()) }
-            } finally {
-                _state.update { it.copy(busy = false) }
-            }
-        }
-    }
-
     fun deleteAccount() {
         if (_state.value.busy) return
-        _state.update { it.copy(busy = true, error = null, testSent = false) }
+        _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
                 api.deleteAccount().orThrow()

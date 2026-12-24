@@ -81,6 +81,7 @@ object Routes {
     const val ACCOUNT_PASSKEYS = "account/passkeys"
     /** The driver's own car, filled in to edit. */
     const val ACCOUNT_VEHICLE = "account/vehicle"
+    const val ACCOUNT_VEHICLE_ADD = "account/vehicle/add"
     const val ACCOUNT_SUPPORT = "account/support"
     const val ACCOUNT_SAFETY = "account/safety"
     const val EMERGENCY_NUMBERS = "account/emergency"

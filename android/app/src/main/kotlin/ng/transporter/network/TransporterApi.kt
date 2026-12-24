@@ -25,6 +25,8 @@ import ng.transporter.model.TransfersResponse
 import ng.transporter.model.TripDetail
 import ng.transporter.model.TripView
 import ng.transporter.model.User
+import ng.transporter.model.VehicleResponse
+import ng.transporter.model.VehiclesResponse
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.model.WithdrawResponse
@@ -171,6 +173,9 @@ interface TransporterApi {
     // ---- driver ----
     @POST("v1/driver/apply") suspend fun applyAsDriver(@Body body: ApplyBody)
     @GET("v1/driver/me") suspend fun driverMe(): DriverMe
+    @GET("v1/driver/vehicles") suspend fun vehicles(): VehiclesResponse
+    @POST("v1/driver/vehicles") suspend fun addVehicle(@Body body: ApplyBody): VehicleResponse
+    @DELETE("v1/driver/vehicles/{id}") suspend fun deleteVehicle(@Path("id") id: String): Response<Unit>
     @POST("v1/driver/online") suspend fun goOnline(@Body body: LatLngBody)
     @POST("v1/driver/offline") suspend fun goOffline()
 

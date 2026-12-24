@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,15 +61,19 @@ class PhotoActions(
     val onClear: () -> Unit = {},
 )
 
-/** The person's picture as a button, with a small camera on it. Tapping it is how a photo changes. */
+/** The person's picture as a button, with a small camera on it. [preview] is a picked photo not saved yet. */
 @Composable
-fun PhotoAvatar(photo: String?, name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PhotoAvatar(photo: String?, name: String, onClick: () -> Unit, modifier: Modifier = Modifier, preview: ImageBitmap? = null) {
     Box(
         modifier.size(TSize.avatarHero)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Change profile photo" },
     ) {
-        Avatar(photo, initialsOf(name), TColor.primaryTint, TColor.primary, Modifier.fillMaxSize(), initialsStyle = TText.price)
+        if (preview != null) {
+            Image(preview, contentDescription = null, modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        } else {
+            Avatar(photo, initialsOf(name), TColor.primaryTint, TColor.primary, Modifier.fillMaxSize(), initialsStyle = TText.price)
+        }
         Box(
             Modifier.align(Alignment.BottomEnd).size(TSize.cameraBadge)
                 .background(TColor.primary, CircleShape)
@@ -78,8 +86,9 @@ fun PhotoAvatar(photo: String?, name: String, onClick: () -> Unit, modifier: Mod
 }
 
 /**
- * Choose a photo, or remove the one there. Stays open with progress while the
- * photo uploads, then closes by itself; an error keeps it open.
+ * Choose a photo, or remove the one there. Nothing is saved here: the page's
+ * Save button sends it. Stays open while a picked photo is made ready,
+ * then closes by itself; an error keeps it open.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,7 +122,7 @@ fun PhotoSheet(hasPhoto: Boolean, photo: PhotoActions, onClose: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(TSpace.xs),
                 ) {
                     CircularProgressIndicator(Modifier.size(TSize.iconMedium), strokeWidth = TSize.outline, color = TColor.primary)
-                    Text("Saving your photo", style = TText.body)
+                    Text("Getting your photo ready", style = TText.body)
                 }
             }
             ErrorText(photo.error)
@@ -122,7 +131,7 @@ fun PhotoSheet(hasPhoto: Boolean, photo: PhotoActions, onClose: () -> Unit) {
                 { runCatching { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                 enabled = !photo.busy,
             )
-            if (hasPhoto) SoftButton("Remove photo", photo.onRemove, enabled = !photo.busy)
+            if (hasPhoto) SoftButton("Remove photo", { photo.onRemove(); close() }, enabled = !photo.busy)
         }
     }
 }

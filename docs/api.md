@@ -134,6 +134,9 @@ See [trip-lifecycle.md](trip-lifecycle.md) for the rules.
 |---|---|---|---|
 | POST | `/v1/driver/apply` | user | `{vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type?}`. `vehicle_type` is `car` (up to 4 passenger seats), `suv` (7, minivans too), `minibus` (18) or `bus` (60); left out, it is the smallest type that fits `seats`. 400 when the seats don't fit the type. Then refresh your session (role becomes `driver`; an admin keeps their `admin_role`). |
 | GET | `/v1/driver/me` | driver | Profile, status, `vehicle_type`, which checks are verified. Every driver card in search, trips and bookings has `vehicle_type` too |
+| GET | `/v1/driver/vehicles` | driver | `{vehicles: [{id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type, created_at}]}`, oldest first. Trips use the first one; its details are what `/v1/driver/me` and driver cards show |
+| POST | `/v1/driver/vehicles` | driver | Same body as apply. 201 `{vehicle}`. 409 when they already have that plate. Vehicles are never edited: delete one and add it again |
+| DELETE | `/v1/driver/vehicles/{id}` | driver | 204. 404 when it is not theirs. Deleting the first moves the next one up; with none left, publishing a trip is refused with 403 `vehicle_required` |
 
 A driver is approved automatically once their identity, licence and vehicle checks are approved.
 
