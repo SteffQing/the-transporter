@@ -345,8 +345,8 @@ class DashboardViewModel @Inject constructor(
                 loadRiderId()
             }
         }.onFailure { e ->
-            // With saved answers on screen, a failed refresh keeps them rather than blanking the page.
-            _state.update { it.copy(loading = false, error = if (showing) null else e.userMessage()) }
+            // Saved answers stay on screen; the error shows as a line above them, not instead of them.
+            _state.update { it.copy(loading = false, error = e.userMessage()) }
         }
     }
 

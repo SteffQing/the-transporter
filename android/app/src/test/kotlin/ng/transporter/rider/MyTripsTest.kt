@@ -215,7 +215,7 @@ class MyTripsTest {
     }
 
     @Test
-    fun rides_loading_thenEmpty_leadsHome() {
+    fun rides_reopening_keepsWhatWasThere_thenEmpty_leadsHome() {
         openTrips()
         waitForText("Your first trip is waiting")
         val gate = CompletableDeferred<BookingsResponse>()
@@ -223,9 +223,16 @@ class MyTripsTest {
         compose.onNodeWithText("Home").performClick()
         waitForText("Where to today?")
         compose.onNodeWithText("Trips").performClick()
-        compose.waitUntil(timeoutMillis = 4_000) { compose.onAllNodesWithTag("trip_skeleton").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Your first trip is waiting").assertDoesNotExist()
-        gate.complete(BookingsResponse())
+        // What was there stays up while it checks again: no skeleton on a reopen.
+        waitForText("Your first trip is waiting")
+        compose.onAllNodesWithTag("trip_skeleton").assertCountEquals(0)
+        bookings = listOf(ride("a", "Lokoja", "2026-10-10T09:30:00+01:00", "completed"))
+        gate.complete(BookingsResponse(bookings))
+        waitForText("October 2026")
+        api.onBookings = { BookingsResponse() }
+        compose.onNodeWithText("Home").performClick()
+        waitForText("Where to today?")
+        compose.onNodeWithText("Trips").performClick()
         waitForText("Your first trip is waiting")
         compose.waitForIdle()
         compose.onNodeWithText("Find my ride").performClick()

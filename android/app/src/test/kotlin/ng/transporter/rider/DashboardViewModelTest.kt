@@ -485,7 +485,7 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun aFailedRefresh_keepsTheSavedAnswers_insteadOfAnError() = runTest(dispatcher) {
+    fun aFailedRefresh_keepsTheSavedAnswers_withTheErrorAboveThem() = runTest(dispatcher) {
         val cache = MemoryResponseCache()
         cache.remember(User("u1", "ada@example.com", null, "Ada Saved", "rider"))
         api.onMe = { throw java.io.IOException("offline") }
@@ -493,13 +493,14 @@ class DashboardViewModelTest {
         runCurrent()
         assertEquals("Ada Saved", vm.state.value.userName)
         assertFalse(vm.state.value.loading)
-        assertNull(vm.state.value.error)
+        assertEquals("No connection. Check your internet and try again.", vm.state.value.error)
     }
 
     @Test
     fun aDriversSavedTripsAndRequests_showWithoutTheirSkeleton() = runTest(dispatcher) {
         val cache = MemoryResponseCache()
         cache.remember(User("u1", "d@example.com", null, "Dele Driver", "driver"))
+        api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
         cache.put(Saved.REQUESTS, SavedRequests.serializer(), SavedRequests(trips = listOf(driverTrip("soon", "2026-12-26T07:00:00+01:00"))))
         val trips = CompletableDeferred<DriverTripsResponse>()
         api.onDriverTrips = { trips.await() }
