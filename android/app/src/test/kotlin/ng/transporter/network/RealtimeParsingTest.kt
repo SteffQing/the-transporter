@@ -71,7 +71,11 @@ class RealtimeParsingTest {
             parseServerEvent("""{"type":"trip.cancelled","data":{"trip_id":"t1","reason":"not started in time"}}""", json),
         )
         assertNull(parseServerEvent("""{"type":"booking.approved","data":{"pay_by":"2026-12-24T07:00:00Z"}}""", json))
-        assertNull(parseServerEvent("""{"type":"trip.location","data":{"trip_id":"t1","lat":7.8,"lng":6.7}}""", json))
+        // trip.location is the live position, not a change to fetch.
+        assertEquals(
+            ServerEvent.TripLocation("t1", LatLng(7.8, 6.7), null),
+            parseServerEvent("""{"type":"trip.location","data":{"trip_id":"t1","lat":7.8,"lng":6.7}}""", json),
+        )
     }
 
     @Test
