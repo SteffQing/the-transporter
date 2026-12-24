@@ -168,15 +168,18 @@ internal val LAGOS: ZoneId = ZoneId.of("Africa/Lagos")
 
 internal val FIRST_DEPARTURE: LocalTime = LocalTime.of(6, 0)
 internal val LAST_DEPARTURE: LocalTime = LocalTime.of(18, 0)
-/** 6 PM is only for a drive of up to two hours. */
-internal const val LATE_DRIVE_MAX_S = 2 * 60 * 60
+/** Trips must arrive by 8 PM. */
+internal val LATEST_ARRIVAL: LocalTime = LocalTime.of(20, 0)
 /** The server wants a departure at least this far ahead. */
 internal const val MIN_LEAD_MINUTES = 30L
 
+/** The drive in whole minutes, rounded as the server does. */
+internal fun driveMinutes(driveS: Int): Int = maxOf(1, Math.round(driveS / 60.0).toInt())
+
 /**
  * Why [date] at [time] can't be a departure, in words for the driver, or null.
- * Trips leave from 6 AM to 6 PM; 6 PM only when the drive is two hours or
- * less; and at least 30 minutes from now.
+ * Trips leave from 6 AM to 6 PM, arrive by 8 PM, and leave at least 30 minutes
+ * from now. The server checks the same.
  */
 internal fun departureTimeProblem(
     date: String,
@@ -186,9 +189,15 @@ internal fun departureTimeProblem(
 ): String? {
     val t = runCatching { LocalTime.parse(time) }.getOrNull() ?: return "Pick a departure time."
     val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return "Pick the day on Home first."
+    val arrivalMin = driveS?.let { t.hour * 60 + t.minute + driveMinutes(it) }
+    val latestMin = LATEST_ARRIVAL.hour * 60
     return when {
         t.isBefore(FIRST_DEPARTURE) || t.isAfter(LAST_DEPARTURE) -> "Trips leave between 6 AM and 6 PM."
-        t == LAST_DEPARTURE && driveS != null && driveS > LATE_DRIVE_MAX_S -> "6 PM is only for drives of up to 2 hours. Leave by 5:59 PM."
+        arrivalMin != null && arrivalMin > latestMin -> {
+            val leaveBy = latestMin - driveMinutes(driveS)
+            if (leaveBy < FIRST_DEPARTURE.hour * 60) "This drive is too long to arrive by 8 PM."
+            else "Trips must arrive by 8 PM. For this drive, leave by ${timeLabel("%02d:%02d".format(leaveBy / 60, leaveBy % 60))}."
+        }
         d.atTime(t).atZone(LAGOS).isBefore(now.plusMinutes(MIN_LEAD_MINUTES)) -> "Leave at least 30 minutes from now."
         else -> null
     }

@@ -216,14 +216,21 @@ func TestTripsLeaveBetween6AMAnd6PM(t *testing.T) {
 	if !inDepartureHours(at(6, 0).UTC()) {
 		t.Error("6 AM Lagos given in UTC should be allowed")
 	}
-	if lateDepartureFits(at(18, 0), 120) != nil {
-		t.Error("6 PM with a 2 hour drive should be allowed")
+	// Arrive by 8 PM: 6 PM with a 2 hour drive is fine, a minute more is not.
+	if arrivesInTime(at(18, 0), 120) != nil {
+		t.Error("6 PM with a 2 hour drive arrives at 8 PM and should be allowed")
 	}
-	if httpStatus(lateDepartureFits(at(18, 0), 121)) != http.StatusBadRequest {
-		t.Error("6 PM with a drive over 2 hours should be refused")
+	if err := arrivesInTime(at(18, 0), 121); httpStatus(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "leave by 5:59 PM") {
+		t.Errorf("6 PM with a 2h 1m drive: %v", err)
 	}
-	if lateDepartureFits(at(17, 59), 600) != nil {
-		t.Error("5:59 PM with a long drive should be allowed")
+	if err := arrivesInTime(at(15, 0), 6*60); err == nil || !strings.Contains(err.Error(), "leave by 2:00 PM") {
+		t.Errorf("3 PM with a 6 hour drive: %v", err)
+	}
+	if arrivesInTime(at(7, 0), 13*60) != nil {
+		t.Error("7 AM with a 13 hour drive arrives at 8 PM")
+	}
+	if err := arrivesInTime(at(6, 0), 15*60); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Errorf("a 15 hour drive: %v", err)
 	}
 }
 
@@ -237,7 +244,7 @@ func TestPublishKeepsToDaylightHours(t *testing.T) {
 	_, err := validationService().Publish(ctx, "driver-1", in)
 	wantBadRequest(t, err, "a 9 PM departure")
 
-	// 6 PM with a 3 hour drive is refused (allowed 6 PM drives are in TestTripsLeaveBetween6AMAnd6PM).
+	// 6 PM with a 3 hour drive would arrive after 8 PM.
 	in.DepartureAt = at(18)
 	long := NewService(Config{Rates: pricing.Rates{MaxKoboPerKm: 15000}}, nil, nil, nil, openGate{},
 		stubRouter{distanceM: 10000, durationS: 3 * 3600})

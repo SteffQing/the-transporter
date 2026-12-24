@@ -2,8 +2,10 @@ package routing
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -105,44 +107,108 @@ func TestRoutingServiceImplementsAlternativeRouter(t *testing.T) {
 	}
 }
 
-// ORS plans alternatives only up to about 100 km: Lokoja to Minna gets the
-// one route, without asking for alternatives.
-func TestORSLongTripAsksForOneRoute(t *testing.T) {
-	line := encodePolyline([]Point{{7.8, 6.7}, {9.6, 6.5}}, 5)
+// line is n points along the given corners, so routes can be compared.
+func line(n int, corners ...Point) []Point {
+	var out []Point
+	for c := 0; c+1 < len(corners); c++ {
+		a, b := corners[c], corners[c+1]
+		for i := 0; i < n; i++ {
+			f := float64(i) / float64(n)
+			out = append(out, Point{a.Lat + (b.Lat-a.Lat)*f, a.Lng + (b.Lng-a.Lng)*f})
+		}
+	}
+	return append(out, corners[len(corners)-1])
+}
+
+// ORS plans alternatives only up to about 100 km. For Adavi to Minna the
+// direct route comes first, then routes through a point either side of the
+// middle; none of the requests asks ORS for its own alternatives.
+func TestORSLongTripMakesItsOwnAlternatives(t *testing.T) {
+	from, to := Point{7.60, 6.20}, Point{9.61, 6.55}
 	var bodies []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		bodies = append(bodies, string(raw))
-		_, _ = fmt.Fprintf(w, `{"routes":[{"summary":{"distance":250000,"duration":12000},"geometry":%q}]}`, line)
+		var req struct{ Coordinates [][]float64 }
+		_ = json.Unmarshal(raw, &req)
+		corners := make([]Point, len(req.Coordinates))
+		for i, c := range req.Coordinates {
+			corners[i] = Point{c[1], c[0]}
+		}
+		dur := 12000 + 600*(len(corners)-2) // a via route is a little slower
+		_, _ = fmt.Fprintf(w, `{"routes":[{"summary":{"distance":250000,"duration":%d},"geometry":%q}]}`, dur, encodePolyline(line(30, corners...), 5))
 	}))
 	defer srv.Close()
 
-	routes, err := (&ORS{BaseURL: srv.URL, APIKey: "test", Client: srv.Client()}).Routes(context.Background(), 7.8, 6.7, 9.6, 6.5)
+	routes, err := (&ORS{BaseURL: srv.URL, APIKey: "test", Client: srv.Client()}).Routes(context.Background(), from.Lat, from.Lng, to.Lat, to.Lng)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bodies) != 1 || strings.Contains(bodies[0], "alternative_routes") {
-		t.Fatalf("requests = %q, want one without alternatives", bodies)
+	for _, b := range bodies {
+		if strings.Contains(b, "alternative_routes") {
+			t.Fatalf("asked ORS for alternatives on a long trip: %s", b)
+		}
 	}
-	if len(routes) != 1 || routes[0].DistanceM != 250000 {
-		t.Fatalf("routes = %+v", routes)
+	if len(bodies) != 1+len(viaOffsets) {
+		t.Fatalf("%d requests, want the direct one and %d via ones", len(bodies), len(viaOffsets))
+	}
+	if len(routes) != maxRouteChoices || routes[0].DurationS != 12000 {
+		t.Fatalf("routes = %d (first %d s), want %d with the direct one first", len(routes), routes[0].DurationS, maxRouteChoices)
+	}
+	// The two kept via routes go either side of the direct line.
+	mid := func(r Route) Point { return r.Geometry[len(r.Geometry)/2] }
+	if (mid(routes[1]).Lng-mid(routes[0]).Lng)*(mid(routes[2]).Lng-mid(routes[0]).Lng) >= 0 {
+		t.Fatalf("via routes should be on opposite sides: %+v %+v %+v", mid(routes[0]), mid(routes[1]), mid(routes[2]))
+	}
+}
+
+func TestPickChoicesKeepsOnlyRealAlternatives(t *testing.T) {
+	a, b := Point{7.6, 6.2}, Point{9.6, 6.55}
+	direct := Route{DurationS: 10000, Geometry: line(30, a, b)}
+	same := Route{DurationS: 10100, Geometry: line(30, a, Point{8.6, 6.38}, b)} // a few hundred metres off: the same road
+	slow := Route{DurationS: 17000, Geometry: line(30, a, Point{8.6, 7.4}, b)}  // a big detour
+	east := Route{DurationS: 11000, Geometry: line(30, a, Point{8.6, 7.0}, b)}  // by Zuba
+	west := Route{DurationS: 11500, Geometry: line(30, a, Point{8.6, 5.8}, b)}  // the other side
+	extra := Route{DurationS: 11200, Geometry: line(30, a, Point{8.6, 5.5}, b)} // one too many
+
+	got := pickChoices(direct, func(yield func(Route) bool) {
+		for _, c := range []Route{same, slow, east, west, extra} {
+			if !yield(c) {
+				return
+			}
+		}
+	})
+	if len(got) != 3 || got[1].DurationS != 11000 || got[2].DurationS != 11500 {
+		t.Fatalf("kept %+v", got)
+	}
+}
+
+func TestSidePointIsBesideTheMiddle(t *testing.T) {
+	// Going north, left is west and right is east, a quarter of the way out.
+	p := sidePoint(8, 6, 10, 6, 0.25)
+	if math.Abs(p.Lat-9) > 1e-9 || p.Lng >= 6 {
+		t.Fatalf("left of a trip north: %+v", p)
+	}
+	q := sidePoint(8, 6, 10, 6, -0.25)
+	if q.Lng <= 6 || math.Abs(haversineM(9, 6, q.Lat, q.Lng)-0.25*haversineM(8, 6, 10, 6)) > 2000 {
+		t.Fatalf("right of a trip north, a quarter of the length out: %+v", q)
 	}
 }
 
 // When ORS's own estimate is over its limit, the alternatives request is
-// refused; the one route is asked for instead of failing.
-func TestORSRefusedAlternativesFallBackToOneRoute(t *testing.T) {
-	line := encodePolyline([]Point{{7.80, 6.74}, {8.3, 6.6}}, 5)
-	var calls int
+// refused; the long-trip choices are made instead of failing.
+func TestORSRefusedAlternativesFallBackToOurOwn(t *testing.T) {
+	var alternativesAsked, plain int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		calls++
 		if strings.Contains(string(raw), "alternative_routes") {
+			alternativesAsked++
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"error":{"code":2004,"message":"Request parameters exceed the server configuration limits. The approximated route distance must not be greater than 100000.0 meters for use with the alternative Routes algorithm."}}`)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `{"routes":[{"summary":{"distance":99000,"duration":5000},"geometry":%q}]}`, line)
+		plain++
+		_, _ = fmt.Fprintf(w, `{"routes":[{"summary":{"distance":99000,"duration":5000},"geometry":%q}]}`, encodePolyline(line(10, Point{7.80, 6.74}, Point{8.3, 6.6}), 5))
 	}))
 	defer srv.Close()
 
@@ -150,7 +216,8 @@ func TestORSRefusedAlternativesFallBackToOneRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || len(routes) != 1 || routes[0].DistanceM != 99000 {
-		t.Fatalf("calls = %d, routes = %+v", calls, routes)
+	// The fake returns the same road every time, so only the direct one is kept.
+	if alternativesAsked != 1 || plain != 1+len(viaOffsets) || len(routes) != 1 || routes[0].DistanceM != 99000 {
+		t.Fatalf("alternatives asked %d, plain %d, routes %+v", alternativesAsked, plain, routes)
 	}
 }

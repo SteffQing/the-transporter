@@ -92,7 +92,7 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
                   rows inside one rounded surface, accordions), Markdown.kt (legal texts from the API), Road.kt (the road behind every sign-up step), Logo.kt, Tokens.kt
                   (generated — never edit by hand), Skeleton.kt (shimmer blocks),
                   TransporterMap.kt (picks Google or MapLibre from `MapChoice`; its MapLibre side uses the OpenFreeMap Positron style, default
-                  attribution/logo off, manual OSM attribution label that must stay), GoogleTransporterMap.kt (native Google Maps SDK, reports onMapLoaded to `MapChoice`),
+                  attribution/logo off, manual OSM credit that must stay, folded into a small ⓘ by `MapCredit.kt` that shows the words when tapped), GoogleTransporterMap.kt (native Google Maps SDK, reports onMapLoaded to `MapChoice`),
                   LivingMap.kt (coloured map with a vehicle on the route, day and night),
                   AppIcons.kt (Phosphor icons), Artwork.kt (3D art). Licences for the font and
                   icons are in `assets/licenses`

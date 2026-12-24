@@ -183,7 +183,7 @@ class DriverPublishRouteScreenTest {
         compose.onNodeWithText("Seats").assertExists()
         compose.onNodeWithText("Departure date").assertDoesNotExist()
         compose.onNodeWithText("8:00 AM").performScrollTo().assertExists()
-        compose.onNodeWithText("Between 6 AM and 6 PM").assertExists()
+        compose.onNodeWithText("Leave between 6 AM and 6 PM, arrive by 8 PM").assertExists()
 
         tap("8:00 AM")
         waitForText("Set time")

@@ -78,7 +78,6 @@ private const val PLACES_LAYER = "places-art"
 
 /** MapLibre draws the world 512 wide at zoom 0. */
 private const val MAPLIBRE_TILE = 512.0
-private const val ATTRIBUTION = "© OpenStreetMap contributors"
 private val LOKOJA = MlLatLng(7.8023, 6.7429)
 
 /**
@@ -90,7 +89,7 @@ private val LOKOJA = MlLatLng(7.8023, 6.7429)
  * smooth on cheap phones.
  *
  * The default MapLibre attribution/logo controls are turned off; a small
- * manual "© OpenStreetMap contributors" notice sits in the bottom-right corner
+ * manual credit ([MapCredit], a small ⓘ that shows "© OpenStreetMap contributors") sits in the bottom-right corner
  * of the map, as OSM's licence requires.
  *
  * This draws Google's map while [MapChoice] says GOOGLE and MapLibre's (this
@@ -295,15 +294,7 @@ private fun MapLibreTransporterMap(
             }
         }, modifier = Modifier.fillMaxSize())
 
-        Text(
-            ATTRIBUTION,
-            style = TText.caption.copy(color = TColor.text.copy(alpha = 0.7f)),
-            modifier = Modifier.align(Alignment.BottomEnd)
-                .padding(bottom = look.bottomInset)
-                .padding(TSpace.xs)
-                .background(TColor.background.copy(alpha = 0.72f), RoundedCornerShape(TRadius.button))
-                .padding(horizontal = TSpace.xs, vertical = TSpace.xs / 2),
-        )
+        MapCredit(Modifier.align(Alignment.BottomEnd).padding(bottom = look.bottomInset).padding(TSpace.xs))
     }
 
     LaunchedEffect(points, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, overlay, mapStatus) {

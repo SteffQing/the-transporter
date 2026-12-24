@@ -2,6 +2,7 @@ package trip
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -303,7 +304,7 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 	if err != nil {
 		return Trip{}, err
 	}
-	if err := lateDepartureFits(in.DepartureAt, minutes); err != nil {
+	if err := arrivesInTime(in.DepartureAt, minutes); err != nil {
 		return Trip{}, err
 	}
 	total := int(math.Round(route.total))
@@ -1123,12 +1124,12 @@ func (s *Service) isAdmin(ctx context.Context, userID string) bool {
 	return yes
 }
 
-// Trips leave in daylight: from 6 AM to 6 PM Lagos time. 6 PM itself is only
-// for a drive of at most 2 hours, so nobody is on the road long after dark.
+// Trips run in daylight: they leave from 6 AM to 6 PM Lagos time and must
+// arrive by 8 PM, so nobody is on the road long after dark.
 const (
 	firstDepartureMin = 6 * 60
 	lastDepartureMin  = 18 * 60
-	lateDriveMaxMin   = 120
+	latestArrivalMin  = 20 * 60
 )
 
 const departureHoursMessage = "trips leave between 6 AM and 6 PM"
@@ -1144,10 +1145,16 @@ func inDepartureHours(t time.Time) bool {
 	return m >= firstDepartureMin && m <= lastDepartureMin && t.In(lagos).Second() == 0
 }
 
-// lateDepartureFits refuses a 6 PM departure for a drive longer than 2 hours.
-func lateDepartureFits(t time.Time, driveMinutes int) error {
-	if departureMinute(t) == lastDepartureMin && driveMinutes > lateDriveMaxMin {
-		return httpx.BadRequest("6 PM is only for drives of up to 2 hours; leave by 5:59 PM")
+// arrivesInTime refuses a trip that would arrive after 8 PM, saying when to
+// leave instead.
+func arrivesInTime(t time.Time, driveMinutes int) error {
+	if departureMinute(t)+driveMinutes <= latestArrivalMin {
+		return nil
 	}
-	return nil
+	latest := latestArrivalMin - driveMinutes
+	if latest < firstDepartureMin {
+		return httpx.BadRequest("this drive is too long to arrive by 8 PM")
+	}
+	leave := time.Date(2000, 1, 1, latest/60, latest%60, 0, 0, time.UTC).Format("3:04 PM")
+	return httpx.BadRequest(fmt.Sprintf("trips must arrive by 8 PM; for this drive leave by %s", leave))
 }
