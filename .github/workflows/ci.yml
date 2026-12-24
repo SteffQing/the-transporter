@@ -114,8 +114,11 @@ jobs:
               echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
+      # Storage is a small shared allowance: keep only what helps, and never let
+      # a full allowance fail a build whose tests passed.
       - name: Upload test reports
-        if: always()
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: android-test-reports
@@ -124,6 +127,7 @@ jobs:
             android/app/build/test-results/
           retention-days: 14
       - name: Upload APKs and AAB
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: transporter-android
@@ -131,7 +135,7 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
-          retention-days: 14
+          retention-days: 3
       - name: Check 35 MB size budget
         run: |
           MAX_BYTES=$((35 * 1024 * 1024))
