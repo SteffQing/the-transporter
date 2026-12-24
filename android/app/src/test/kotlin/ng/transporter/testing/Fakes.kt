@@ -444,3 +444,19 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun wallet(): Wallet = onWallet()
     override suspend fun virtualAccount(): VirtualAccount = onVirtualAccount()
 }
+
+/** The phone's saved answers, in memory, keyed as [ng.transporter.network.DiskResponseCache] keys them per person. */
+class MemoryResponseCache(private val json: kotlinx.serialization.json.Json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }) :
+    ng.transporter.network.ResponseCache {
+    val saved = mutableMapOf<String, String>()
+    var clears = 0
+    override suspend fun <T> get(key: String, serializer: kotlinx.serialization.KSerializer<T>): T? =
+        saved[key]?.let { json.decodeFromString(serializer, it) }
+    override suspend fun <T> put(key: String, serializer: kotlinx.serialization.KSerializer<T>, value: T) {
+        saved[key] = json.encodeToString(serializer, value)
+    }
+    override suspend fun clear() {
+        saved.clear()
+        clears++
+    }
+}

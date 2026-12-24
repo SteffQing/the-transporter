@@ -37,6 +37,10 @@ object NetworkModule {
         DataStoreSessionStore(context.sessionDataStore)
 
     @Provides @Singleton
+    fun responseCache(@ApplicationContext context: Context, json: Json, sessions: SessionStore): ResponseCache =
+        DiskResponseCache(context, json, sessions)
+
+    @Provides @Singleton
     fun okHttp(config: ApiConfig, auth: AuthHeaderInterceptor, mapHeader: MapHeaderInterceptor, refresher: TokenRefresher): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor(auth)

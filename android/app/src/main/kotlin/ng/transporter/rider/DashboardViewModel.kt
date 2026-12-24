@@ -21,7 +21,16 @@ import ng.transporter.model.PassengerBooking
 import ng.transporter.model.ServerEvent
 import ng.transporter.model.parseStopTime
 import ng.transporter.model.readyKobo
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import ng.transporter.model.BookingsResponse
+import ng.transporter.model.DriverMe
+import ng.transporter.model.TransfersResponse
+import ng.transporter.model.User
 import ng.transporter.network.Impact
+import ng.transporter.network.NotificationsResponse
+import ng.transporter.network.ResponseCache
+import ng.transporter.network.VerificationStatus
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.SessionStore
@@ -217,15 +226,39 @@ data class TripSearch(
     val toLng: Double? = null,
 )
 
+/** The driver's trips and the riders on them, as last seen; kept on the phone. */
+@Serializable
+internal data class SavedRequests(
+    val trips: List<DriverPublishedTrip> = emptyList(),
+    val pending: List<DriverBookingRequest> = emptyList(),
+    val riders: List<DriverBookingRequest> = emptyList(),
+)
+
+/** Names of what the dashboard keeps in [ResponseCache]. */
+internal object Saved {
+    const val ME = "me"
+    const val BOOKINGS = "bookings"
+    const val MONEY = "transfers"
+    const val IMPACT = "impact"
+    const val NOTIFICATIONS = "notifications"
+    const val DRIVER = "driver-me"
+    const val CHECKS = "verification"
+    const val REQUESTS = "driver-requests"
+}
+
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val api: TransporterApi,
     private val sessions: SessionStore,
     realtime: RealtimeClient,
     private val push: PushRegistrar,
+    private val cache: ResponseCache,
 ) : ViewModel() {
-    // For tests that have nothing to do with push.
-    constructor(api: TransporterApi, sessions: SessionStore, realtime: RealtimeClient) : this(api, sessions, realtime, PushRegistrar.None)
+    // For tests that have nothing to do with push or saved answers.
+    constructor(api: TransporterApi, sessions: SessionStore, realtime: RealtimeClient) :
+        this(api, sessions, realtime, PushRegistrar.None, ResponseCache.None)
+    constructor(api: TransporterApi, sessions: SessionStore, realtime: RealtimeClient, cache: ResponseCache) :
+        this(api, sessions, realtime, PushRegistrar.None, cache)
 
     private val _state = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = _state
@@ -248,27 +281,60 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    /** Asks the server and keeps the answer for next time. */
+    private suspend fun <T> fresh(key: String, serializer: KSerializer<T>, call: suspend () -> T): T =
+        call().also { cache.put(key, serializer, it) }
+
+    /**
+     * Draws what was kept from last time, if anything, so the first frame
+     * isn't a skeleton. The server's answers replace it as they arrive.
+     */
+    private suspend fun showSaved(): Boolean {
+        val me = cache.get(Saved.ME, User.serializer()) ?: return false
+        val bookings = cache.get(Saved.BOOKINGS, BookingsResponse.serializer()) ?: return false
+        showAccount(me, bookings.bookings)
+        cache.get(Saved.MONEY, TransfersResponse.serializer())?.let { t -> _state.update { it.copy(readyKobo = t.transfers.readyKobo) } }
+        cache.get(Saved.IMPACT, Impact.serializer())?.let { i -> _state.update { it.copy(impact = i) } }
+        cache.get(Saved.NOTIFICATIONS, NotificationsResponse.serializer())?.let { n -> _state.update { it.copy(unread = n.unread) } }
+        val checks = cache.get(Saved.CHECKS, VerificationStatus.serializer())?.checks.orEmpty()
+        if (me.role == "driver") {
+            cache.get(Saved.DRIVER, DriverMe.serializer())?.let { showDriver(it.driver, checks) }
+            cache.get(Saved.REQUESTS, SavedRequests.serializer())?.let { r ->
+                _state.update { it.copy(driverTrips = r.trips, requests = it.requests.copy(loading = false, pending = r.pending, riders = r.riders)) }
+            }
+        } else {
+            _state.update { it.copy(riderId = riderIdFrom(checks)) }
+        }
+        return true
+    }
+
+    private fun showAccount(me: User, bookings: List<PassengerBooking>) {
+        _state.update {
+            it.copy(
+                loading = false,
+                userName = me.fullName,
+                userEmail = me.email,
+                userPhone = me.phone.orEmpty(),
+                photo = me.photo,
+                role = me.role,
+                driverStatus = me.driverStatus,
+                bookings = bookings,
+                // The driver's own trips come next: until then "none yet" would be a guess.
+                requests = if (me.role == "driver" && it.driverTrips.isEmpty()) it.requests.copy(loading = true) else it.requests,
+            )
+        }
+    }
+
     fun load() = viewModelScope.launch {
-        _state.update { it.copy(loading = true, error = null) }
+        // Something on screen already (saved, or an earlier load): refresh behind it.
+        val showing = _state.value.role.isNotEmpty() || showSaved()
+        _state.update { it.copy(loading = !showing, error = null) }
         runCatching {
-            val me = api.me()
-            val bookings = api.bookings().bookings
+            val me = fresh(Saved.ME, User.serializer()) { api.me() }
+            val bookings = fresh(Saved.BOOKINGS, BookingsResponse.serializer()) { api.bookings() }.bookings
             me to bookings
         }.onSuccess { (me, bookings) ->
-            _state.update {
-                it.copy(
-                    loading = false,
-                    userName = me.fullName,
-                    userEmail = me.email,
-                    userPhone = me.phone.orEmpty(),
-                    photo = me.photo,
-                    role = me.role,
-                    driverStatus = me.driverStatus,
-                    bookings = bookings,
-                    // The driver's own trips come next: until then "none yet" would be a guess.
-                    requests = it.requests.copy(loading = me.role == "driver"),
-                )
-            }
+            showAccount(me, bookings)
             loadMoney()
             refreshUnread()
             refreshImpact()
@@ -279,19 +345,23 @@ class DashboardViewModel @Inject constructor(
                 loadRiderId()
             }
         }.onFailure { e ->
-            _state.update { it.copy(loading = false, error = e.userMessage()) }
+            // With saved answers on screen, a failed refresh keeps them rather than blanking the page.
+            _state.update { it.copy(loading = false, error = if (showing) null else e.userMessage()) }
         }
     }
 
     /** The CO₂ saved, worked out by the server from completed rides. A failure keeps the last number. */
     fun refreshImpact() {
-        quietly { api.impact().let { i -> _state.update { it.copy(impact = i) } } }
+        quietly { fresh(Saved.IMPACT, Impact.serializer()) { api.impact() }.let { i -> _state.update { it.copy(impact = i) } } }
     }
 
     /** The dot on the bell. */
     fun refreshUnread() {
         if (_state.value.role.isEmpty()) return
-        quietly { api.notifications().unread.let { n -> _state.update { it.copy(unread = n) } } }
+        quietly {
+            fresh(Saved.NOTIFICATIONS, NotificationsResponse.serializer()) { api.notifications() }.unread
+                .let { n -> _state.update { it.copy(unread = n) } }
+        }
     }
 
     /** For extras on the screen that are not worth an error message. */
@@ -309,13 +379,8 @@ class DashboardViewModel @Inject constructor(
     private fun loadRiderId() = viewModelScope.launch {
         // Only a card on Profile, so a failure just leaves it out.
         try {
-            val status = when (api.verification().checks.firstOrNull { it.kind == "nin" }?.status) {
-                "approved" -> PaperStatus.DONE
-                "submitted" -> PaperStatus.CHECKING
-                "rejected" -> PaperStatus.FIX
-                else -> PaperStatus.ADD
-            }
-            _state.update { it.copy(riderId = status) }
+            val checks = fresh(Saved.CHECKS, VerificationStatus.serializer()) { api.verification() }.checks
+            _state.update { it.copy(riderId = riderIdFrom(checks)) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -325,7 +390,7 @@ class DashboardViewModel @Inject constructor(
     private fun loadMoney() = viewModelScope.launch {
         // Only a line on Profile, so a failure is not worth a message.
         try {
-            val ready = api.transfers().transfers.readyKobo
+            val ready = fresh(Saved.MONEY, TransfersResponse.serializer()) { api.transfers() }.transfers.readyKobo
             _state.update { it.copy(readyKobo = ready) }
         } catch (e: CancellationException) {
             throw e
@@ -341,22 +406,26 @@ class DashboardViewModel @Inject constructor(
         if (!s.isDriver && s.riderId != PaperStatus.DONE) loadRiderId()
     }
 
+    private fun showDriver(d: DriverProfile, checks: List<VerificationCheck>) {
+        _state.update {
+            it.copy(
+                vehicleSeats = d.seats,
+                vehicleName = d.vehicleModel.ifBlank { d.vehicleMake },
+                vehicleLine = vehicleLineOf(d),
+                driverStatus = it.driverStatus ?: d.status.ifBlank { null },
+                papers = papersFrom(d, checks),
+            )
+        }
+    }
+
     /** The driver's car, and what is still missing before a first trip. */
     private suspend fun loadDriver() {
         // Neither is worth a message: publishing says what is missing too.
         try {
-            val d = api.driverMe().driver
-            _state.update {
-                it.copy(
-                    vehicleSeats = d.seats,
-                    vehicleName = d.vehicleModel.ifBlank { d.vehicleMake },
-                    vehicleLine = vehicleLineOf(d),
-                    driverStatus = it.driverStatus ?: d.status.ifBlank { null },
-                )
-            }
+            val d = fresh(Saved.DRIVER, DriverMe.serializer()) { api.driverMe() }.driver
             val complete = d.idVerified && d.licenceVerified && d.vehicleVerified
-            val checks = if (complete) emptyList() else api.verification().checks
-            _state.update { it.copy(papers = papersFrom(d, checks)) }
+            val checks = if (complete) emptyList() else fresh(Saved.CHECKS, VerificationStatus.serializer()) { api.verification() }.checks
+            showDriver(d, checks)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -370,7 +439,8 @@ class DashboardViewModel @Inject constructor(
     }
 
     private suspend fun refreshDriver() {
-        _state.update { it.copy(requests = it.requests.copy(loading = true, error = null)) }
+        // Only a skeleton when there is nothing to show yet.
+        _state.update { it.copy(requests = it.requests.copy(loading = it.driverTrips.isEmpty() && it.requests.pending.isEmpty(), error = null)) }
         try {
             val trips = api.driverTrips().trips
             _state.update { it.copy(driverTrips = trips) }
@@ -379,6 +449,7 @@ class DashboardViewModel @Inject constructor(
             val riders = upcoming?.let { api.driverTripBookings(it.id).bookings }.orEmpty()
             val pending = (riders + asked.flatMap { api.driverTripBookings(it.id).bookings }).filter { it.status == "pending" }
             _state.update { it.copy(requests = it.requests.copy(loading = false, pending = pending, riders = riders)) }
+            cache.put(Saved.REQUESTS, SavedRequests.serializer(), SavedRequests(trips, pending, riders))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -530,6 +601,15 @@ class DashboardViewModel @Inject constructor(
     fun signOut() = viewModelScope.launch {
         push.forget()
         sessions.current()?.let { current -> runCatching { api.logout(RefreshBody(current.refreshToken)) } }
+        cache.clear() // what was kept belongs to the person signing out
         sessions.clear()
     }
+}
+
+/** The ID card on a rider's Profile, from their NIN check. */
+internal fun riderIdFrom(checks: List<VerificationCheck>): PaperStatus = when (checks.firstOrNull { it.kind == "nin" }?.status) {
+    "approved" -> PaperStatus.DONE
+    "submitted" -> PaperStatus.CHECKING
+    "rejected" -> PaperStatus.FIX
+    else -> PaperStatus.ADD
 }

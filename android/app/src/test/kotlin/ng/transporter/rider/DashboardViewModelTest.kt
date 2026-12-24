@@ -24,7 +24,10 @@ import ng.transporter.model.User
 import ng.transporter.network.Impact
 import ng.transporter.network.VerificationStatus
 import ng.transporter.onboarding.Routes
+import kotlinx.coroutines.CompletableDeferred
 import ng.transporter.testing.FakeRealtime
+import ng.transporter.testing.MemoryResponseCache
+import ng.transporter.testing.testUser
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.testCheck
@@ -438,5 +441,86 @@ class DashboardViewModelTest {
         runCurrent()
         assertEquals(PaperStatus.DONE, id())
         assertEquals(PaperStatus.ADD, vm.state.value.papers!!.first { it.kind == Paper.Kind.LICENCE }.status)
+    }
+
+    // Saved answers: the dashboard draws last time's data at once, then refreshes.
+
+    private suspend fun MemoryResponseCache.remember(me: User, bookings: BookingsResponse = BookingsResponse()) {
+        put(Saved.ME, User.serializer(), me)
+        put(Saved.BOOKINGS, BookingsResponse.serializer(), bookings)
+    }
+
+    @Test
+    fun savedAnswers_areShownAtOnce_thenTheServersReplaceThem() = runTest(dispatcher) {
+        val cache = MemoryResponseCache()
+        cache.remember(User("u1", "ada@example.com", null, "Ada Old", "rider"))
+        cache.put(Saved.IMPACT, Impact.serializer(), Impact(sharedRides = 2, co2SavedGrams = 900))
+        val answer = CompletableDeferred<User>()
+        api.onMe = { answer.await() }
+
+        val vm = DashboardViewModel(api, sessions, realtime, cache)
+        runCurrent()
+        // No skeleton: last time's name is up while the server thinks.
+        assertFalse(vm.state.value.loading)
+        assertEquals("Ada Old", vm.state.value.userName)
+        assertEquals(900L, vm.state.value.impact?.co2SavedGrams)
+
+        answer.complete(User("u1", "ada@example.com", null, "Ada New", "rider"))
+        runCurrent()
+        assertEquals("Ada New", vm.state.value.userName)
+        // And the new answer is kept for next time.
+        assertEquals("Ada New", cache.get(Saved.ME, User.serializer())?.fullName)
+    }
+
+    @Test
+    fun withNothingSaved_theSkeletonShowsUntilTheServerAnswers() = runTest(dispatcher) {
+        val answer = CompletableDeferred<User>()
+        api.onMe = { answer.await() }
+        val vm = DashboardViewModel(api, sessions, realtime, MemoryResponseCache())
+        runCurrent()
+        assertTrue(vm.state.value.loading)
+        answer.complete(testUser())
+        runCurrent()
+        assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun aFailedRefresh_keepsTheSavedAnswers_insteadOfAnError() = runTest(dispatcher) {
+        val cache = MemoryResponseCache()
+        cache.remember(User("u1", "ada@example.com", null, "Ada Saved", "rider"))
+        api.onMe = { throw java.io.IOException("offline") }
+        val vm = DashboardViewModel(api, sessions, realtime, cache)
+        runCurrent()
+        assertEquals("Ada Saved", vm.state.value.userName)
+        assertFalse(vm.state.value.loading)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun aDriversSavedTripsAndRequests_showWithoutTheirSkeleton() = runTest(dispatcher) {
+        val cache = MemoryResponseCache()
+        cache.remember(User("u1", "d@example.com", null, "Dele Driver", "driver"))
+        cache.put(Saved.REQUESTS, SavedRequests.serializer(), SavedRequests(trips = listOf(driverTrip("soon", "2026-12-26T07:00:00+01:00"))))
+        val trips = CompletableDeferred<DriverTripsResponse>()
+        api.onDriverTrips = { trips.await() }
+        val vm = DashboardViewModel(api, sessions, realtime, cache)
+        runCurrent()
+        assertFalse(vm.state.value.requests.loading)
+        assertEquals(listOf("soon"), vm.state.value.driverTrips.map { it.id })
+        trips.complete(DriverTripsResponse(emptyList()))
+        runCurrent()
+        assertEquals(emptyList<String>(), vm.state.value.driverTrips.map { it.id })
+    }
+
+    @Test
+    fun signingOut_forgetsTheSavedAnswers() = runTest(dispatcher) {
+        val cache = MemoryResponseCache()
+        val vm = DashboardViewModel(api, sessions, realtime, cache)
+        runCurrent()
+        assertTrue(cache.saved.isNotEmpty())
+        vm.signOut()
+        runCurrent()
+        assertEquals(1, cache.clears)
+        assertTrue(cache.saved.isEmpty())
     }
 }

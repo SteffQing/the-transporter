@@ -150,6 +150,7 @@ Test plan and per-screen checklist: `TESTING.md`.
   Publishing a trip can answer 409 `route_provider_changed` ("The map service changed. Pick your route
   again."): `DriverPublishViewModel` shows that message, clears the picked route and loads the routes again.
   Tests: `MapChoiceTest` (+ `MapHeaderInterceptorTest`), `DriverPublishViewModelTest`, `DriverPublishRouteScreenTest`.
+- **Saved answers (no skeleton on every open):** `network/ResponseCache.kt` keeps the last answer to a screen's calls on the phone, per signed-in person (`DiskResponseCache`, app cache folder), wiped on sign-out. `DashboardViewModel` draws saved answers first (`showSaved`) and refreshes behind them; a failed refresh keeps them on screen instead of an error, and skeletons show only when nothing was saved. New screens that load on every open should follow the same pattern. Tests use `MemoryResponseCache` or `ResponseCache.None`.
 - **Errors** shown to users come from `Throwable.userMessage()`. Money is kobo; display
   with `formatNaira()`. One-off navigation/events from a ViewModel go through a
   `Channel` exposed as a `Flow` (see `HomeViewModel.openTrip`).
