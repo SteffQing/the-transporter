@@ -139,13 +139,17 @@ fun DriverPublishRouteScreen(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.hair)) {
                             Text(routeTitle(route.via, index), style = TText.bodyStrong)
-                            Text(routeFacts(route.durationS, route.distanceM, fastest = index == s.routes.indices.minByOrNull { s.routes[it].durationS }), style = TText.caption)
+                            Text(
+                                routeFacts(route.durationS, route.distanceM, fastest = index == s.routes.indices.minByOrNull { s.routes[it].durationS }, trafficDelayS = route.trafficDelayS),
+                                style = TText.caption,
+                            )
                         }
                         RadioButton(selected = chosen, onClick = { vm.selectRoute(index) })
                     }
                 }
             }
 
+            if (!s.loadingRoutes && s.routes.isNotEmpty() && s.routes.none { it.trafficDelayS != null }) Text(NO_TRAFFIC_NOTE, style = TText.caption)
             Text("Journey details", style = TText.bodyStrong)
             // The day and the seats were picked on Home; here they are fixed.
             Row(horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {
@@ -293,6 +297,12 @@ internal fun timeLabel(time: String): String =
 /** A route choice is named by its roads ("Via A2 and F126"), or by its place in the list when the router named none. */
 internal fun routeTitle(via: String, index: Int): String = if (via.isNotBlank()) "Via $via" else "Route ${index + 1}"
 
-/** "3h 25m · 198 km · Fastest". */
-internal fun routeFacts(durationS: Int, distanceM: Int, fastest: Boolean): String =
-    listOfNotNull(formatDuration(durationS), formatDistance(distanceM), "Fastest".takeIf { fastest }).joinToString(" · ")
+/** "3h 25m · 198 km · +15 min traffic · Fastest". The traffic part only when the router knows it. */
+internal fun routeFacts(durationS: Int, distanceM: Int, fastest: Boolean, trafficDelayS: Int? = null): String =
+    listOfNotNull(formatDuration(durationS), formatDistance(distanceM), trafficDelayS?.let(::trafficLabel), "Fastest".takeIf { fastest }).joinToString(" · ")
+
+/** "+15 min traffic", or "Clear roads" under two minutes. */
+internal fun trafficLabel(delayS: Int): String = if (delayS < 120) "Clear roads" else "+${formatDuration(delayS)} traffic"
+
+/** Said once under the routes when none of them knows today's traffic (a fallback router planned them). */
+internal const val NO_TRAFFIC_NOTE = "Drive times don't include live traffic right now."

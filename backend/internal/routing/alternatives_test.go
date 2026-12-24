@@ -19,7 +19,7 @@ func TestGoogleRoutesReturnsAlternatives(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		body = string(raw)
-		_, _ = fmt.Fprintf(w, `{"routes":[{"distanceMeters":180000,"duration":"8500s","polyline":{"encodedPolyline":%q}},{"distanceMeters":191000,"duration":"9000s","polyline":{"encodedPolyline":%q}}]}`, first, second)
+		_, _ = fmt.Fprintf(w, `{"routes":[{"distanceMeters":180000,"duration":"8500s","staticDuration":"7600s","polyline":{"encodedPolyline":%q}},{"distanceMeters":191000,"duration":"9000s","polyline":{"encodedPolyline":%q}}]}`, first, second)
 	}))
 	defer srv.Close()
 	old := googleRoutesURL
@@ -35,6 +35,10 @@ func TestGoogleRoutesReturnsAlternatives(t *testing.T) {
 	}
 	if len(routes) != 2 || routes[0].DistanceM != 180000 || routes[1].DistanceM != 191000 {
 		t.Fatalf("routes = %+v", routes)
+	}
+	// Traffic adds 900 s to the first; the second had no traffic-free time, so no claim.
+	if routes[0].TrafficDelayS == nil || *routes[0].TrafficDelayS != 900 || routes[1].TrafficDelayS != nil {
+		t.Fatalf("traffic delays = %v, %v", routes[0].TrafficDelayS, routes[1].TrafficDelayS)
 	}
 }
 

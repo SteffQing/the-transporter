@@ -58,3 +58,12 @@ func TestRoadNamesAreTidied(t *testing.T) {
 		}
 	}
 }
+
+func TestTrafficDelayNeverGoesNegative(t *testing.T) {
+	if d := trafficDelay(100, "130s"); d == nil || *d != 0 {
+		t.Fatalf("faster than empty roads: %v", d)
+	}
+	if d := trafficDelay(100, ""); d != nil {
+		t.Fatalf("no traffic-free time should give no delay, got %d", *d)
+	}
+}

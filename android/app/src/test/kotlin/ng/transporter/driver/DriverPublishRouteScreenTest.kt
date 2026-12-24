@@ -94,6 +94,8 @@ class DriverPublishRouteScreenTest {
         compose.onNodeWithText("1h 40m · 120 km · Fastest").assertExists()
         compose.onNodeWithText("2h · 140 km").assertExists()
         compose.onNodeWithText("Route 2").assertExists()
+        // These routes came without traffic: say so once, never "clear roads".
+        compose.onNodeWithText(NO_TRAFFIC_NOTE).performScrollTo().assertExists()
         assertEquals(2, scene?.alternatives?.size)
         assertEquals(0, scene?.selectedIndex)
         assertNotNull(scene?.origin)
@@ -226,5 +228,22 @@ class DriverPublishRouteScreenTest {
         assertEquals("Monday 4 January", dayLabel("2027-01-04"))
         assertEquals("8:00 AM", timeLabel("08:00"))
         assertEquals("6:00 PM", timeLabel("18:00"))
+    }
+
+    @Test
+    fun googlesTrafficShowsOnEachRoute_andTheNoTrafficNoteGoes() {
+        api.onRouteAlternatives = { _, _, _, _ ->
+            RouteAlternativesResponse(
+                listOf(
+                    RouteResponse(id = "g-1", provider = "google", distanceM = 120_000, durationS = 6_000, via = "A2", trafficDelayS = 900, geometry = line),
+                    RouteResponse(id = "g-2", provider = "google", distanceM = 140_000, durationS = 7_200, trafficDelayS = 30, geometry = line),
+                ),
+            )
+        }
+        render()
+        waitForText("Via A2")
+        compose.onNodeWithText("1h 40m · 120 km · +15m traffic · Fastest").assertExists()
+        compose.onNodeWithText("2h · 140 km · Clear roads").assertExists()
+        compose.onNodeWithText(NO_TRAFFIC_NOTE).assertDoesNotExist()
     }
 }

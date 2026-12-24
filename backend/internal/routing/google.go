@@ -50,7 +50,7 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Goog-Api-Key", g.APIKey)
-	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.description,routes.polyline.encodedPolyline")
+	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.staticDuration,routes.description,routes.polyline.encodedPolyline")
 	resp, err := g.Client.Do(req)
 	if err != nil {
 		return nil, breaker.StripURL(err)
@@ -61,10 +61,11 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 	}
 	var parsed struct {
 		Routes []struct {
-			Distance    int    `json:"distanceMeters"`
-			Duration    string `json:"duration"`
-			Description string `json:"description"` // the main road, e.g. "A2"
-			Polyline    struct {
+			Distance       int    `json:"distanceMeters"`
+			Duration       string `json:"duration"`
+			Description    string `json:"description"`    // the main road, e.g. "A2"
+			StaticDuration string `json:"staticDuration"` // the same drive with no traffic
+			Polyline       struct {
 				Encoded string `json:"encodedPolyline"`
 			} `json:"polyline"`
 		} `json:"routes"`
@@ -86,10 +87,11 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 			return nil, err
 		}
 		out = append(out, Route{
-			DistanceM: r.Distance,
-			DurationS: int(seconds + 0.5),
-			Via:       strings.TrimSpace(r.Description),
-			Geometry:  downsample(pts, maxGeometryPoints),
+			DistanceM:     r.Distance,
+			DurationS:     int(seconds + 0.5),
+			Via:           strings.TrimSpace(r.Description),
+			TrafficDelayS: trafficDelay(seconds, r.StaticDuration),
+			Geometry:      downsample(pts, maxGeometryPoints),
 		})
 	}
 	if len(out) > 2 {
@@ -118,7 +120,7 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Goog-Api-Key", g.APIKey)
-	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.description,routes.polyline.encodedPolyline")
+	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.staticDuration,routes.description,routes.polyline.encodedPolyline")
 	resp, err := g.Client.Do(req)
 	if err != nil {
 		return Route{}, breaker.StripURL(err)
@@ -129,10 +131,11 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 	}
 	var parsed struct {
 		Routes []struct {
-			Distance    int    `json:"distanceMeters"`
-			Duration    string `json:"duration"`
-			Description string `json:"description"` // the main road, e.g. "A2"
-			Polyline    struct {
+			Distance       int    `json:"distanceMeters"`
+			Duration       string `json:"duration"`
+			Description    string `json:"description"`    // the main road, e.g. "A2"
+			StaticDuration string `json:"staticDuration"` // the same drive with no traffic
+			Polyline       struct {
 				Encoded string `json:"encodedPolyline"`
 			} `json:"polyline"`
 		} `json:"routes"`
@@ -152,5 +155,20 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 	if err != nil {
 		return Route{}, err
 	}
-	return Route{DistanceM: r.Distance, DurationS: int(seconds + 0.5), Via: strings.TrimSpace(r.Description), Geometry: downsample(pts, maxGeometryPoints)}, nil
+	return Route{DistanceM: r.Distance, DurationS: int(seconds + 0.5), Via: strings.TrimSpace(r.Description), TrafficDelayS: trafficDelay(seconds, r.StaticDuration), Geometry: downsample(pts, maxGeometryPoints)}, nil
+}
+
+// trafficDelay is how much longer today's traffic makes the drive than empty
+// roads would: Google's duration (traffic-aware) minus its staticDuration.
+// Nil when Google didn't say, so "no delay" is never claimed without data.
+func trafficDelay(withTraffic float64, static string) *int {
+	var s float64
+	if _, err := fmt.Sscanf(strings.TrimSuffix(static, "s"), "%f", &s); err != nil || static == "" {
+		return nil
+	}
+	d := int(withTraffic - s + 0.5)
+	if d < 0 {
+		d = 0
+	}
+	return &d
 }

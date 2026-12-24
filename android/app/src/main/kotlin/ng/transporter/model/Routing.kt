@@ -39,6 +39,8 @@ data class RouteResponse(
     @SerialName("duration_s") val durationS: Int = 0,
     /** The main roads, e.g. "A2 and F126"; empty when the router named none. */
     val via: String = "",
+    /** Extra time today's traffic adds. Null when the route came from a fallback that knows no traffic. */
+    @SerialName("traffic_delay_s") val trafficDelayS: Int? = null,
     val geometry: List<RoutePoint> = emptyList(),
     val from: RouteStand = RouteStand(),
     val to: RouteStand = RouteStand(),
