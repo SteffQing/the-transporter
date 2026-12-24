@@ -147,8 +147,11 @@ class AccountTest {
         val vm = AccountDetailsViewModel(api, files)
         compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
         waitForText("Save")
+        compose.onNodeWithContentDescription("Change profile photo").performClick()
+        waitForText("Choose a photo")
         compose.runOnIdle { vm.setPhoto(Uri.parse("content://photos/1")) }
-        compose.waitUntil(10_000) { vm.state.value.pendingPhoto != null } // the first picture decode loads native graphics
+        waitForNoText("Choose a photo")
+        compose.waitUntil(10_000) { vm.state.value.pendingPhoto != null }
         compose.runOnIdle { vm.removePhoto() }
         assertEquals(null, vm.state.value.pendingPhoto)
         assertFalse(vm.state.value.canSave)
