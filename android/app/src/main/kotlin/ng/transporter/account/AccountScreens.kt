@@ -109,7 +109,7 @@ fun AccountDetailsScreen(onBack: () -> Unit, vm: AccountDetailsViewModel = hiltV
     if (photoSheet && saved != null) {
         PhotoSheet(
             hasPhoto = s.hasPhoto,
-            photo = PhotoActions(s.photoBusy, s.error, vm::setPhoto, vm::removePhoto, vm::clearError),
+            photo = PhotoActions(s.photoBusy, s.error, vm::setPhoto, vm::removePhoto, vm::clearError, ready = (s.pendingPhoto as? PhotoChange.New)?.path),
             onClose = { photoSheet = false },
         )
     }

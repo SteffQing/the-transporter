@@ -59,6 +59,8 @@ class PhotoActions(
     val onRemove: () -> Unit = {},
     /** The sheet was closed: forget an old error. */
     val onClear: () -> Unit = {},
+    /** Changes each time a newly picked photo is ready (its file); the sheet closes then. */
+    val ready: String? = null,
 )
 
 /** The person's picture as a button, with a small camera on it. [preview] is a picked photo not saved yet. */
@@ -95,13 +97,11 @@ fun PhotoAvatar(photo: String?, name: String, onClick: () -> Unit, modifier: Mod
 fun PhotoSheet(hasPhoto: Boolean, photo: PhotoActions, onClose: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), photo.onPicked)
     val close = { photo.onClear(); onClose() }
-    var started by remember { mutableStateOf(false) }
-    LaunchedEffect(photo.busy) {
-        if (photo.busy) {
-            started = true
-        } else if (started && photo.error == null) {
-            close()
-        }
+    // Close once a photo picked here is ready. Watching for "busy" to end
+    // missed photos made ready before the sheet looked; this cannot.
+    val readyAtOpen = remember { photo.ready }
+    LaunchedEffect(photo.ready) {
+        if (photo.ready != null && photo.ready != readyAtOpen && photo.error == null) close()
     }
     ModalBottomSheet(
         onDismissRequest = { if (!photo.busy) close() },
