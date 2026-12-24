@@ -121,6 +121,8 @@ export function Table<T>({
   const pageRows = table.getRowModel().rows;
   const showSkeleton = loading && !rows;
   const pages = table.getPageCount();
+  // A column of buttons only when some row on screen has one.
+  const rowActions = actions && pageRows.some((r) => actions(r.original) != null) ? actions : undefined;
 
   return (
     <div className="table" aria-busy={loading || undefined}>
@@ -163,7 +165,7 @@ export function Table<T>({
                     <span key={c.id}>{flexRender(c.column.columnDef.cell, c.getContext())}</span>
                   ))}
                 </div>
-                {actions && <div className="table-item-actions">{actions(row.original)}</div>}
+                {actions?.(row.original) != null && <div className="table-item-actions">{actions(row.original)}</div>}
               </li>
             );
           })}
@@ -196,7 +198,7 @@ export function Table<T>({
                       </th>
                     );
                   })}
-                  {actions && <th aria-label="Actions" />}
+                  {rowActions && <th aria-label="Actions" />}
                 </tr>
               ))}
             </thead>
@@ -208,9 +210,9 @@ export function Table<T>({
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   ))}
-                  {actions && (
+                  {rowActions && (
                     <td className="end">
-                      <div className="td-actions">{actions(row.original)}</div>
+                      <div className="td-actions">{rowActions(row.original)}</div>
                     </td>
                   )}
                 </tr>

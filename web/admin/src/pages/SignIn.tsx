@@ -29,11 +29,15 @@ export function SignIn() {
 
   return (
     <div className="signin">
-      <div className="signin-band">
-        <span className="stripes wide" aria-hidden />
-        <h1>Transporter admin</h1>
+      <div className="signin-art" aria-hidden>
+        <img src="/art/home.webp" alt="" width="1000" height="921" />
       </div>
       <div className="signin-body">
+        <div className="signin-head">
+          <span className="side-mark" aria-hidden>T</span>
+          <h1>Sign in to Transporter admin</h1>
+          <p className="muted">For the team that checks drivers, approves withdrawals and keeps trips safe.</p>
+        </div>
         <button className="big" onClick={() => run(signInWithPasskey)} disabled={busy}>
           Sign in with passkey
         </button>
@@ -58,7 +62,7 @@ export function SignIn() {
               />
             </label>
           )}
-          <button type="submit" className="ghost-strong" disabled={busy}>
+          <button type="submit" className="secondary" disabled={busy}>
             {sent ? "Sign in" : "Email me a code"}
           </button>
           {sent && (

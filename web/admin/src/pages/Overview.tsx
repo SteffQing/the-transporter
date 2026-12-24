@@ -78,6 +78,9 @@ export function Overview() {
 
   return (
     <div className="overview">
+      <div className="cover" aria-hidden>
+        <img src="/art/trip.webp" alt="" width="1720" height="600" />
+      </div>
       <ErrorNote message={error} onRetry={reload} />
       <DaySheet data={data} />
       {data && <NeedsYou data={data} />}

@@ -1,8 +1,17 @@
 # Admin dashboard
 
 Vite + React + TypeScript single-page app. Builds to static files that Cloudflare
-serves, so it costs nothing on our server. Built phone-first: bottom tabs on
-phones, a left rail on wider screens.
+serves, so it costs nothing on our server.
+
+It looks like a quiet work tool: one sidebar with every page and a count of what
+is waiting, dense lists, and detail pages laid out as properties. On phones the
+sidebar slides in from the menu button. Light and dark follow the device, or
+the switch at the bottom of the sidebar (kept in this browser only). Search
+anyone or jump to a page with Ctrl K (Cmd K on a Mac) or "/", and press "g" then
+O, C, W, P, T or R to go to Overview, Checks, Withdrawals, People, Trips or
+Routes. Colours are mixed from the shared tokens in `styles.css`. The app's 3D
+art (`public/art`, copied from the Android app) appears on the overview cover,
+sign-in and the missing-page screen only.
 
 ```
 src/
@@ -11,13 +20,15 @@ src/
   auth.ts             passkey and email-code sign-in (admins and super admins)
   push.ts             alerts in this browser (Firebase, loaded only when used)
   hooks.ts            useApi, useList, useSession, useIsSuper, useMediaQuery
+  theme.ts            light, dark or same as the device
   fare.ts            the rules' types and the fare sums for the example on Rules
   format.ts           naira and date formatting
   components/
     Table.tsx         THE table: the only file that imports @tanstack/react-table
     DayStrip.tsx      14-day fares chart
-    Shell.tsx         app frame and navigation
-    SearchBox.tsx     finds anyone, at the top of every page
+    Shell.tsx         app frame: sidebar, phone bar, keyboard shortcuts
+    Command.tsx       search people and pages (Ctrl K)
+    Icon.tsx          the small line icons
     restrict.tsx      suspend a driver, block a person
     ui.tsx            Status, Segmented, Sheet, PageHead, PersonLink, ReasonForm, ErrorNote
   pages/              Overview, Checks, Withdrawals, People, Person, Trips, Routes, Activity,
@@ -63,8 +74,7 @@ const trips = useList<AdminTrip>("/v1/admin/trips", "trips", (t) => t.id, "statu
 
 `admin` and `super_admin`: the table is in `docs/admin-plan.md`. The server
 decides, from the role in the database on every request. `useIsSuper()` only
-hides what a plain admin can't use. Super admins add others on the Admins page
-(on a phone: Account > Admins).
+hides what a plain admin can't use. Super admins add others on the Admins page.
 
 Use `PersonLink` wherever a name is shown, so it opens that person's page.
 
@@ -72,7 +82,7 @@ Use `PersonLink` wherever a name is shown, so it opens that person's page.
 
 Every admin action is written down by the server in the same transaction, and
 the database refuses to change or delete an entry. Super admins read all of it
-on the Activity page (on a phone: Account > Activity log); a person's page shows
+on the Activity page; a person's page shows
 what concerns them. A new kind of action needs a name in
 `backend/internal/activity` and words in `pages/Activity.tsx`.
 
@@ -80,7 +90,7 @@ what concerns them. A new kind of action needs a name in
 
 Commission, the no-show refund and the late-cancel refunds are saved as versions
 in the database, not in `.env` (which only seeds the first one). Everyone on the
-site reads them on the Rules page (on a phone: Account > Rules); super admins
+site reads them on the Rules page; super admins
 change them. Saving shows an example N10,000 seat, worked out with the same
 whole-kobo sums as the server (`src/fare.ts`), and says plainly that bookings
 already made keep their old rules. The server checks the numbers again.

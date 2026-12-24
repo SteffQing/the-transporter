@@ -22,6 +22,9 @@ import { Trips } from "./pages/Trips";
 import { Routes } from "./pages/Routes";
 import { Withdrawals } from "./pages/Withdrawals";
 import { keepPushAlive } from "./push";
+import { initTheme } from "./theme";
+
+initTheme();
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 if (dsn) Sentry.init({ dsn, environment: import.meta.env.MODE, tracesSampleRate: 0.05 });
@@ -61,7 +64,10 @@ function App() {
         {session.role === "super_admin" && <Route path="/admins" component={Admins} />}
         <Route path="/account" component={Account} />
         <Route>
-          <p className="muted">That page doesn't exist. Use the menu to get back.</p>
+          <div className="empty">
+            <img src="/art/quiet.webp" alt="" width="160" height="120" />
+            <p>That page doesn't exist. Use the menu to get back.</p>
+          </div>
         </Route>
       </Switch>
     </Shell>

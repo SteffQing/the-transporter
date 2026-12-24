@@ -1,6 +1,5 @@
 // Your own things: alerts in this browser, a passkey, signing out.
 import { useState } from "react";
-import { Link } from "wouter";
 import { addPasskey, signOut } from "../auth";
 import { ErrorNote, PageHead } from "../components/ui";
 import { useApi, useIsSuper } from "../hooks";
@@ -35,34 +34,6 @@ export function Account() {
       </p>
 
       <Alerts isSuper={isSuper} />
-
-      <div className="account-admins">
-        <section className="section">
-          <h2>Rules</h2>
-          <p className="muted">Commission and refunds.{isSuper ? " Change them here." : ""}</p>
-          <Link href="/rules" className="button-link">See the rules</Link>
-        </section>
-        <section className="section">
-          <h2>Routes</h2>
-          <p className="muted">The busiest routes, and searches that found no ride.</p>
-          <Link href="/routes" className="button-link">See routes</Link>
-        </section>
-      </div>
-
-      {isSuper && (
-        <div className="account-admins">
-          <section className="section">
-            <h2>Activity log</h2>
-            <p className="muted">What every admin did, to whom, when and why.</p>
-            <Link href="/activity" className="button-link">See the log</Link>
-          </section>
-          <section className="section">
-            <h2>Admins</h2>
-            <p className="muted">Add people to this site, change what they can do, or remove them.</p>
-            <Link href="/admins" className="button-link">See admins</Link>
-          </section>
-        </div>
-      )}
 
       <section className="section">
         <h2>Signing in</h2>
