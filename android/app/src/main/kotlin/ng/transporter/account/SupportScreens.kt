@@ -156,7 +156,7 @@ fun SupportScreen(onBack: () -> Unit, vm: SupportViewModel = hiltViewModel(), ne
                     }
                 }
                 if (contacts.email.isNotBlank()) {
-                    SoftButton("Email us", { context.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", contacts.email, null))) })
+                    SoftButton("Email us", { context.open(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + contacts.email))) })
                     Text(contacts.email, style = TText.caption)
                 }
             }
