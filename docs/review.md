@@ -138,8 +138,8 @@ admin > Trips > Bookings.
 **Was:** nobody could book without a verified NIN.
 
 **Now:** passengers book with no identity check (the BlaBlaCar approach).
-Verifying is optional and shows a badge to drivers, who approve every
-request by hand anyway. Drivers still need NIN, licence and vehicle checks
+Verifying is optional and shows a badge to drivers, who approve each
+request by hand unless they chose automatic approval for the trip. Drivers still need NIN, licence and vehicle checks
 before they can publish.
 
 **Where:** `backend/internal/verification/gate.go` (`CanBook`),
@@ -162,6 +162,3 @@ bucket. The first run on the server is the real test.
 
 - Kuda field names are read from their guides, not from a live run. First
   sandbox run: set `KUDA_DEBUG=1` and compare the logs.
-- `go.sum` isn't committed. Run `go mod tidy && go build ./...` in
-  `backend/` once and commit it.
-- The CI workflow fails to start on GitHub; the Actions tab says why.

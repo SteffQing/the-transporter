@@ -6,7 +6,7 @@
 - Both account roles enter the same rider/DashboardScreen.kt. Role-specific sections belong in this shared dashboard and should be conditionally shown/hidden; do not create a second home screen for drivers.
 - rider/HomeScreen.kt was the retired on-demand screen and has been deleted. Do not restore its pickup-point/fare-quote/wallet request flow.
 - Home is the open-road scene (still, never animated) with the Ride/Drive switch. Rejected and not to return: popular or usual routes, "No trips yet" and "Driving somewhere" cards, and the passenger ticket on the driver's side.
-- driver/DriverHomeScreen.kt is not the home destination. Its old online/offer dispatch model is not the planned-journey product; do not wire it back into navigation.
+- driver/DriverHomeScreen.kt, the old online/offer dispatch screen, has been deleted. That model is not the planned-journey product; do not restore it.
 - The driver half of Home is rider/DriverHome.kt: publish form, Upcoming Trip note, requests. A trip in progress is driver/DriverTripScreen.kt. Build further trip management against the driver's pre-planned route, not on-demand dispatch.
 
 ## Design-token enforcement
@@ -18,7 +18,7 @@
 
 
 One app for passengers and drivers: Gradle module `:app`, package root `ng.transporter`.
-Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre. minSdk 26, compile/target 35, Java 17.
+Kotlin + Jetpack Compose + Hilt + Retrofit + MapLibre + Google Maps SDK. minSdk 26, compile/target 35, Java 17.
 
 **State of the code:** the **splash and onboarding flow** are built against the
 planned-trips API and the designs in `docs/design/` (spec: `docs/design/ONBOARDING_FLOW.md`).
@@ -26,7 +26,7 @@ The **rider dashboard** (`rider/DashboardScreen.kt` + `DashboardViewModel.kt`) i
 built against the planned-trips API: Home, Trips, Profile tabs. Rider Home has the
 trip form (snake calendar and seats sheet, up to `MAX_BOOKING_SEATS`, the largest vehicle; either end
 can be picked first), the next-trip ticket and Trips near you. Driver Home
-has the same form to publish, the Upcoming Trip note and riders waiting for an answer. From/To push the place search (`rider/LocationSearchScreen.kt` + `LocationSearchViewModel.kt`), one screen for riders and drivers with four steps (`SearchStep`): START (map with both ends floating on it and a dot where the person is), TYPE (`GET /v1/places/search`, each match numbered on the map and in the list, art picked by `kind`), PIN (move the map under a pin, named by `GET /v1/places/reverse`) and ROUTE (`GET /v1/routes` drawn between both ends). It never shows vehicles, a date or seats. Its one button hands a `PickedRoute` to `DashboardViewModel.routePicked`, and Date and Seats hop once on Home; leaving early changes nothing there. `spreadPins` keeps close pins apart for the zoom on screen. The current place is cached by `rider/CurrentPlaceCache.kt`. The Trips tab (`rider/MyTrips.kt`) lists My rides, or My drives in Drive mode: Coming up first, then months newest first, with a detail sheet per trip. It shows only what the API returns: no refund on a cancelled booking and no driver earnings. Find my ride pushes `rider/SearchResultsScreen.kt` (rides over a living map; no Book button yet). Pickup points are gone from the app and the database: a trip stop carries its own name, city and coordinates. Starting a trip opens `driver/DriverTripScreen.kt`: next pick-up, boarding codes, no-shows, end of trip. `driver/LocationService.kt` shares the position while a trip is in progress. Trip detail and booking/pay are still the old on-demand placeholders that call endpoints that no longer exist — the next rebuild.
+has the same form to publish, the Upcoming Trip note and riders waiting for an answer. From/To push the place search (`rider/LocationSearchScreen.kt` + `LocationSearchViewModel.kt`), one screen for riders and drivers with four steps (`SearchStep`): START (map with both ends floating on it and a dot where the person is), TYPE (`GET /v1/places/search`, each match numbered on the map and in the list, art picked by `kind`), PIN (move the map under a pin, named by `GET /v1/places/reverse`) and ROUTE (`GET /v1/routes` drawn between both ends). It never shows vehicles, a date or seats. Its one button hands a `PickedRoute` to `DashboardViewModel.routePicked`, and Date and Seats hop once on Home; leaving early changes nothing there. `spreadPins` keeps close pins apart for the zoom on screen. The current place is cached by `rider/CurrentPlaceCache.kt`. The Trips tab (`rider/MyTrips.kt`) lists My rides, or My drives in Drive mode: Coming up first, then months newest first, with a detail sheet per trip. It shows only what the API returns: no refund on a cancelled booking and no driver earnings. Find my ride pushes `rider/SearchResultsScreen.kt` (rides over a living map). Choosing a ride opens `booking/RideDetailsScreen.kt`, which asks for the seats, then `booking/BookingScreen.kt` (pay by transfer, cancel, rate). Pickup points are gone from the app and the database: a trip stop carries its own name, city and coordinates. Starting a trip opens `driver/DriverTripScreen.kt`: next pick-up, boarding codes, no-shows, end of trip. `driver/LocationService.kt` shares the position while a trip is in progress. Publishing goes from Driver Home to `driver/DriverPublishRouteScreen.kt`: the day and seats picked on Home are fixed there, and the driver picks a route and a time (leave between 6 AM and 6 PM Lagos time, arrive by 8 PM, as the server checks).
 The network layer, session storage, theme and tokens are current and tested.
 
 ## Build & test — CI is the only build machine
@@ -79,14 +79,20 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
     rider/        DashboardScreen/ViewModel (Home/My rides/Profile), LocationSearchScreen/
                   ViewModel, SearchResultsScreen/ViewModel, UserLocation, LocationAccess;
                   Home pieces: HomeHeader, RideForm, SnakeCalendar, SeatsSheet, NextTripTicket,
-                  NearbySection, DriverHome, UpcomingNote, MyTrips; TripScreen is an old placeholder
+                  NearbySection, DriverHome, UpcomingNote, MyTrips
     driver/       DriverTripScreen/ViewModel (on the road), publish and requests screens,
-                  LocationService (foreground GPS); DriverHomeScreen is an old placeholder
+                  LocationService (foreground GPS)
+    booking/      RideDetailsScreen/ViewModel (a ride from search, ask for seats),
+                  BookingScreen/ViewModel (pay, cancel, rate), Ticket, Stars
+    papers/       NIN, licence and vehicle papers screens
+    money/        BankAccountScreen/ViewModel, MoneyHistoryScreen/ViewModel
+    push/         Push, PushService (Firebase messaging)
     account/      Pages opened from Profile: Your details, Payment, Settings (grouped list) with its
                   own Email and Passkeys pages, Your vehicle (one, with its papers on the same page; delete and add again, never edit; deleting withdraws its papers), Support and Safety (grouped rows, FAQ accordions),
                   trusted contacts, notifications; PhotoSheet (profile photo, saved with Your details)
     model/        @Serializable data classes matching docs/api.md
-    network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
+    network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors,
+                  MapChoice, ResponseCache
     ui/           Theme.kt (buttons/components), Forms.kt (AppTextField, OtpInput,
                   BackButton), ListGroup.kt (GroupTitle, ListGroup, GroupRow, ExpandableRow/FaqRow:
                   rows inside one rounded surface, accordions), Markdown.kt (legal texts from the API), Road.kt (the road behind every sign-up step), Logo.kt, Tokens.kt
@@ -105,8 +111,8 @@ Test plan and per-screen checklist: `TESTING.md`.
 ## App rules
 
 - **One app, one navigation graph** (`MainActivity.kt`, routes in
-  `onboarding/Routes.kt`): start at `splash`. Signed in → `rider/home` or `driver/home`
-  by session role. Signed out → first launch (intro not seen): intro carousel → create
+  `onboarding/Routes.kt`): start at `splash`. Signed in → `rider/home` for both roles
+  (`Routes.DRIVER_HOME` is the same route). Signed out → first launch (intro not seen): intro carousel → create
   account → email code → optional passkey offer → `welcome` or (driver) `driver/id`
   → `driver/car` → `welcome`, which opens Home. Returning (intro seen): `login` (passkey first, email
   code fallback). Session cleared in the dashboard area → back to `login`.
@@ -133,8 +139,9 @@ Test plan and per-screen checklist: `TESTING.md`.
   `RealtimeClient` and `Passkeys` are `open` so tests can subclass them (`FakeRealtime`,
   `FakePasskeys`).
 - **Which map: Google first, OpenFreeMap (MapLibre) as the fallback, switching by itself.**
-  `-Ptransporter.mapProvider=google` plus a key (`BuildConfig.MAP_PROVIDER` / `GOOGLE_MAPS_API_KEY`)
-  is only a *preference* (`buildPrefersGoogle()`); `network/MapChoice.kt` (Hilt singleton, a
+  There is no provider flag. A build with `-Ptransporter.googleMapsApiKey` set (`BuildConfig.GOOGLE_MAPS_API_KEY`,
+  from the `GOOGLE_MAPS_ANDROID_API_KEY` Actions secret in release builds) prefers Google
+  (`buildPrefersGoogle()` is true when the key is not blank); `network/MapChoice.kt` (Hilt singleton, a
   `StateFlow<MapKind>` GOOGLE or OPEN) decides at run time. It starts on Google when the build prefers it,
   else on the open map; `MainActivity` calls `start()` in `onStart` and `stop()` in `onStop`, which asks
   `GET /v1/map-config` (`{"map":"google"|"open"}`, public) at once (app start and coming back to the
@@ -153,7 +160,7 @@ Test plan and per-screen checklist: `TESTING.md`.
 - **Saved answers (no skeleton on every open):** `network/ResponseCache.kt` keeps the last answer to a screen's calls on the phone, per signed-in person (`DiskResponseCache`, app cache folder), wiped on sign-out. `DashboardViewModel` draws saved answers first (`showSaved`) and refreshes behind them; a failed refresh keeps them on screen instead of an error, and skeletons show only when nothing was saved. New screens that load on every open should follow the same pattern. Tests use `MemoryResponseCache` or `ResponseCache.None`.
 - **Errors** shown to users come from `Throwable.userMessage()`. Money is kobo; display
   with `formatNaira()`. One-off navigation/events from a ViewModel go through a
-  `Channel` exposed as a `Flow` (see `HomeViewModel.openTrip`).
+  `Channel` exposed as a `Flow` (see `DashboardViewModel.openTrip`).
 - **Design core / tokens**: `packages/tokens/tokens.json` is the single source of truth
   for colour, gradients, type, radius, space, touch and motion; the human-readable guide
   is `docs/design/DESIGN_CORE.md`. Never hard-code a hex, font size, spacing or radius in

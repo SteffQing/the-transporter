@@ -98,8 +98,9 @@ Things to get right:
 What was decided on the way:
 
 - Every admin request reads the role from the database, not only the money ones.
-- A driver's account can't be made an admin: an account has one role, and they
-  would lose the driver side of the app. They use another email.
+- The admin title is kept apart from the app role: `users.admin_role` is
+  `admin` or `super_admin`, and `users.role` stays `rider` or `driver`. So a
+  driver can be made an admin and keeps the driver side of the app.
 - An admin can't be blocked until a super admin removes them as an admin.
 - Suspending or blocking a driver leaves their published trips up until an admin
   cancels them. (Since stage 2 nobody new can book them.)
@@ -157,8 +158,8 @@ What was decided on the way:
   1 km, the travel day, the day of the search and how many rides came back.
 - Busiest routes group trips by first and last stop name, so two stops in one
   town are separate routes.
-- On a phone, Rules and Routes are reached from Account: the bottom bar has room
-  for five tabs.
+- On a phone, every page, Rules and Routes included, is in the sidebar that
+  slides in from the menu button.
 
 ## At the end of each stage
 

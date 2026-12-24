@@ -27,7 +27,7 @@ Decided so far:
 
 ### What is already written
 
-294 JVM tests + 2 emulator smoke tests:
+About 720 JVM tests + 2 emulator smoke tests:
 
 **Foundations**
 - `model/ModelsTest` — money formatting, trip status rules, JSON decoding (snake_case,
@@ -53,7 +53,7 @@ Decided so far:
   `DriverOnboardingScreensTest`: every state and button of those screens, with reduced motion.
 
 **Rider dashboard (planned-trips home)**
-- `model/PlannedTripsTest` (6) — date badge weekday/day, ride row day/time and month
+- `model/PlannedTripsTest` (11) — date badge weekday/day, ride row day/time and month
   heading, `formatTripDay`, driver vehicle string, booking `isUpcoming` rules,
   status labels.
 - `model/PlacesTest` (3) — place subtitle (kind prefix, area + state, blanks and the
@@ -61,14 +61,14 @@ Decided so far:
 - `model/RoutingTest` (5) — `formatDuration` (minutes/hours, under a minute),
   `formatDistance` (m → km, one decimal), highway stand label (highway + ref, no
   duplicates), stand coordinates, `RouteResponse` JSON decoding (snake_case, stands).
-- `rider/DashboardViewModelTest` (18) — load, next booking, places, dates, seats, swap,
+- `rider/DashboardViewModelTest` (29) — load, next booking, places, dates, seats, swap,
   trips near you, sign out; driver requests from every trip and their live refresh, offered
   seats.
 - `rider/DashboardScreenTest` (15) — scene and Ride/Drive switch, form, calendar and seats
   sheets, Find my ride, ticket, trips near you in every state, tabs, sign out.
 - `rider/MyTripsTest` (16) — My rides and My drives: order, labels, detail sheets, refund only
   after a no-show, no earnings, book or publish again, loading, empty and error states.
-- `rider/DriverHomeTest` (14) — Upcoming Trip note (peel off, swipe, stick back, Manage,
+- `rider/DriverHomeTest` (15) — Upcoming Trip note (peel off, swipe, stick back, Manage,
   Start trip, refusal, Continue), publish form, location off, requests in every state,
   non-drivers.
 - `driver/DriverTripScreenTest` (11) and `DriverTripViewModelTest` (11) — next pick-up,
@@ -79,23 +79,18 @@ Decided so far:
 - `rider/LocationSearchViewModelTest`, `LocationSearchScreenTest`: the four steps, numbered pins,
   recent places, where they are now, the same place refused, moving the map under a pin, offline,
   location off, back at every step. `ui/LivingMapTest` covers pins standing apart.
-- `rider/SearchResultsViewModelTest` (4) — loads with from/to/date/seats + picked
-  coordinates, omits coordinates when absent, failure message, retry.
-- `rider/SearchResultsScreenTest` (5) — skeleton cards then trip cards (time window,
-  driver · seats left, price, Instant approval badge only on auto), back and close call
-  onBack, error + Try again, empty state + Change search.
+- `driver/DriverPublishRouteScreenTest` (12) and `DriverPublishViewModelTest` (13):
+  publishing a trip, including the 409 `route_provider_changed` answer.
+- `network/MapChoiceTest` (14): Google first, the open map as the fallback.
 
-**Older dashboard screens (placeholders until the dashboard rebuild)**
-- `rider/HomeViewModelTest` (14), `rider/TripViewModelTest` (7),
-  `driver/DriverHomeViewModelTest` (10), `driver/DriverTripViewModelTest` (8).
+**Booking, papers and money**
+- `booking/RideDetailsTest` (9), `BookingScreenTest` (14), `BookingViewModelTest` (8).
+- `papers/*Test`: NIN, licence and vehicle papers screens and ViewModels.
+- `money/*Test`: bank account and money history screens and ViewModels.
 
 **Emulator smoke**
 - `androidTest/AppSmokeTest` — fresh launch: splash → intro slide 1 shown.
 - `androidTest/MapRenderSmokeTest` — mounts the native MapLibre view and waits for the OpenFreeMap style to load; fails if the map stays blank.
-
-Not written yet: Compose UI tests for the **old** placeholder dashboard composables
-(`HomeScreen`, `driver/*Screen`); they are replaced in the dashboard rebuild (their
-ViewModels are covered above).
 
 ## 2. Definition of done for a screen
 
@@ -167,8 +162,9 @@ device matters (map, GPS, passkeys).
       pending / approved / suspended states, check-again.
 - [ ] Verification: NIN (hosted or manual), licence, vehicle uploads — status, reject
       notes, retry.
-- [ ] Publish trip: departure time, seats, contribution, stops (order, times), validation,
-      publish success/failure.
+- [ ] Publish trip: departure time (leave 6 AM to 6 PM, arrive by 8 PM), route choice,
+      contribution, validation, publish success/failure. Date and seats are fixed on
+      the publish screen.
 - [ ] My trips: list by state, open a trip, requests list, approve/decline, seats
       confirmed.
 - [ ] Running a trip: start (2 h window), boarding code entry (wrong code, 5-attempt
@@ -224,4 +220,3 @@ Open:
    with that name, or do you prefer something like `needs-device`?
 2. **Visual checks:** do you want screenshot comparisons of screens (e.g. Roborazzi) or
    is behaviour + text assertions enough for now?
-3. **Next screens:** splash + onboarding are built; the dashboard (home) is next.

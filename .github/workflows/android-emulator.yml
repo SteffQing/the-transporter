@@ -21,8 +21,6 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'emulator')
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      TRANSPORTER_MAP_PROVIDER: openmap
     defaults:
       run:
         working-directory: android

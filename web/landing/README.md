@@ -9,6 +9,7 @@ wrangler.jsonc           Cloudflare Worker config (static assets from ./dist, cu
 src/
   pages/index.astro      the landing page (hero, how it works, trust, drivers, FAQ, download)
   pages/privacy.astro    renders backend/internal/consent/privacy-notice.md at build time
+  pages/delete-account.astro  how to delete an account, what goes and what is kept
   pages/404.astro        not-found page used by the Worker's 404-page handling
   components/            Header, Footer, Logo (the app's mark), Icon set
   layouts/BaseLayout     <head> meta, Inter font, design tokens

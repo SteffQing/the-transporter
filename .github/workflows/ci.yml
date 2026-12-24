@@ -73,8 +73,6 @@ jobs:
       - run: npm run build
 
   android:
-    env:
-      TRANSPORTER_MAP_PROVIDER: openmap
     # GitHub-hosted runner: the Android SDK and Java 17 are preinstalled.
     # (Emulator tests live in android-emulator.yml and only run on the `emulator` label.)
     runs-on: ubuntu-latest

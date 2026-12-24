@@ -140,7 +140,8 @@ passkeys, `PASSKEY_ORIGINS=http://localhost:5173` with `PASSKEY_RP_ID=localhost`
 
 To make yourself admin: sign in once with an email code (you'll be told the
 account isn't an admin), then run
-`UPDATE users SET role = 'super_admin' WHERE email = 'you@example.com';` and sign in again.
+`UPDATE users SET admin_role = 'super_admin' WHERE email = 'you@example.com';` and sign in again.
+The app `role` (rider or driver) stays as it was.
 
 ## Deploy
 

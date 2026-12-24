@@ -3,10 +3,10 @@
 > The splash, onboarding and shared dashboard are implemented against the
 > planned-journeys API. The dashboard is a single screen for both account roles;
 > rider and driver mode-specific sections are shown or hidden in that shared UI.
-> Driver journey publishing and management are still being built.
 
 One app for both passengers and drivers: **Transporter**. Kotlin, Jetpack
-Compose, Hilt, Retrofit, MapLibre (free OpenFreeMap tiles).
+Compose, Hilt, Retrofit, Google Maps SDK first, with MapLibre (free OpenFreeMap
+tiles) as the fallback.
 
 ```
 app/                     the whole app (one module)
@@ -16,9 +16,15 @@ app/                     the whole app (one module)
                          login, driver ID check, your car, welcome
     auth/                passkeys (Android Credential Manager)
     rider/               shared DashboardScreen, passenger search and trip flows
-    driver/              driver trip/location support; planned-journey dashboard work
+    driver/              publish route, requests, the trip on the road, location sharing
+    booking/             ride details from search, the booking (pay, cancel, rate)
+    papers/              NIN, licence and vehicle papers
+    money/               bank account and money history
+    push/                push notifications (Firebase)
+    account/             pages opened from Profile
     model/               data classes matching docs/api.md
-    network/             Retrofit API, WebSocket client, session + token refresh
+    network/             Retrofit API, WebSocket client, session + token refresh,
+                         map choice, saved answers (ResponseCache)
     ui/                  theme, tokens, forms, the road, 3D art, TransporterMap
 ```
 
@@ -37,7 +43,7 @@ Signed-in riders and drivers land on the same rider/DashboardScreen.kt; driver a
 
 ## Run
 
-1. Start the backend on your PC (`backend/README` steps).
+1. Start the backend on your PC (steps in the root `README.md`).
 2. Open the `android/` folder in Android Studio and let Gradle sync.
 3. Pick `app` in the run dropdown.
 
@@ -50,7 +56,7 @@ rolling `android-latest` GitHub Release. Edit the variable and re-run the workfl
 whenever the tunnel URL changes.
 
 To test a full trip with one machine: run the app on two devices/emulators and
-sign in with two different emails. Use "Drive with us" on the second account,
+sign in with two different emails. Use "Become a driver" on the second account,
 then approve the driver with `POST /v1/admin/drivers/{id}/approve` (see
 docs/api.md for making yourself admin).
 
@@ -72,6 +78,6 @@ Set `transporter.sentryDsn` in `gradle.properties` (or in
 ## Heads-up
 
 - rider/HomeScreen.kt was the retired stop-based, on-demand screen and has been removed. Do not recreate that flow.
-- driver/DriverHomeScreen.kt is not the active home destination; both roles use rider/DashboardScreen.kt.
+- driver/DriverHomeScreen.kt has been removed too; both roles use rider/DashboardScreen.kt.
 - Library versions are pinned to a known-good set. Android Studio will offer upgrades; take them one at a time.
 - Package names are `ng.transporter.*` placeholders. Change applicationId before the first Play Store upload, because it cannot change afterwards.

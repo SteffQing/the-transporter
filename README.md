@@ -112,16 +112,16 @@ npm run deploy                  # build + wrangler deploy (Worker + custom domai
 | `LATE_CANCEL_REFUND` | What a rider who cancels a paid booking late gets back. `24h:75,2h:50` is 75% under 24 hours before pickup and 50% under 2 hours. Blank: always the full fare |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Path of the Firebase service account key, for push notifications. `../firebase-service-account.json` when it sits in the repo's root folder (ignored by git). Blank: push is off |
 | `IDENTITY_PROVIDER` | `manual` (NIN slip reviewed in admin) or `ninja` (hosted NIN + selfie + liveness) |
-| `PLACES_PROVIDER` | `pelias` (default; uses `ORS_API_KEY` plus optional Overpass) or `google` (requires `GOOGLE_PLACES_API_KEY`; enable Places API and Geocoding API) |
+| `PLACES_PROVIDER` | `pelias` (default; uses `ORS_API_KEY` plus optional Overpass), `photon` (requires `GEOCODER_BASE_URL`) or `google` (requires `GOOGLE_PLACES_API_KEY`; enable Places API and Geocoding API) |
 | `ROUTING_PROVIDER` | `ors` (default), `osrm` (uses `ROUTING_BASE_URL`), or `google` (requires `GOOGLE_ROUTES_API_KEY`; enable Routes API) |
-| `PLACES_FALLBACK` | Used while Google places is down, over its limit or unbilled: `pelias` (default) or `none`. The app is told to show the open map then (`GET /v1/map-config`). |
+| `PLACES_FALLBACK` | Used while Google places is down, over its limit or unbilled: `pelias` (default), `photon` or `none`. The app is told to show the open map then (`GET /v1/map-config`). |
 | `ROUTING_FALLBACK` | Used while Google routes is down: `ors` (default), `osrm` or `none`. |
 | `ROUTING_BASE_URL` | Optional self-hosted OSRM URL. Used when `ROUTING_PROVIDER=osrm`. |
 | `OVERPASS_URL` / `GEOCODER_BASE_URL` | OpenStreetMap supplements/configuration for the Pelias/Photon and ORS/OSRM paths. Google Routes uses the selected coordinates directly. |
 
 ### Mobile map renderer
 
-The Android app's Google renderer is the **Maps JavaScript API inside a WebView** (not the native Maps SDK). It reads the key from the Gradle property `transporter.googleMapsApiKey` and embeds it in the APK.
+The Android app's Google renderer is the **native Google Maps SDK for Android**. It reads the key from the Gradle property `transporter.googleMapsApiKey`, which goes into the manifest as `com.google.android.geo.API_KEY`. There is no provider flag: a build with a key prefers Google, and one without it shows the OpenFreeMap (MapLibre) map. While the app runs it also asks `GET /v1/map-config` and falls back to the open map by itself.
 
 For a no-billing prototype, use Google's [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key). It supports Maps JavaScript rendering, Places API (New), and Routes `computeRoutes`, with a limit of 100 requests per day per supported API. It is for testing/prototyping, not production; Place Photos and some other Places fields are unavailable.
 
@@ -131,19 +131,18 @@ For a local Android debug build:
 export GOOGLE_MAPS_DEMO_KEY='your-demo-key'
 cd android
 ./gradlew :app:assembleDebug \
-  -Ptransporter.mapProvider=google \
   -Ptransporter.googleMapsApiKey="$GOOGLE_MAPS_DEMO_KEY"
 ```
 
-For the rolling GitHub Actions Android release, add the demo key under **Settings -> Secrets and variables -> Actions -> Secrets** as `GOOGLE_MAPS_ANDROID_API_KEY`. The existing `android-release.yml` workflow reads that secret and uses it for the Google WebView renderer. Also set `TRANSPORTER_MAP_PROVIDER=google` under Actions Variables. The workflow will otherwise fall back to OpenFreeMap when no Google key is configured and Google Places/Routes are not selected.
+For the rolling GitHub Actions Android release, add the key under **Settings -> Secrets and variables -> Actions -> Secrets** as `GOOGLE_MAPS_ANDROID_API_KEY`. That secret is all it needs; there is no provider variable. Without it the app shows the OpenFreeMap map.
 
-The WebView loads its map from `https://appassets.androidplatform.net/`. If using a regular Google Maps API key instead of the Google-issued Demo Key, restrict it to the Maps JavaScript API and the WebView's allowed referrer/origin where supported. The key is necessarily visible in the APK; do not use a privileged backend-only key here.
+The key is necessarily visible in the APK; do not use a privileged backend-only key here.
 
 Backend Places and Routes keys are configured separately in `backend/.env` as `GOOGLE_PLACES_API_KEY` and `GOOGLE_ROUTES_API_KEY`. For a prototype, Google's Maps Demo Key can also be used for the supported Places API (New) and Routes `computeRoutes` calls, subject to the same daily limits. Never put production server keys in the APK.
 
 The Google Places adapter currently uses Text Search because the existing app result contract requires coordinates before a result is selected. Text Search is billed per request (not as an autocomplete session); keep the app's debounce, monitor quotas, and revisit a session-token Autocomplete + Place Details flow before scaling.
 
-The WebView renderer uses the Maps JavaScript API, so its key is a browser key: restrict it to the Maps JavaScript API (and, if you use referrer restrictions, allow the `https://appassets.androidplatform.net/` origin). Do not restrict it to an Android package and signing certificate — that restriction is only for the native Maps SDK and makes the WebView fail with an API-key error. Do not put a server Places/Routes key in the Android app. The app does not require a customer-facing web map; the admin dashboard remains map-free.
+Do not put a server Places/Routes key in the Android app. The app does not require a customer-facing web map; the admin dashboard remains map-free.
 
 Backend switches live in `backend/.env` and are independent: for example, Google Maps + Pelias + ORS is valid, as is OpenMap + Google Places + Google Routes.
 
