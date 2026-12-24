@@ -68,6 +68,8 @@ import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LivingMap
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.MapLook
+import ng.transporter.ui.MapOverlay
+import ng.transporter.ui.MapReach
 import ng.transporter.ui.MapScene
 import ng.transporter.ui.Motion
 import ng.transporter.ui.RaisedButton
@@ -159,7 +161,7 @@ fun SearchResultsScreen(
                                 Art.Quiet, "We couldn't look for rides", s.error.orEmpty(), "Try again", { vm.load() },
                                 background = TColor.background,
                             )
-                            else -> NoRides(s, onNextDay = vm::tryNextDay, onChange = onBack)
+                            else -> NoRides(s, onWiden = vm::widenSearch, onNextDay = vm::tryNextDay, onChange = onBack)
                         }
                     }
                 }
@@ -193,6 +195,8 @@ private fun rideScene(s: SearchResultsState): MapScene {
         requestedOrigin = s.origin,
         requestedDestination = s.destination,
         center = s.origin,
+        // The area a pick-up may come from, so a wider search is something they can see.
+        overlay = MapOverlay(reach = s.origin?.let { MapReach(it, s.searchRadiusKm * 1000) }),
         look = MapLook(living = true, vehicle = true, topInset = TSize.mapTopInset, bottomInset = TRadius.sheet),
     )
 }
@@ -218,11 +222,11 @@ private fun Filters(s: SearchResultsState, vm: SearchResultsViewModel) {
         // How far from the start a pick-up may be. Only means something when we know the start.
         if (s.origin != null) {
             Box {
-                Chip("Within ${s.searchRadiusKm} km", active = false) { radiusOpen = true }
+                Chip("Pick-up within ${s.searchRadiusKm} km", active = false) { radiusOpen = true }
                 DropdownMenu(expanded = radiusOpen, onDismissRequest = { radiusOpen = false }, containerColor = TColor.background) {
                     SEARCH_RADII_KM.forEach { km ->
                         DropdownMenuItem(
-                            text = { Text("Up to $km km away", style = if (km == s.searchRadiusKm) TText.bodyStrong else TText.body) },
+                            text = { Text("Within $km km of your start", style = if (km == s.searchRadiusKm) TText.bodyStrong else TText.body) },
                             onClick = { radiusOpen = false; vm.setSearchRadius(km) },
                         )
                     }
@@ -327,8 +331,23 @@ private fun ChosenRideBar(ride: SearchResult, seats: Int, onChoose: () -> Unit) 
 }
 
 @Composable
-private fun NoRides(s: SearchResultsState, onNextDay: () -> Unit, onChange: () -> Unit) {
+private fun NoRides(s: SearchResultsState, onWiden: () -> Unit, onNextDay: () -> Unit, onChange: () -> Unit) {
     val next = s.nextDay()
+    val wider = s.widerRadiusKm
+    if (wider != null) {
+        // Nothing close: offer one step further first. The ring on the map grows with it.
+        SoftPanel(
+            Art.Quiet,
+            "No pick-ups within ${s.searchRadiusKm} km yet",
+            "A driver passing a little further from your start may still have room. The circle on the map shows where we looked.",
+            "Look within $wider km",
+            onWiden,
+            background = TColor.background,
+        )
+        if (next != null) TextAction("Try " + dateLabel(next).let { if (it == "Tomorrow") "tomorrow" else it }, onNextDay)
+        TextAction("Change search", onChange)
+        return
+    }
     SoftPanel(
         Art.Quiet,
         "No rides on this day yet",
@@ -358,4 +377,12 @@ private fun SkeletonRideCard() {
             SkeletonBlock(Modifier.fillMaxWidth(0.5f).height(TSpace.sm))
         }
     }
+}
+
+@Composable
+private fun TextAction(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().clip(CircleShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = TTouch.min),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = TText.bodyStrong.copy(color = TColor.primary)) }
 }

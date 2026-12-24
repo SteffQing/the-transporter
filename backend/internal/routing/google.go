@@ -50,7 +50,7 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Goog-Api-Key", g.APIKey)
-	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline")
+	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.description,routes.polyline.encodedPolyline")
 	resp, err := g.Client.Do(req)
 	if err != nil {
 		return nil, breaker.StripURL(err)
@@ -61,9 +61,10 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 	}
 	var parsed struct {
 		Routes []struct {
-			Distance int    `json:"distanceMeters"`
-			Duration string `json:"duration"`
-			Polyline struct {
+			Distance    int    `json:"distanceMeters"`
+			Duration    string `json:"duration"`
+			Description string `json:"description"` // the main road, e.g. "A2"
+			Polyline    struct {
 				Encoded string `json:"encodedPolyline"`
 			} `json:"polyline"`
 		} `json:"routes"`
@@ -87,6 +88,7 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 		out = append(out, Route{
 			DistanceM: r.Distance,
 			DurationS: int(seconds + 0.5),
+			Via:       strings.TrimSpace(r.Description),
 			Geometry:  downsample(pts, maxGeometryPoints),
 		})
 	}
@@ -116,7 +118,7 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Goog-Api-Key", g.APIKey)
-	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline")
+	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.description,routes.polyline.encodedPolyline")
 	resp, err := g.Client.Do(req)
 	if err != nil {
 		return Route{}, breaker.StripURL(err)
@@ -127,9 +129,10 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 	}
 	var parsed struct {
 		Routes []struct {
-			Distance int    `json:"distanceMeters"`
-			Duration string `json:"duration"`
-			Polyline struct {
+			Distance    int    `json:"distanceMeters"`
+			Duration    string `json:"duration"`
+			Description string `json:"description"` // the main road, e.g. "A2"
+			Polyline    struct {
 				Encoded string `json:"encodedPolyline"`
 			} `json:"polyline"`
 		} `json:"routes"`
@@ -149,5 +152,5 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 	if err != nil {
 		return Route{}, err
 	}
-	return Route{DistanceM: r.Distance, DurationS: int(seconds + 0.5), Geometry: downsample(pts, maxGeometryPoints)}, nil
+	return Route{DistanceM: r.Distance, DurationS: int(seconds + 0.5), Via: strings.TrimSpace(r.Description), Geometry: downsample(pts, maxGeometryPoints)}, nil
 }

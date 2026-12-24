@@ -138,8 +138,8 @@ fun DriverPublishRouteScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.hair)) {
-                            Text("${formatDuration(route.durationS)} · Route ${index + 1}", style = TText.bodyStrong)
-                            Text(formatDistance(route.distanceM), style = TText.caption)
+                            Text(routeTitle(route.via, index), style = TText.bodyStrong)
+                            Text(routeFacts(route.durationS, route.distanceM, fastest = index == s.routes.indices.minByOrNull { s.routes[it].durationS }), style = TText.caption)
                         }
                         RadioButton(selected = chosen, onClick = { vm.selectRoute(index) })
                     }
@@ -289,3 +289,10 @@ internal fun dayLabel(date: String): String =
 /** "8:00 AM" from "08:00". */
 internal fun timeLabel(time: String): String =
     runCatching { LocalTime.parse(time).format(DateTimeFormatter.ofPattern("h:mm a", Locale.UK)).uppercase(Locale.UK) }.getOrDefault(time)
+
+/** A route choice is named by its roads ("Via A2 and F126"), or by its place in the list when the router named none. */
+internal fun routeTitle(via: String, index: Int): String = if (via.isNotBlank()) "Via $via" else "Route ${index + 1}"
+
+/** "3h 25m · 198 km · Fastest". */
+internal fun routeFacts(durationS: Int, distanceM: Int, fastest: Boolean): String =
+    listOfNotNull(formatDuration(durationS), formatDistance(distanceM), "Fastest".takeIf { fastest }).joinToString(" · ")

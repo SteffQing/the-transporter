@@ -24,6 +24,7 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import com.google.android.gms.maps.model.CircleOptions
 import com.google.android.gms.maps.model.LatLng as GoogleLatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
@@ -159,6 +160,19 @@ internal fun GoogleTransporterMap(
             hasBounds = true
         }
 
+        // The pick-up reach: a light ring under everything else, and in view.
+        overlay.reach?.let { reach ->
+            map.addCircle(
+                CircleOptions()
+                    .center(GoogleLatLng(reach.center.lat, reach.center.lng))
+                    .radius(reach.radiusM.toDouble())
+                    .fillColor(TColor.primary.copy(alpha = REACH_FILL_ALPHA).toArgb())
+                    .strokeColor(TColor.primary.copy(alpha = REACH_EDGE_ALPHA).toArgb())
+                    .strokeWidth(with(density) { TSize.outline.toPx() })
+                    .zIndex(-1f),
+            )
+            reachRing(reach, steps = 4).forEach { bounds.include(GoogleLatLng(it.lat, it.lng)); hasBounds = true }
+        }
         overlay.me?.let {
             map.addMarker(
                 MarkerOptions().position(GoogleLatLng(it.lat, it.lng)).anchor(0.5f, 0.5f)

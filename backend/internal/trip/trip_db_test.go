@@ -569,16 +569,16 @@ func TestPublishPlansTheRouteAndBooksAlongIt(t *testing.T) {
 		FromLat: &lat2, FromLng: &lng2, ToLat: &lat1, ToLng: &lng1}); len(got) != 0 {
 		t.Fatalf("reversed search matched: %+v", got)
 	}
-	// A pickup about 30 km off the route (8.0, 6.4 is west of the first
-	// stretch) only matches with a wider pickup radius.
-	offLat, offLng := 8.0, 6.4
-	if got := find(SearchQuery{FromCity: "Off", ToCity: "Lapai", Date: date, SearchRadiusKm: 25,
+	// A pickup about 16 km west of the first stretch only matches with a
+	// wider pickup radius than the default 10 km.
+	offLat, offLng := lat1, lng1-0.15
+	if got := find(SearchQuery{FromCity: "Off", ToCity: "Lapai", Date: date, SearchRadiusKm: 10,
 		FromLat: &offLat, FromLng: &offLng, ToLat: &lat2, ToLng: &lng2}); len(got) != 0 {
-		t.Fatalf("pickup 30 km off with a 25 km radius matched: %+v", got)
+		t.Fatalf("pickup 16 km off with a 10 km radius matched: %+v", got)
 	}
-	if got := find(SearchQuery{FromCity: "Off", ToCity: "Lapai", Date: date, SearchRadiusKm: 50,
+	if got := find(SearchQuery{FromCity: "Off", ToCity: "Lapai", Date: date, SearchRadiusKm: 20,
 		FromLat: &offLat, FromLng: &offLng, ToLat: &lat2, ToLng: &lng2}); len(got) != 1 {
-		t.Fatalf("pickup 30 km off with a 50 km radius: %+v", got)
+		t.Fatalf("pickup 16 km off with a 20 km radius: %+v", got)
 	}
 	// City names alone still match the stops.
 	if got := find(SearchQuery{FromCity: "Kabba", ToCity: "Minna", Date: date, SearchRadiusKm: 25}); len(got) != 1 ||

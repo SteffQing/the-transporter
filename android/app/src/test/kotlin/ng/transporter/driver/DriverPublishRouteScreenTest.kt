@@ -39,7 +39,7 @@ class DriverPublishRouteScreenTest {
 
     private fun road(provider: String) = RouteAlternativesResponse(
         listOf(
-            RouteResponse(id = "$provider-1", provider = provider, distanceM = 120_000, durationS = 6_000, geometry = line),
+            RouteResponse(id = "$provider-1", provider = provider, distanceM = 120_000, durationS = 6_000, via = "A2", geometry = line),
             RouteResponse(id = "$provider-2", provider = provider, distanceM = 140_000, durationS = 7_200, geometry = line),
         ),
     )
@@ -90,9 +90,10 @@ class DriverPublishRouteScreenTest {
         compose.onNodeWithText("Jabi Park → Lokoja").assertExists()
 
         gate.complete(road("google"))
-        waitForText("1h 40m · Route 1")
-        compose.onNodeWithText("120 km").assertExists()
-        compose.onNodeWithText("2h · Route 2").assertExists()
+        waitForText("Via A2")
+        compose.onNodeWithText("1h 40m · 120 km · Fastest").assertExists()
+        compose.onNodeWithText("2h · 140 km").assertExists()
+        compose.onNodeWithText("Route 2").assertExists()
         assertEquals(2, scene?.alternatives?.size)
         assertEquals(0, scene?.selectedIndex)
         assertNotNull(scene?.origin)
@@ -110,15 +111,15 @@ class DriverPublishRouteScreenTest {
     @Test
     fun tappingARoute_choosesIt_andMovesTheMapSelection() {
         render()
-        waitForText("2h · Route 2")
-        tap("2h · Route 2")
+        waitForText("Route 2")
+        tap("Route 2")
         compose.waitUntil(timeoutMillis = 4_000) { scene?.selectedIndex == 1 }
     }
 
     @Test
     fun backButton_leaves() {
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, back)
     }
@@ -127,7 +128,7 @@ class DriverPublishRouteScreenTest {
     fun withoutAnApprovedVehicle_itIsAPreview() {
         api.onDriverMe = { testDriverMe().let { it.copy(driver = it.driver.copy(seats = 0)) } }
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         compose.onNodeWithText("Preview mode", substring = true).assertExists()
     }
 
@@ -135,7 +136,7 @@ class DriverPublishRouteScreenTest {
     fun publishing_finishes_withAMessageAndAWayHome() {
         api.onPublishTrip = { DriverPublishedTrip(id = "t9") }
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         vm.updateContribution("5000")
         tap("Publish journey")
         waitForText("Journey published successfully.")
@@ -149,14 +150,14 @@ class DriverPublishRouteScreenTest {
         api.onRouteAlternatives = { _, _, _, _ -> loads++; road(if (loads == 1) "google" else "ors") }
         api.onPublishTrip = { throw apiError(409, changed, "route_provider_changed") }
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         vm.updateContribution("5000")
         tap("Publish journey")
 
         waitForText(changed)
         compose.waitUntil(timeoutMillis = 4_000) { loads == 2 && !vm.state.value.loadingRoutes }
         compose.onNodeWithText(changed).assertExists()
-        compose.onNodeWithText("1h 40m · Route 1").assertExists()
+        compose.onNodeWithText("Via A2").assertExists()
         assertEquals("ors-1", vm.state.value.selectedRoute?.id)
         assertEquals(0, scene?.selectedIndex)
         // Nothing was published and the button is ready for the new pick.
@@ -168,7 +169,7 @@ class DriverPublishRouteScreenTest {
     fun otherRefusal_showsTheServersWords() {
         api.onPublishTrip = { throw apiError(400, "Pick a later time.", "departure_in_past") }
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         vm.updateContribution("5000")
         tap("Publish journey")
         waitForText("Pick a later time.")
@@ -177,7 +178,7 @@ class DriverPublishRouteScreenTest {
     @Test
     fun theDayAndSeats_areShownButNotEditable_andTheTimeOpensAClock() {
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         compose.onNodeWithText("Leaving").performScrollTo().assertExists()
         compose.onNodeWithText(dayLabel(vm.state.value.date)).assertExists()
         compose.onNodeWithText("Seats").assertExists()
@@ -199,7 +200,7 @@ class DriverPublishRouteScreenTest {
     @Test
     fun aTimeOutsideTheHours_isFlagged_andPublishIsOff() {
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         compose.runOnIdle { vm.updateContribution("5000"); vm.setTime(19, 30) }
         waitForText("Trips leave between 6 AM and 6 PM.")
         compose.onNodeWithText("7:30 PM").performScrollTo().assertExists()
@@ -211,7 +212,7 @@ class DriverPublishRouteScreenTest {
     @Test
     fun passengerRequests_areTwoChoices_eachSayingWhatItMeans() {
         render()
-        waitForText("1h 40m · Route 1")
+        waitForText("Via A2")
         tap("Auto-approve")
         assertEquals("auto", vm.state.value.approval)
         tap("Approve each request")

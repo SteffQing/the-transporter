@@ -33,6 +33,7 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
+import ng.transporter.rider.DEFAULT_SEARCH_RADIUS_KM
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -149,7 +150,7 @@ interface TransporterApi {
         @Query("from_lng") fromLng: Double? = null,
         @Query("to_lat") toLat: Double? = null,
         @Query("to_lng") toLng: Double? = null,
-        @Query("search_radius_km") searchRadiusKm: Int = 25,
+        @Query("search_radius_km") searchRadiusKm: Int = DEFAULT_SEARCH_RADIUS_KM,
     ): SearchResultsResponse
 
     // Upcoming journeys whose road passes near the rider; no destination needed.

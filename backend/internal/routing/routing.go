@@ -44,11 +44,14 @@ type Stand struct {
 }
 
 type Route struct {
-	ID        string  `json:"id,omitempty"`
-	Provider  string  `json:"provider,omitempty"` // who planned it: "google", "ors", "osrm"
-	DistanceM int     `json:"distance_m"`
-	DurationS int     `json:"duration_s"`
-	Geometry  []Point `json:"geometry"`
+	ID        string `json:"id,omitempty"`
+	Provider  string `json:"provider,omitempty"` // who planned it: "google", "ors", "osrm"
+	DistanceM int    `json:"distance_m"`
+	DurationS int    `json:"duration_s"`
+	// Via names the main roads, e.g. "A2 and Lokoja-Abuja Road"; empty when the provider gave none.
+	Via      string   `json:"via,omitempty"`
+	roads    []string // main roads in driving order, for telling alternatives apart
+	Geometry []Point  `json:"geometry"`
 }
 
 // Router is the road routing provider.
@@ -126,13 +129,15 @@ func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL str
 
 // Result is the route plus the highway stand points at both ends.
 type Result struct {
-	ID        string  `json:"id"`
-	Provider  string  `json:"provider,omitempty"`
-	DistanceM int     `json:"distance_m"`
-	DurationS int     `json:"duration_s"`
-	Geometry  []Point `json:"geometry"`
-	From      Stand   `json:"from"`
-	To        Stand   `json:"to"`
+	ID        string `json:"id"`
+	Provider  string `json:"provider,omitempty"`
+	DistanceM int    `json:"distance_m"`
+	DurationS int    `json:"duration_s"`
+	// Via names the main roads, e.g. "A2 and Lokoja-Abuja Road"; empty when the provider gave none.
+	Via      string  `json:"via,omitempty"`
+	Geometry []Point `json:"geometry"`
+	From     Stand   `json:"from"`
+	To       Stand   `json:"to"`
 }
 
 type Service struct {
@@ -175,7 +180,7 @@ func (s *Service) Alternatives(ctx context.Context, fromLat, fromLng, toLat, toL
 		}
 		provider := s.providerOf(route)
 		out = append(out, Result{
-			ID: TaggedID(provider, route), Provider: provider, DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
+			ID: TaggedID(provider, route), Provider: provider, DistanceM: route.DistanceM, DurationS: route.DurationS, Via: route.Via, Geometry: route.Geometry,
 			From: from, To: to,
 		})
 	}
@@ -192,7 +197,7 @@ func (s *Service) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng flo
 	out := make([]Route, 0, len(results))
 	for _, result := range results {
 		out = append(out, Route{
-			ID: result.ID, Provider: result.Provider, DistanceM: result.DistanceM, DurationS: result.DurationS,
+			ID: result.ID, Provider: result.Provider, DistanceM: result.DistanceM, DurationS: result.DurationS, Via: result.Via,
 			Geometry: result.Geometry,
 		})
 	}
@@ -311,7 +316,7 @@ func (s *Service) result(route Route, from, to Stand) Result {
 	provider := s.providerOf(route)
 	return Result{
 		ID: TaggedID(provider, route), Provider: provider,
-		DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to,
+		DistanceM: route.DistanceM, DurationS: route.DurationS, Via: route.Via, Geometry: route.Geometry, From: from, To: to,
 	}
 }
 

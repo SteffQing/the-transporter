@@ -29,14 +29,16 @@ import kotlin.math.sqrt
 enum class RideSort(val label: String) { EARLIEST("Earliest"), CHEAPEST("Cheapest"), CLOSEST("Closest") }
 
 /** How far from the rider's start to look for a pick-up, in km. */
-val SEARCH_RADII_KM = listOf(25, 50, 75, 100)
+/** How far from the start a pick-up may be: 10 km first, wider in 5 km steps up to 30. */
+val SEARCH_RADII_KM = listOf(10, 15, 20, 25, 30)
+const val DEFAULT_SEARCH_RADIUS_KM = 10
 
 data class SearchResultsState(
     val from: String = "",
     val to: String = "",
     val date: String = "",
     val seats: Int = 1,
-    val searchRadiusKm: Int = 25,
+    val searchRadiusKm: Int = DEFAULT_SEARCH_RADIUS_KM,
     val fromLat: Double? = null,
     val fromLng: Double? = null,
     val toLat: Double? = null,
@@ -54,6 +56,9 @@ data class SearchResultsState(
 
     val origin: LatLng? get() = if (fromLat != null && fromLng != null) LatLng(fromLat, fromLng) else null
     val destination: LatLng? get() = if (toLat != null && toLng != null) LatLng(toLat, toLng) else null
+
+    /** The next pick-up radius out, or null at the widest (or when the start is unknown, so distance means nothing). */
+    val widerRadiusKm: Int? get() = if (origin == null) null else SEARCH_RADII_KM.firstOrNull { it > searchRadiusKm }
 
     /** "Closest" needs to know where the rider starts. */
     val sorts: List<RideSort> get() = RideSort.entries.filter { it != RideSort.CLOSEST || origin != null }
@@ -99,7 +104,7 @@ class SearchResultsViewModel @Inject constructor(
             seats = savedState.get<Int>("seats") ?: 1,
             fromLat = savedState.get<String>("fromLat")?.toDoubleOrNull(),
             fromLng = savedState.get<String>("fromLng")?.toDoubleOrNull(),
-            searchRadiusKm = 25,
+            searchRadiusKm = DEFAULT_SEARCH_RADIUS_KM,
             toLat = savedState.get<String>("toLat")?.toDoubleOrNull(),
             toLng = savedState.get<String>("toLng")?.toDoubleOrNull(),
         ),
@@ -113,6 +118,11 @@ class SearchResultsViewModel @Inject constructor(
         if (km !in SEARCH_RADII_KM || km == _state.value.searchRadiusKm) return
         _state.update { it.copy(searchRadiusKm = km) }
         load()
+    }
+
+    /** One step wider (10 km, then 15, ... 30): offered when nothing passes close enough. */
+    fun widenSearch() {
+        _state.value.widerRadiusKm?.let(::setSearchRadius)
     }
 
     /** Re-orders the list and picks its first ride, so the map always shows a ride the rider can see. */

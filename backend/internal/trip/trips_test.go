@@ -141,8 +141,8 @@ func TestSearchNeedsBothCitiesAndAValidDate(t *testing.T) {
 	wantBadRequest(t, err, "bad date")
 	_, err = s.Search(ctx, SearchQuery{FromCity: "Abuja", ToCity: "Lokoja", Date: "2026-12-21", SearchRadiusKm: 3})
 	wantBadRequest(t, err, "radius below 5 km")
-	_, err = s.Search(ctx, SearchQuery{FromCity: "Abuja", ToCity: "Lokoja", Date: "2026-12-21", SearchRadiusKm: 150})
-	wantBadRequest(t, err, "radius above 100 km")
+	_, err = s.Search(ctx, SearchQuery{FromCity: "Abuja", ToCity: "Lokoja", Date: "2026-12-21", SearchRadiusKm: 35})
+	wantBadRequest(t, err, "radius above 30 km")
 }
 
 func TestSearchAcceptsCoordinatePairsInsteadOfCityNames(t *testing.T) {

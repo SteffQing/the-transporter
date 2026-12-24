@@ -53,7 +53,27 @@ data class MapScene(
 
 /** What a search puts on the map: where the person is, and the places found, numbered like the list. */
 @Immutable
-data class MapOverlay(val me: LatLng? = null, val places: List<LatLng> = emptyList())
+data class MapOverlay(
+    val me: LatLng? = null,
+    val places: List<LatLng> = emptyList(),
+    /** How far from the start a pick-up may be: a soft ring, so the passenger sees the search area. */
+    val reach: MapReach? = null,
+)
+
+/** A circle of [radiusM] metres around [center]. */
+@Immutable
+data class MapReach(val center: LatLng, val radiusM: Int)
+
+/** The ring of [reach] as points, for maps that draw it as a shape. Closed: the last point is the first. */
+fun reachRing(reach: MapReach, steps: Int = 72): List<LatLng> {
+    val lat = Math.toRadians(reach.center.lat)
+    val dLat = reach.radiusM / 111_320.0
+    val dLng = dLat / kotlin.math.cos(lat).coerceAtLeast(0.01)
+    return (0..steps).map { i ->
+        val a = 2 * Math.PI * (i % steps) / steps
+        LatLng(reach.center.lat + dLat * kotlin.math.sin(a), reach.center.lng + dLng * kotlin.math.cos(a))
+    }
+}
 
 @Composable
 fun LivingMap(
@@ -241,3 +261,7 @@ internal fun googleMapStyle(night: Boolean): String {
         )
     }.joinToString(",", "[", "]")
 }
+
+/** The pick-up reach is a hint, not a fence: a faint fill and a soft edge in the primary colour. */
+internal const val REACH_FILL_ALPHA = 0.08f
+internal const val REACH_EDGE_ALPHA = 0.45f

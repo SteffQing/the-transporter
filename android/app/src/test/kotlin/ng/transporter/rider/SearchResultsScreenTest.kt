@@ -24,6 +24,7 @@ import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.ui.MapScene
 import ng.transporter.ui.TransporterTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -152,18 +153,18 @@ class SearchResultsScreenTest {
         render(vm)
         waitForText("₦7,500")
         compose.onNodeWithText("Closest").assertExists()
-        compose.onNodeWithText("Within 25 km").performScrollTo().performClick()
-        waitForText("Up to 75 km away")
-        compose.onNodeWithText("Up to 75 km away").performClick()
-        waitForText("Within 75 km")
-        assertEquals(75, vm.state.value.searchRadiusKm)
+        compose.onNodeWithText("Pick-up within 10 km").performScrollTo().performClick()
+        waitForText("Within 20 km of your start")
+        compose.onNodeWithText("Within 20 km of your start").performClick()
+        waitForText("Pick-up within 20 km")
+        assertEquals(20, vm.state.value.searchRadiusKm)
     }
 
     @Test
     fun withoutCoordinates_thereIsNoRadiusOrClosest() {
         render(vm(api(result())))
         waitForText("₦7,500")
-        compose.onNodeWithText("Within 25 km").assertDoesNotExist()
+        compose.onNodeWithText("Pick-up within 10 km").assertDoesNotExist()
         compose.onNodeWithText("Closest").assertDoesNotExist()
     }
 
@@ -210,5 +211,35 @@ class SearchResultsScreenTest {
         render(vm(api(), date = LocalDate.now().plusDays(29).toString()))
         waitForText("No rides on this day yet")
         compose.onNodeWithText("Try ", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun nothingClose_offersToLookFurther_andTheMapShowsTheArea() {
+        val vm = vm(api(), located = true)
+        render(vm)
+        waitForText("No pick-ups within 10 km yet")
+        assertEquals(10_000, scene?.overlay?.reach?.radiusM)
+        assertEquals(LatLng(9.06, 7.49), scene?.overlay?.reach?.center)
+        compose.onNodeWithText("Look within 15 km").performScrollTo().performClick()
+        waitForText("No pick-ups within 15 km yet")
+        assertEquals(15, vm.state.value.searchRadiusKm)
+        compose.waitUntil(4_000) { scene?.overlay?.reach?.radiusM == 15_000 }
+    }
+
+    @Test
+    fun atTheWidestRadius_theNextDayIsOffered() {
+        val vm = vm(api(), located = true)
+        render(vm)
+        waitForText("No pick-ups within 10 km yet")
+        vm.setSearchRadius(30)
+        waitForText("No rides on this day yet")
+        compose.onNodeWithText("Look within", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun withoutAStart_thereIsNoArea() {
+        render(vm(api(result())))
+        waitForText("₦7,500")
+        assertNull(scene?.overlay?.reach)
     }
 }

@@ -125,10 +125,10 @@ class SearchResultsViewModelTest {
         }
         val vm = vm()
         runCurrent()
-        vm.setSearchRadius(50)
+        vm.setSearchRadius(15)
         runCurrent()
-        assertEquals(listOf(25, 50), radii)
-        assertEquals(50, vm.state.value.searchRadiusKm)
+        assertEquals(listOf(10, 15), radii)
+        assertEquals(15, vm.state.value.searchRadiusKm)
     }
 
     @Test

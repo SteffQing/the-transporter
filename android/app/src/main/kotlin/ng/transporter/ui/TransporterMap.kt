@@ -69,6 +69,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 import kotlin.math.pow
 
 // OpenFreeMap Positron: a clean, light basemap that lets our overlays stand out.
@@ -127,7 +128,7 @@ fun TransporterMap(
 }
 
 /** What the app map does when nothing has been provided (previews, the debug map test): the build's own preference. */
-fun buildPrefersGoogle(): Boolean = BuildConfig.MAP_PROVIDER == "google" && BuildConfig.GOOGLE_MAPS_API_KEY.isNotBlank()
+fun buildPrefersGoogle(): Boolean = BuildConfig.GOOGLE_MAPS_API_KEY.isNotBlank()
 
 /** The map choice shared by the whole app, provided by MainActivity. Null means "use the build's preference". */
 val LocalMapChoice = staticCompositionLocalOf<MapChoice?> { null }
@@ -211,6 +212,7 @@ private fun MapLibreTransporterMap(
                             (style.getLayer("background") as? BackgroundLayer)?.setProperties(backgroundColor(TColor.mapGround.toArgb()))
                             (style.getLayer("water") as? FillLayer)?.setProperties(fillColor(TColor.mapWater.toArgb()))
                         }
+                        style.addSource(GeoJsonSource("reach"))
                         style.addSource(GeoJsonSource("route"))
                         style.addSource(GeoJsonSource("alternative-routes"))
                         style.addSource(GeoJsonSource("route-origin"))
@@ -222,6 +224,11 @@ private fun MapLibreTransporterMap(
                         style.addSource(GeoJsonSource("vehicle"))
                         style.addSource(GeoJsonSource("me"))
                         style.addSource(GeoJsonSource("places"))
+                        // The pick-up reach sits under the routes: a faint fill and a soft edge.
+                        style.addLayer(FillLayer("reach-fill", "reach").withProperties(fillColor(TColor.primary.copy(alpha = REACH_FILL_ALPHA).toArgb())))
+                        style.addLayer(LineLayer("reach-edge", "reach").withProperties(
+                            lineColor(TColor.primary.copy(alpha = REACH_EDGE_ALPHA).toArgb()), lineWidth(TSize.outline.value),
+                        ))
                         style.addLayer(LineLayer("alternative-routes-layer", "alternative-routes").withProperties(
                             lineColor(TColor.textMuted.toArgb()), lineWidth(TSize.routeAlternative.value), lineOpacity(0.6f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
@@ -337,6 +344,7 @@ private class MapHolder {
     var overlay: MapOverlay = MapOverlay()
     private var cameraPlaces: Any? = null
     private var cameraCenter: LatLng? = null
+    private var cameraReach: Int? = null
     private var cameraRoute: Any? = null
 
     /** Left, top, right, bottom room (px) kept clear when fitting a route; null for the plain maps. */
@@ -389,6 +397,7 @@ private class MapHolder {
                     .include(MlLatLng(origin.lat, origin.lng))
                     .include(MlLatLng(destination.lat, destination.lng))
                 route.forEach { bounds.include(MlLatLng(it.lat, it.lng)) }
+                overlay.reach?.let { r -> reachRing(r, steps = 4).forEach { bounds.include(MlLatLng(it.lat, it.lng)) } }
                 alternativeRoutes.forEach { points -> points.forEach { bounds.include(MlLatLng(it.lat, it.lng)) } }
                 requestedOrigin?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
                 requestedDestination?.let { bounds.include(MlLatLng(it.lat, it.lng)) }
@@ -403,7 +412,17 @@ private class MapHolder {
         } else {
             cameraRoute = null
             cameraPlaces = null
-            center?.let { c ->
+            val reach = overlay.reach
+            if (reach != null) {
+                // No route yet: show the whole area a pick-up may come from.
+                if (reach.center != cameraCenter || reach.radiusM != cameraReach) {
+                    cameraCenter = reach.center
+                    cameraReach = reach.radiusM
+                    val bounds = LatLngBounds.Builder()
+                    reachRing(reach, steps = 4).forEach { bounds.include(MlLatLng(it.lat, it.lng)) }
+                    map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 64))
+                }
+            } else             center?.let { c ->
                 if (c != cameraCenter) {
                     cameraCenter = c
                     map?.animateCamera(CameraUpdateFactory.newLatLngZoom(MlLatLng(c.lat, c.lng), 12.5))
@@ -412,6 +431,11 @@ private class MapHolder {
         }
         renderPlaces()
         style.getSourceAs<GeoJsonSource>("me")?.setGeoJson(pointsFeature(overlay.me))
+        style.getSourceAs<GeoJsonSource>("reach")?.setGeoJson(
+            FeatureCollection.fromFeatures(listOfNotNull(overlay.reach?.let { r ->
+                Feature.fromGeometry(Polygon.fromLngLats(listOf(reachRing(r).map { Point.fromLngLat(it.lng, it.lat) })))
+            })),
+        )
         val shown = if (selected.isEmpty()) points else points.filter { it.id in selected }
         style.getSourceAs<GeoJsonSource>("points")?.setGeoJson(
             FeatureCollection.fromFeatures(shown.map { Feature.fromGeometry(Point.fromLngLat(it.lng, it.lat)) })

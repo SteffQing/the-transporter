@@ -9,7 +9,9 @@ Drivers don't list stops. A driver picks where they are leaving from and
 where they are going to (each with coordinates), a departure time, seats (up
 to their vehicle's passenger seats), a contribution per seat for the whole
 route and an approval mode. The departure must be at least 30 minutes from now
-and at most 30 days ahead. The API plans the driving route between origin and
+and at most 30 days ahead. Trips run in daylight: they leave between 6 AM and
+6 PM Lagos time and must arrive by 8 PM, so a long drive has to leave earlier
+(night trips aren't supported). The API plans the driving route between origin and
 destination with the routing provider and stores it with the trip; the origin
 and destination are the trip's two stops, and arrival time is the drive time
 the router reports. (Trips published before routes were stored keep their
@@ -23,14 +25,16 @@ searched.)
   trip's stops: the **no-detour rule** is enforced by riders meeting the car on
   the road it was already taking. Trip search projects the passenger's picked
   origin and destination onto each trip's route: the origin must be within the
-  pickup radius (`search_radius_km`, default 25 km) of the route and the
+  pickup radius (`search_radius_km`, default 10 km, up to 30) of the route and the
   destination within 25 km, with the destination further along the route and
   the pickup still ahead. So Zariagi → Lapai finds a Kabba → Minna trip (board
   on the route near Zariagi, get off where the route passes Lapai), while a
   destination well off the route (Suleja, Abaji) does not match.
 - The contribution is capped at `MAX_KOBO_PER_KM` (default N150/km per seat)
   to keep it cost-sharing, not a commercial fare.
-- Publishing needs: privacy notice accepted, identity, licence and vehicle checks approved.
+- Publishing needs: privacy notice accepted, a vehicle (a driver has exactly
+  one; deleting it withdraws its papers), and identity, licence and vehicle
+  checks approved.
 
 ## Segment price and seats
 

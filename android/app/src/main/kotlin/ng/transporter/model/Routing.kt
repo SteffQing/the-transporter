@@ -37,6 +37,8 @@ data class RouteResponse(
     val provider: String = "",
     @SerialName("distance_m") val distanceM: Int = 0,
     @SerialName("duration_s") val durationS: Int = 0,
+    /** The main roads, e.g. "A2 and F126"; empty when the router named none. */
+    val via: String = "",
     val geometry: List<RoutePoint> = emptyList(),
     val from: RouteStand = RouteStand(),
     val to: RouteStand = RouteStand(),

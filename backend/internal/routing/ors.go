@@ -33,7 +33,8 @@ type orsResponse struct {
 			Distance float64 `json:"distance"`
 			Duration float64 `json:"duration"`
 		} `json:"summary"`
-		Geometry string `json:"geometry"` // encoded polyline, precision 5
+		Geometry string       `json:"geometry"` // encoded polyline, precision 5
+		Segments []orsSegment `json:"segments"`
 	} `json:"routes"`
 	Error *struct {
 		Message string `json:"message"`
@@ -48,6 +49,12 @@ const orsAlternativesMaxM = 85_000
 // Routes asks ORS for up to two distinct driving alternatives, or for the one
 // route when the trip is too long for ORS's alternatives.
 func (o *ORS) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
+	routes, err := o.plan(ctx, fromLat, fromLng, toLat, toLng)
+	nameRoutes(routes)
+	return routes, err
+}
+
+func (o *ORS) plan(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
 	if haversineM(fromLat, fromLng, toLat, toLng) > orsAlternativesMaxM {
 		return o.longAlternatives(ctx, fromLat, fromLng, toLat, toLng)
 	}
@@ -66,7 +73,7 @@ func (o *ORS) alternatives(ctx context.Context, fromLat, fromLng, toLat, toLng f
 	}
 	body, err := json.Marshal(map[string]any{
 		"coordinates":        [][]float64{{fromLng, fromLat}, {toLng, toLat}},
-		"instructions":       false,
+		"instructions":       true, // only for the road names (Via)
 		"alternative_routes": map[string]any{"target_count": 2, "share_factor": 0.6, "weight_factor": 1.4},
 	})
 	if err != nil {
@@ -111,6 +118,7 @@ func (o *ORS) alternatives(ctx context.Context, fromLat, fromLng, toLat, toLng f
 		out = append(out, Route{
 			DistanceM: int(r.Summary.Distance + 0.5),
 			DurationS: int(r.Summary.Duration + 0.5),
+			roads:     mainRoads(allSteps(r.Segments), r.Summary.Distance),
 			Geometry:  downsample(pts, maxGeometryPoints),
 		})
 	}
@@ -161,7 +169,11 @@ func decodePolyline(s string, precision int) ([]Point, error) {
 
 // downsample keeps at most max points, preserving order and the last point.
 func (o *ORS) Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error) {
-	return o.through(ctx, []Point{{fromLat, fromLng}, {toLat, toLng}})
+	r, err := o.through(ctx, []Point{{fromLat, fromLng}, {toLat, toLng}})
+	one := []Route{r}
+	nameRoutes(one)
+	r = one[0]
+	return r, err
 }
 
 // through plans one driving route along the given points, in order. Middle
@@ -176,7 +188,7 @@ func (o *ORS) through(ctx context.Context, points []Point) (Route, error) {
 	for i, p := range points {
 		coords[i] = []float64{p.Lng, p.Lat}
 	}
-	payload := map[string]any{"coordinates": coords, "instructions": false}
+	payload := map[string]any{"coordinates": coords, "instructions": true} // for the road names (Via)
 	if len(points) > 2 {
 		radiuses := make([]float64, len(points))
 		for i := range radiuses {
@@ -226,6 +238,7 @@ func (o *ORS) through(ctx context.Context, points []Point) (Route, error) {
 	return Route{
 		DistanceM: int(r.Summary.Distance + 0.5),
 		DurationS: int(r.Summary.Duration + 0.5),
+		roads:     mainRoads(allSteps(r.Segments), r.Summary.Distance),
 		Geometry:  downsample(pts, maxGeometryPoints),
 	}, nil
 }

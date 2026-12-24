@@ -448,10 +448,10 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 		q.Seats = 1
 	}
 	if q.SearchRadiusKm == 0 {
-		q.SearchRadiusKm = 25
+		q.SearchRadiusKm = 10 // the app widens it in 5 km steps, up to 30
 	}
-	if q.SearchRadiusKm < 5 || q.SearchRadiusKm > 100 {
-		return nil, httpx.BadRequest("search_radius_km must be between 5 and 100")
+	if q.SearchRadiusKm < 5 || q.SearchRadiusKm > 30 {
+		return nil, httpx.BadRequest("search_radius_km must be between 5 and 30")
 	}
 	trips, err := s.store.searchCandidates(ctx, day, day.Add(24*time.Hour))
 	if err != nil {
