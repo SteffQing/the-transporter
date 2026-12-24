@@ -72,7 +72,7 @@ func (s *Store) Apply(ctx context.Context, d Driver) error {
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE users SET role = 'driver' WHERE id = $1 AND role = 'rider'`, d.UserID)
+		_, err = tx.Exec(ctx, `UPDATE users SET role = 'driver' WHERE id = $1`, d.UserID)
 		return err
 	})
 }

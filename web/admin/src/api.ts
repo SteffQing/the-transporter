@@ -5,10 +5,13 @@ export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "
 
 // ---------- types (mirror docs/api.md; money is kobo) ----------
 
-export type Session = { access_token: string; refresh_token: string; user_id: string; role: string };
+export type Session = { access_token: string; refresh_token: string; user_id: string; role: string; admin_role?: string | null };
 
-/** Both can use this site. What each may do is decided by the server. */
-export const isAdmin = (role: string | undefined) => role === "admin" || role === "super_admin";
+/**
+ * Both admin titles can use this site. What each may do is decided by the server.
+ * The title is separate from `role`, which is only ever rider or driver.
+ */
+export const isAdmin = (title: string | null | undefined) => title === "admin" || title === "super_admin";
 
 export type Overview = {
   money: {

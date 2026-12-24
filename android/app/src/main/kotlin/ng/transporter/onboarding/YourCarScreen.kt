@@ -42,12 +42,22 @@ import ng.transporter.ui.TText
 
 /** What the driver drives: POST /v1/driver/apply, which is also what makes the account a driver's. */
 @Composable
-fun YourCarScreen(onDone: () -> Unit, vm: YourCarViewModel = hiltViewModel()) {
+fun YourCarScreen(
+    onDone: () -> Unit,
+    vm: YourCarViewModel = hiltViewModel(),
+    /** A driver changing their car: the form starts with what we have, and the button says Save. */
+    editing: Boolean = false,
+    onBack: (() -> Unit)? = null,
+) {
     val s by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.done.collect { onDone() } }
+    LaunchedEffect(editing) { if (editing) vm.prefill() }
 
-    RoadScreen(footer = { RaisedButton("Continue", { vm.submit() }, loading = s.loading, enabled = s.canContinue || s.loading) }) {
-        Text("What do you drive?", style = TText.heading, modifier = Modifier.semantics { heading() })
+    RoadScreen(
+        onBack = onBack,
+        footer = { RaisedButton(if (editing) "Save" else "Continue", { vm.submit() }, loading = s.loading, enabled = s.canContinue || s.loading) },
+    ) {
+        Text(if (editing) "Your vehicle" else "What do you drive?", style = TText.heading, modifier = Modifier.semantics { heading() })
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
             VehicleType.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {

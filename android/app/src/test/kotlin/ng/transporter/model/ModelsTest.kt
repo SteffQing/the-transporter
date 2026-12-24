@@ -41,6 +41,23 @@ class ModelsTest {
     }
 
     @Test
+    fun user_decodesTheDriverStatus_andIgnoresWhatTheAppDoesNotUse() {
+        val u = json.decodeFromString(
+            User.serializer(),
+            """{"id":"u1","email":"a@b.com","full_name":"Ada Obi","role":"driver","driver_status":"approved","admin_role":"support"}""",
+        )
+        assertEquals("approved", u.driverStatus)
+    }
+
+    @Test
+    fun user_fromAnOlderServer_hasNoDriverStatus() {
+        val u = json.decodeFromString(User.serializer(), """{"id":"u1","email":"a@b.com","full_name":"Ada Obi","role":"rider","driver_status":null}""")
+        assertEquals(null, u.driverStatus)
+        val older = json.decodeFromString(User.serializer(), """{"id":"u1","email":"a@b.com","full_name":"Ada Obi","role":"rider"}""")
+        assertEquals(null, older.driverStatus)
+    }
+
+    @Test
     fun tripStatus_decodesFromApiNames() {
         assertEquals(TripStatus.REQUESTED, json.decodeFromString(TripStatus.serializer(), "\"requested\""))
         assertEquals(TripStatus.DRIVER_ARRIVED, json.decodeFromString(TripStatus.serializer(), "\"driver_arrived\""))

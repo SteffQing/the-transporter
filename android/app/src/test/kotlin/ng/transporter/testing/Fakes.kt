@@ -56,6 +56,7 @@ import ng.transporter.network.DeviceBody
 import ng.transporter.network.RateBody
 import ng.transporter.network.ConsentBody
 import ng.transporter.network.EmailBody
+import ng.transporter.network.EmailChanged
 import ng.transporter.network.LatLngBody
 import ng.transporter.network.LegalDocument
 import ng.transporter.network.NinLink
@@ -280,6 +281,8 @@ class FakeTransporterApi : TransporterApi {
     var onStartNin: suspend () -> NinLink = { NinLink("https://kyc.example/check", "2026-12-19T12:00:00Z") }
     var onMe: suspend () -> User = { testUser() }
     var onUpdateMe: suspend (UpdateMeBody) -> User = { testUser() }
+    var onRequestEmailChange: suspend (EmailBody) -> Unit = {}
+    var onConfirmEmailChange: suspend (VerifyBody) -> EmailChanged = { EmailChanged(it.email) }
     var onSearchPlaces: suspend (String, Double?, Double?) -> PlaceSearchResponse = { _, _, _ ->
         PlaceSearchResponse()
     }
@@ -353,6 +356,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun acceptConsent(body: ConsentBody) = onAcceptConsent(body)
     override suspend fun me(): User = onMe()
     override suspend fun updateMe(body: UpdateMeBody): User = onUpdateMe(body)
+    override suspend fun requestEmailChange(body: EmailBody): Response<Unit> { onRequestEmailChange(body); return Response.success(Unit) }
+    override suspend fun confirmEmailChange(body: VerifyBody): EmailChanged = onConfirmEmailChange(body)
     override suspend fun searchPlaces(q: String, lat: Double?, lng: Double?): PlaceSearchResponse =
         onSearchPlaces(q, lat, lng)
     override suspend fun reversePlace(lat: Double, lng: Double): ReversePlaceResponse = onReversePlace(lat, lng)

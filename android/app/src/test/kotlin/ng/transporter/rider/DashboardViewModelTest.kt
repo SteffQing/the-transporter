@@ -21,9 +21,13 @@ import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.TripPlace
 import ng.transporter.model.User
+import ng.transporter.network.VerificationStatus
+import ng.transporter.onboarding.Routes
 import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
+import ng.transporter.testing.testCheck
+import ng.transporter.testing.testDriverMe
 import ng.transporter.testing.testSession
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -172,6 +176,57 @@ class DashboardViewModelTest {
         val vm = vm()
         runCurrent()
         assertTrue(vm.state.value.isDriver)
+    }
+
+    @Test
+    fun aRiderRole_isNotADriver_whateverElseTheServerSays() = runTest(dispatcher) {
+        api.onMe = { User("u1", "t@example.com", null, "Tunde A", "rider") }
+        val vm = vm()
+        runCurrent()
+        assertFalse(vm.state.value.isDriver)
+        assertNull(vm.state.value.driverStatus)
+        assertEquals("", vm.state.value.vehicleLine)
+    }
+
+    @Test
+    fun aDriver_showsTheStatusFromMe_andTheVehicleFromTheDriverProfile() = runTest(dispatcher) {
+        api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver", driverStatus = "pending") }
+        api.onDriverMe = { testDriverMe(status = "approved") }
+        val vm = vm()
+        runCurrent()
+        assertEquals("pending", vm.state.value.driverStatus)
+        assertEquals("Toyota Corolla, ABC123, 4 seats", vm.state.value.vehicleLine)
+    }
+
+    @Test
+    fun aDriver_withoutAStatusInMe_usesTheDriverProfilesStatus() = runTest(dispatcher) {
+        api.onMe = { User("u1", "d@example.com", null, "Dele Driver", "driver") }
+        api.onDriverMe = { testDriverMe(status = "suspended") }
+        val vm = vm()
+        runCurrent()
+        assertEquals("suspended", vm.state.value.driverStatus)
+    }
+
+    @Test
+    fun aVerifiedRider_goesStraightToTheirCar_whenBecomingADriver() = runTest(dispatcher) {
+        api.onMe = { User("u1", "t@example.com", null, "Tunde A", "rider") }
+        api.onVerification = { VerificationStatus(listOf(testCheck(kind = "nin", status = "approved"))) }
+        val vm = vm()
+        runCurrent()
+        assertEquals(PaperStatus.DONE, vm.state.value.idStatus)
+        assertEquals(Routes.DRIVER_SETUP_CAR, Routes.becomeDriver(vm.state.value.idStatus == PaperStatus.DONE))
+        assertEquals(Routes.DRIVER_SETUP_ID, Routes.becomeDriver(idVerified = false))
+    }
+
+    @Test
+    fun photoChanged_showsTheNewPhotoAtOnce() = runTest(dispatcher) {
+        api.onMe = { User("u1", "t@example.com", null, "Tunde A", "rider") }
+        val vm = vm()
+        runCurrent()
+        vm.photoChanged("p1")
+        assertEquals("p1", vm.state.value.photo)
+        vm.photoChanged(null)
+        assertNull(vm.state.value.photo)
     }
 
     @Test

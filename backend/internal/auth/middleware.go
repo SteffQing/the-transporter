@@ -34,24 +34,25 @@ func (t *Tokens) Require(roles ...string) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireNow is Require with the role the caller has in the database right
-// now. A token carries the role from when it was issued, up to 15 minutes ago:
-// too old to decide who may send money.
-func (s *Service) RequireNow(roles ...string) func(http.Handler) http.Handler {
+// RequireAdmin lets through callers whose admin title (users.admin_role) is one
+// of titles. The title is read from the database on every request: it is not in
+// the token, and taking it away must work at once. Identity.AdminRole is set
+// for the handler; Identity.Role is the app role (rider or driver).
+func (s *Service) RequireAdmin(titles ...string) func(http.Handler) http.Handler {
 	signedIn := s.tokens.Require()
 	return func(next http.Handler) http.Handler {
 		return signedIn(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := httpx.Caller(r.Context())
-			role, err := s.store.userRole(r.Context(), id.UserID)
+			title, err := s.store.adminRole(r.Context(), id.UserID)
 			if err != nil && !db.IsNoRows(err) {
 				httpx.Fail(w, r, err)
 				return
 			}
-			if !slices.Contains(roles, role) {
+			if title == nil || !slices.Contains(titles, *title) {
 				httpx.Fail(w, r, httpx.Forbidden("not allowed for your account type"))
 				return
 			}
-			id.Role = role
+			id.AdminRole = *title
 			next.ServeHTTP(w, r.WithContext(httpx.WithIdentity(r.Context(), id)))
 		}))
 	}

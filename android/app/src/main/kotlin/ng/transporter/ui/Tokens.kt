@@ -131,6 +131,9 @@ object TSize {
     val ticketNotch = 22.dp
     val avatar = 36.dp
     val avatarLarge = 46.dp
+    val avatarHero = 84.dp
+    val cameraBadge = 28.dp
+    val groupIcon = 40.dp
     val rowArtWidth = 82.dp
     val rowArtHeight = 62.dp
     val rowMinHeight = 82.dp

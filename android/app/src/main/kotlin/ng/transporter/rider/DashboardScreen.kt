@@ -49,6 +49,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalTime
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import ng.transporter.account.PhotoActions
+import ng.transporter.account.PhotoState
+import ng.transporter.account.PhotoViewModel
 import ng.transporter.onboarding.OnboardingValidation
 import ng.transporter.onboarding.Routes
 import ng.transporter.ui.AppIcon
@@ -63,6 +68,9 @@ import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TType
+
+/** What the photo sheet sees when there is nothing to do the work. */
+private val NO_PHOTO_WORK: StateFlow<PhotoState> = MutableStateFlow(PhotoState())
 
 /** The three tabs of the bottom nav: Home, Trips, Profile. */
 enum class DashboardTab(val label: String, val icon: AppIcon, val activeIcon: AppIcon) {
@@ -95,11 +103,16 @@ fun DashboardScreen(
     // A slot, so tests can put the phone in any location state.
     locationAccess: @Composable () -> LocationAccess = { rememberLocationAccess() },
     vm: DashboardViewModel = hiltViewModel(),
+    /** Sets and removes the profile photo; without it the photo sheet does nothing. */
+    photo: PhotoViewModel? = null,
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val photoState by (photo?.state ?: NO_PHOTO_WORK).collectAsStateWithLifecycle()
+    // A saved photo shows on Profile at once.
+    LaunchedEffect(photo, vm) { photo?.changed?.collect { vm.photoChanged(it.photo) } }
     var tabName by rememberSaveable { mutableStateOf(DashboardTab.HOME.name) }
     val tab = DashboardTab.valueOf(tabName)
-    var driverMode by rememberSaveable(s.role) { mutableStateOf(s.isDriver) }
+    var driverMode by rememberSaveable(s.role, s.isDriver) { mutableStateOf(s.isDriver) }
     val reduced = LocalReducedMotion.current
     val openRoad by rememberUpdatedState(onOpenRoad)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -159,7 +172,16 @@ fun DashboardScreen(
                         onRetry = { vm.load() },
                     )
                 }
-                DashboardTab.PROFILE -> ProfileTab(s, onBecomeDriver = onDrive, onOpenRoute = onOpenRoute)
+                DashboardTab.PROFILE -> ProfileTab(
+                    s, onBecomeDriver = onDrive, onOpenRoute = onOpenRoute,
+                    photo = PhotoActions(
+                        busy = photoState.busy,
+                        error = photoState.error,
+                        onPicked = { photo?.setPhoto(it) },
+                        onRemove = { photo?.removePhoto() },
+                        onClear = { photo?.clearError() },
+                    ),
+                )
             }
         }
         DashboardBottomBar(

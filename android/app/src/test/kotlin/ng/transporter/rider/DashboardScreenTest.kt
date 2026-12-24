@@ -1,5 +1,6 @@
 package ng.transporter.rider
 
+import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertHasClickAction
@@ -14,12 +15,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import ng.transporter.account.PhotoViewModel
 import ng.transporter.model.BookingsResponse
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PlaceResult
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.User
+import ng.transporter.papers.FakePaperFiles
 import ng.transporter.testing.FakeRealtime
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
@@ -33,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -53,6 +57,7 @@ class DashboardScreenTest {
         onPickLocation: (LocationField, Boolean) -> Unit = { _, _ -> },
         hour: Int = 9,
         access: LocationAccess = LocationAccess(LocationStatus.NEEDS_PERMISSION),
+        photo: PhotoViewModel? = null,
     ) {
         compose.setContent {
             TransporterTheme {
@@ -63,6 +68,7 @@ class DashboardScreenTest {
                     hour = hour,
                     locationAccess = { access },
                     vm = vm,
+                    photo = photo,
                 )
             }
         }
@@ -317,8 +323,10 @@ class DashboardScreenTest {
 
         compose.onNodeWithText("Profile").performClick()
         waitForText("Settings")
-        compose.onNodeWithText("tunde@example.com").assertExists()
-        compose.onNodeWithText("+2348030000000").assertExists()
+        // The name is enough up there: no email, no phone.
+        compose.onNodeWithText("Tunde Adeyemi").assertExists()
+        compose.onNodeWithText("tunde@example.com").assertDoesNotExist()
+        compose.onNodeWithText("+2348030000000").assertDoesNotExist()
         compose.onNodeWithText("TA").assertExists()
         compose.onNodeWithText("Become a driver").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -326,6 +334,23 @@ class DashboardScreenTest {
 
         compose.onNodeWithText("Home").performClick()
         waitForText("Where to today?")
+    }
+
+    @Test
+    fun aPhotoSavedFromProfile_showsOnTheDashboardAtOnce() {
+        val api = FakeTransporterApi()
+        api.onMe = { User("u1", "tunde@example.com", null, "Tunde Adeyemi", "rider") }
+        val photoVm = PhotoViewModel(api, FakePaperFiles(File(System.getProperty("java.io.tmpdir"), "faces").apply { mkdirs() }))
+        val dashboard = vm(api)
+        render(dashboard, photo = photoVm)
+        waitForText("Where to today?")
+        compose.onNodeWithText("Profile").performClick()
+        waitForText("Settings")
+        compose.onNodeWithContentDescription("Change profile photo").performClick()
+        compose.onNodeWithText("Remove photo").assertDoesNotExist()
+        compose.runOnIdle { photoVm.setPhoto(Uri.parse("content://photos/1")) }
+        compose.waitUntil(3_000) { dashboard.state.value.photo == "p1" }
+        waitForText("Remove photo")
     }
 
     @Test

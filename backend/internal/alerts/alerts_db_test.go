@@ -48,7 +48,7 @@ func setup(t *testing.T) (*Service, *pgxpool.Pool, *post, func(sql string, args 
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users (email, full_name, role) VALUES ('ada@x.com', 'Ada', 'admin'), ('sam@x.com', 'Sam', 'super_admin'), ('pat@x.com', 'Pat Passenger', 'rider')`)
+	exec(`INSERT INTO users (email, full_name, admin_role) VALUES ('ada@x.com', 'Ada', 'admin'), ('sam@x.com', 'Sam', 'super_admin'), ('pat@x.com', 'Pat Passenger', NULL)`)
 	p := &post{}
 	return New(pool, push.New(pool, nil, nil), p, "https://admin.example/"), pool, p, exec
 }

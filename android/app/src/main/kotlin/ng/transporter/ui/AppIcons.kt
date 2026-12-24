@@ -27,7 +27,7 @@ enum class AppIcon(@DrawableRes val res: Int) {
     Settings(R.drawable.ic_gear), Wallet(R.drawable.ic_wallet), Bell(R.drawable.ic_bell), Fingerprint(R.drawable.ic_fingerprint),
     SignOut(R.drawable.ic_sign_out), Document(R.drawable.ic_file), Shield(R.drawable.ic_shield),
     Leaf(R.drawable.ic_leaf), Support(R.drawable.ic_lifebuoy), Phone(R.drawable.ic_phone), Mail(R.drawable.ic_envelope), WhatsApp(R.drawable.ic_whatsapp),
-    Navigation(R.drawable.ic_navigation), Backspace(R.drawable.ic_backspace),
+    Navigation(R.drawable.ic_navigation), Backspace(R.drawable.ic_backspace), Camera(R.drawable.ic_camera),
 }
 
 @Composable

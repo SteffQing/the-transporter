@@ -43,10 +43,11 @@ func NewService(cfg Config, pool *pgxpool.Pool, tokens *Tokens, m mailer.Sender)
 
 // Session is what a successful sign-in returns to the app.
 type Session struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	UserID       string `json:"user_id"`
-	Role         string `json:"role"`
+	AccessToken  string  `json:"access_token"`
+	RefreshToken string  `json:"refresh_token"`
+	UserID       string  `json:"user_id"`
+	Role         string  `json:"role"`       // the app role: rider or driver
+	AdminRole    *string `json:"admin_role"` // admin or super_admin; null without an admin title
 }
 
 func normalizeEmail(raw string) (string, error) {
@@ -160,7 +161,11 @@ func (s *Service) newSession(ctx context.Context, userID, role string) (Session,
 	if err := s.store.insertRefresh(ctx, userID, hash, time.Now().Add(s.cfg.RefreshTTL)); err != nil {
 		return Session{}, err
 	}
-	return Session{AccessToken: access, RefreshToken: raw, UserID: userID, Role: role}, nil
+	adminRole, err := s.store.adminRole(ctx, userID)
+	if err != nil {
+		return Session{}, err
+	}
+	return Session{AccessToken: access, RefreshToken: raw, UserID: userID, Role: role, AdminRole: adminRole}, nil
 }
 
 // hashOTP keys the hash with the server secret so a leaked table can't be

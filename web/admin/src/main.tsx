@@ -34,11 +34,11 @@ function useFreshRole(userId: string | undefined) {
   useEffect(() => {
     if (!userId) return;
     keepPushAlive();
-    api<{ role: string }>("/v1/me")
+    api<{ admin_role: string | null }>("/v1/me")
       .then((me) => {
         const s = store.get();
-        if (!s || s.user_id !== userId || s.role === me.role) return;
-        if (isAdmin(me.role)) store.set({ ...s, role: me.role });
+        if (!s || s.user_id !== userId || s.admin_role === me.admin_role) return;
+        if (isAdmin(me.admin_role)) store.set({ ...s, admin_role: me.admin_role });
         else signOut();
       })
       .catch(() => {}); // offline: the page itself will say so
@@ -48,7 +48,7 @@ function useFreshRole(userId: string | undefined) {
 function App() {
   const session = useSession();
   useFreshRole(session?.user_id);
-  if (!session || !isAdmin(session.role)) return <SignIn />;
+  if (!session || !isAdmin(session.admin_role)) return <SignIn />;
   return (
     <Shell>
       <Switch>
@@ -60,8 +60,8 @@ function App() {
         <Route path="/trips" component={Trips} />
         <Route path="/rules" component={Rules} />
         <Route path="/routes" component={Routes} />
-        {session.role === "super_admin" && <Route path="/activity" component={Activity} />}
-        {session.role === "super_admin" && <Route path="/admins" component={Admins} />}
+        {session.admin_role === "super_admin" && <Route path="/activity" component={Activity} />}
+        {session.admin_role === "super_admin" && <Route path="/admins" component={Admins} />}
         <Route path="/account" component={Account} />
         <Route>
           <div className="empty">

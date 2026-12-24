@@ -3,6 +3,7 @@ package ng.transporter.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,10 +25,12 @@ data class YourCarState(
     val type: VehicleType = VehicleType.CAR,
     val seats: Int = VehicleType.CAR.maxSeats,
     val loading: Boolean = false,
+    /** The driver's current car is being fetched to edit. */
+    val prefilling: Boolean = false,
     val error: String? = null,
 ) {
     val canContinue: Boolean
-        get() = !loading && make.isNotBlank() && model.isNotBlank() && plate.isNotBlank()
+        get() = !loading && !prefilling && make.isNotBlank() && model.isNotBlank() && plate.isNotBlank()
 }
 
 @HiltViewModel
@@ -48,6 +51,33 @@ class YourCarViewModel @Inject constructor(
 
     /** A full vehicle is the best first guess; the driver takes seats away from there. */
     fun onType(type: VehicleType) = _state.update { if (it.type == type) it else it.copy(type = type, seats = type.maxSeats, error = null) }
+
+    /**
+     * For a driver who is changing their car: fills the form from GET /v1/driver/me.
+     * Sending it again is POST /v1/driver/apply, which updates the same car.
+     */
+    fun prefill() {
+        if (_state.value.prefilling) return
+        _state.update { it.copy(prefilling = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val d = api.driverMe().driver
+                val type = VehicleType.entries.firstOrNull { it.key == d.vehicleType } ?: VehicleType.CAR
+                _state.update {
+                    it.copy(
+                        make = d.vehicleMake, model = d.vehicleModel, color = d.vehicleColor, plate = d.plateNumber.uppercase(),
+                        type = type, seats = d.seats.coerceIn(1, type.maxSeats),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.userMessage()) }
+            } finally {
+                _state.update { it.copy(prefilling = false) }
+            }
+        }
+    }
 
     /** POST /v1/driver/apply, then refresh the session so the token says "driver". */
     fun submit() = viewModelScope.launch {

@@ -45,9 +45,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
 import ng.transporter.account.AccountDetailsScreen
+import ng.transporter.account.EmailScreen
 import ng.transporter.account.EmergencyNumbersScreen
 import ng.transporter.account.NotificationsScreen
+import ng.transporter.account.PasskeysScreen
 import ng.transporter.account.PaymentScreen
+import ng.transporter.account.PhotoViewModel
 import ng.transporter.account.SafetyScreen
 import ng.transporter.account.SettingsScreen
 import ng.transporter.account.SupportScreen
@@ -87,6 +90,7 @@ import ng.transporter.rider.DashboardViewModel
 import ng.transporter.rider.LocationField
 import ng.transporter.rider.LocationSearchScreen
 import ng.transporter.rider.DashboardScreen
+import ng.transporter.rider.PaperStatus
 import ng.transporter.rider.SearchResultsScreen
 import ng.transporter.ui.LocalPhotos
 import ng.transporter.ui.LocalReducedMotion
@@ -351,8 +355,10 @@ private fun AppNavHost(
             }
             // A driver with a trip out there is waiting for requests.
             if (home.driverTrips.any { it.status == "published" }) AskToNotify()
+            val photoVm: PhotoViewModel = hiltViewModel()
             DashboardScreen(
-                onDrive = { nav.navigate(Routes.DRIVER_SETUP_ID) },
+                // Someone whose ID is already verified isn't asked for it again.
+                onDrive = { nav.navigate(Routes.becomeDriver(vm.state.value.idStatus == PaperStatus.DONE)) },
                 onSearch = { q ->
                     nav.navigate(Routes.riderSearch(q.from, q.to, q.date, q.seats, q.fromLat, q.fromLng, q.toLat, q.toLng))
                 },
@@ -380,6 +386,7 @@ private fun AppNavHost(
                 onOpenRoute = { nav.navigate(it) },
                 joined = joined,
                 vm = vm,
+                photo = photoVm,
             )
         }
         composable(
@@ -524,7 +531,11 @@ private fun AppNavHost(
         composable(Routes.NOTIFICATIONS) {
             NotificationsScreen(onBack = { nav.popBackStack() }, onOpenRoute = { nav.navigate(it) })
         }
-        composable(Routes.ACCOUNT_SUPPORT) { SupportScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.ACCOUNT_SUPPORT) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val home by dashboardVm.state.collectAsState()
+            SupportScreen(onBack = { nav.popBackStack() }, nextRide = home.nextTrip)
+        }
         composable(Routes.TRUSTED_CONTACTS) { TrustedContactsScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.ACCOUNT_SAFETY) {
             val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
@@ -541,6 +552,8 @@ private fun AppNavHost(
             val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
             SettingsScreen(
                 onBack = { nav.popBackStack() },
+                onEmail = { nav.navigate(Routes.ACCOUNT_EMAIL) },
+                onPasskeys = { nav.navigate(Routes.ACCOUNT_PASSKEYS) },
                 onNotifications = {
                     runCatching {
                         context.startActivity(
@@ -552,6 +565,25 @@ private fun AppNavHost(
                 onSignOut = { dashboardVm.signOut() },
                 onDeleted = { dashboardVm.signOut() },
             )
+        }
+        composable(Routes.ACCOUNT_EMAIL) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val back: () -> Unit = {
+                dashboardVm.load() // the email may have changed
+                nav.popBackStack()
+            }
+            BackHandler(onBack = back)
+            EmailScreen(onBack = back)
+        }
+        composable(Routes.ACCOUNT_PASSKEYS) { PasskeysScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.ACCOUNT_VEHICLE) {
+            val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
+            val back: () -> Unit = {
+                dashboardVm.load() // the car may have changed
+                nav.popBackStack()
+            }
+            BackHandler(onBack = back)
+            YourCarScreen(onDone = back, editing = true, onBack = back)
         }
         composable(Routes.DRIVER_NIN) { NinScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.DRIVER_LICENCE) { LicenceScreen(onBack = { nav.popBackStack() }) }

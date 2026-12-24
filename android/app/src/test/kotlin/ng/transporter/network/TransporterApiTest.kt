@@ -197,4 +197,28 @@ class TransporterApiTest {
         assertEquals("""{"full_name":"Ada Obi"}""", body)
         assertNull(req.getHeader("X-Anything-Unexpected"))
     }
+
+    @Test
+    fun emailChange_asksForACode_thenConfirmsIt() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"status":"code sent"}""").addHeader("Content-Type", "application/json"))
+        server.enqueue(jsonResponse("""{"email":"new@example.com"}"""))
+
+        api.requestEmailChange(EmailBody("new@example.com")).orThrow()
+        val done = api.confirmEmailChange(VerifyBody("new@example.com", "482913"))
+
+        val ask = server.takeRequest()
+        assertEquals("POST", ask.method)
+        assertEquals("/v1/me/email", ask.path)
+        assertEquals("""{"email":"new@example.com"}""", ask.body.readUtf8())
+        val confirm = server.takeRequest()
+        assertEquals("/v1/me/email/confirm", confirm.path)
+        assertEquals("""{"email":"new@example.com","code":"482913"}""", confirm.body.readUtf8())
+        assertEquals("new@example.com", done.email)
+    }
+
+    @Test
+    fun me_readsTheDriverStatus_whenThereIsOne() = runBlocking {
+        server.enqueue(jsonResponse("""{"id":"u1","email":"d@example.com","full_name":"Dele","role":"driver","driver_status":"pending","admin_role":null}"""))
+        assertEquals("pending", api.me().driverStatus)
+    }
 }

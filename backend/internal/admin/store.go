@@ -135,8 +135,8 @@ func (s *store) people(ctx context.Context) (People, error) {
 	var p People
 	err := s.pool.QueryRow(ctx, `
 		SELECT
-			(SELECT count(*) FROM users WHERE role = 'rider'),
-			(SELECT count(*) FROM users WHERE role = 'rider' AND created_at > now() - interval '7 days'),
+			(SELECT count(*) FROM users WHERE role = 'rider' AND admin_role IS NULL),
+			(SELECT count(*) FROM users WHERE role = 'rider' AND admin_role IS NULL AND created_at > now() - interval '7 days'),
 			(SELECT count(*) FROM users WHERE id_verified_at IS NOT NULL),
 			(SELECT count(*) FROM drivers WHERE status = 'approved'),
 			(SELECT count(*) FROM drivers WHERE status = 'pending'),
@@ -207,14 +207,14 @@ func (s *store) movements(ctx context.Context, userID, q string, after listing.C
 // users is one page of people, newest first.
 func (s *store) users(ctx context.Context, q listing.Query) ([]UserRow, *string, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT u.id, u.email, u.full_name, u.phone, u.role, d.status,
+		SELECT u.id, u.email, u.full_name, u.phone, COALESCE(u.admin_role, u.role), d.status,
 			(SELECT count(*) FROM bookings b WHERE b.passenger_id = u.id AND b.status = 'completed')
 				+ (SELECT count(*) FROM trips t WHERE t.driver_id = u.id AND t.status = 'completed'),
 			u.id_verified_at IS NOT NULL, EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.user_id = u.id),
 			EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL), u.created_at
 		FROM users u
 		LEFT JOIN drivers d ON d.user_id = u.id
-		WHERE ($4 = '' OR u.role = $4) AND ($1 = '' OR (u.deleted_at IS NULL AND `+listing.Person+`))
+		WHERE ($4 = '' OR COALESCE(u.admin_role, u.role) = $4) AND ($1 = '' OR (u.deleted_at IS NULL AND `+listing.Person+`))
 			AND ($5::timestamptz IS NULL OR (u.created_at, u.id) < ($5, NULLIF($6, '')::uuid))
 		ORDER BY u.created_at DESC, u.id DESC LIMIT $7`,
 		listing.Escape(q.Q), listing.Phone(q.Q), listing.Plate(q.Q), q.Filter, q.After.Time(), q.After.ID, listing.PageSize+1)

@@ -76,20 +76,27 @@ func Decode(r *http.Request, v any) error {
 
 type Identity struct {
 	UserID string
-	Role   string
+	// Role is the app role, rider or driver, from the access token.
+	Role string
+	// AdminRole is the admin site title, "admin" or "super_admin", or "" for
+	// everyone else. It is only filled in by the Admin and SuperAdmin guards,
+	// which read it from the database. It is separate from Role on purpose: an
+	// admin can also be a driver.
+	AdminRole string
 }
 
-// Roles that may use the admin site. Super admins also handle money, full
-// account numbers and who the admins are.
+// Titles that may use the admin site (users.admin_role). Super admins also
+// handle money, full account numbers and who the admins are.
 const (
 	RoleAdmin      = "admin"
 	RoleSuperAdmin = "super_admin"
 )
 
-// IsAdmin is true for both kinds of admin.
-func (id Identity) IsAdmin() bool { return id.Role == RoleAdmin || id.Role == RoleSuperAdmin }
+// IsAdmin is true for both kinds of admin. It needs AdminRole, so it only works
+// behind the Admin and SuperAdmin guards.
+func (id Identity) IsAdmin() bool { return id.AdminRole == RoleAdmin || id.AdminRole == RoleSuperAdmin }
 
-func (id Identity) IsSuperAdmin() bool { return id.Role == RoleSuperAdmin }
+func (id Identity) IsSuperAdmin() bool { return id.AdminRole == RoleSuperAdmin }
 
 type ctxKey struct{}
 
@@ -107,8 +114,8 @@ func Caller(ctx context.Context) Identity {
 type Guards struct {
 	User   func(http.Handler) http.Handler // any signed-in user
 	Driver func(http.Handler) http.Handler
-	// These two read the caller's role from the database on every request, so
-	// taking a role away works at once and not when the token runs out.
+	// These two read the caller's admin title from the database on every request, so
+	// taking a title away works at once and not when the token runs out.
 	Admin      func(http.Handler) http.Handler // admins and super admins
 	SuperAdmin func(http.Handler) http.Handler
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/platform/secret"
 	"github.com/steffqing/the-transporter/backend/internal/pricing"
 	"github.com/steffqing/the-transporter/backend/internal/trip"
+	"github.com/steffqing/the-transporter/backend/internal/users"
 	"github.com/steffqing/the-transporter/backend/internal/verification"
 	"github.com/steffqing/the-transporter/backend/migrations"
 )
@@ -62,15 +63,17 @@ func newSite(t *testing.T) *site {
 	guards := httpx.Guards{
 		User:       tokens.Require(),
 		Driver:     tokens.Require("driver"),
-		Admin:      authSvc.RequireNow(httpx.RoleAdmin, httpx.RoleSuperAdmin),
-		SuperAdmin: authSvc.RequireNow(httpx.RoleSuperAdmin),
+		Admin:      authSvc.RequireAdmin(httpx.RoleAdmin, httpx.RoleSuperAdmin),
+		SuperAdmin: authSvc.RequireAdmin(httpx.RoleSuperAdmin),
 	}
 	mux := http.NewServeMux()
 	admin.NewHandler(pool, 15).Routes(mux, guards)
 	money.NewHandler(moneySvc).Routes(mux, guards)
 	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
 	trip.NewHandler(trips).Routes(mux, guards)
-	verification.NewHandler(verification.NewService(verification.Config{Files: files.Dir(t.TempDir())}, pool, consents, box)).Routes(mux, guards)
+	checks := verification.NewService(verification.Config{Files: files.Dir(t.TempDir())}, pool, consents, box)
+	verification.NewHandler(checks).Routes(mux, guards)
+	users.NewHandler(pool, files.Dir(t.TempDir()), checks).Routes(mux, guards)
 	return &site{t, pool, mux, tokens, authSvc, moneySvc, gate}
 }
 
@@ -81,11 +84,17 @@ func (s *site) exec(sql string, args ...any) {
 	}
 }
 
-// person makes a user with a role and returns their id.
+// person makes a user and returns their id. "admin" and "super_admin" are admin
+// titles (admin_role) on top of the app role rider; "rider" and "driver" are the
+// app role.
 func (s *site) person(name, role string) string {
 	s.t.Helper()
 	id := dbtest.User(s.t, s.pool, name)
-	s.exec(`UPDATE users SET role = $2 WHERE id = $1`, id, role)
+	if role == httpx.RoleAdmin || role == httpx.RoleSuperAdmin {
+		s.exec(`UPDATE users SET admin_role = $2 WHERE id = $1`, id, role)
+	} else {
+		s.exec(`UPDATE users SET role = $2 WHERE id = $1`, id, role)
+	}
 	return id
 }
 
@@ -221,23 +230,36 @@ func TestManagingAdmins(t *testing.T) {
 	email := func(id string) string {
 		return dbtest.One[string](t, s.pool, `SELECT email::text FROM users WHERE id = $1`, id)
 	}
-	role := func(id string) string {
+	// title is the admin title ("" for none); appRole is users.role.
+	title := func(id string) string {
+		return dbtest.One[string](t, s.pool, `SELECT COALESCE(admin_role, '') FROM users WHERE id = $1`, id)
+	}
+	appRole := func(id string) string {
 		return dbtest.One[string](t, s.pool, `SELECT role FROM users WHERE id = $1`, id)
 	}
 	call := func(who, method, path, body string) *httptest.ResponseRecorder {
-		return s.as(who, "super_admin", method, "/v1/admin/admins"+path, body)
+		return s.as(who, "rider", method, "/v1/admin/admins"+path, body)
 	}
 
 	s.want(call(sam, "POST", "", `{"email":"stranger@example.com","role":"admin"}`), 404, "never signed in")
 	s.want(call(sam, "POST", "", `{"email":"`+email(ngozi)+`","role":"driver"}`), 400, "not an admin role")
-	s.want(call(sam, "POST", "", `{"email":"`+email(dele)+`","role":"admin"}`), 409, "a driver's account")
 	s.want(call(sam, "POST", "", `{"email":" `+strings.ToUpper(email(ngozi))+` ","role":"admin"}`), 201, "add")
 	s.want(call(sam, "POST", "", `{"email":"`+email(ngozi)+`","role":"admin"}`), 409, "add twice")
-	if role(ngozi) != "admin" {
-		t.Fatal("not an admin after adding")
+	if title(ngozi) != "admin" || appRole(ngozi) != "rider" {
+		t.Fatalf("after adding: title %q, role %q", title(ngozi), appRole(ngozi))
 	}
 
-	// Every session ends when the role changes.
+	// A driver can be an admin too: the app role is left alone.
+	s.want(call(sam, "POST", "", `{"email":"`+email(dele)+`","role":"admin"}`), 201, "a driver's account")
+	if title(dele) != "admin" || appRole(dele) != "driver" {
+		t.Fatalf("a driver made admin: title %q, role %q", title(dele), appRole(dele))
+	}
+	s.want(call(sam, "DELETE", "/"+dele, ""), 204, "remove the driver as an admin")
+	if title(dele) != "" || appRole(dele) != "driver" {
+		t.Fatalf("a driver removed as admin: title %q, role %q", title(dele), appRole(dele))
+	}
+
+	// Sessions are not touched: the admin guards read the title from the database.
 	session := func() {
 		s.exec(`INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, gen_random_uuid()::text::bytea, now() + interval '1 day')`, ngozi)
 	}
@@ -246,27 +268,26 @@ func TestManagingAdmins(t *testing.T) {
 	}
 	session()
 	s.want(call(sam, "PUT", "/"+ngozi, `{"role":"super_admin"}`), 200, "promote")
-	if role(ngozi) != "super_admin" || live() != 0 {
-		t.Fatalf("promoted: %s with %d sessions", role(ngozi), live())
+	if title(ngozi) != "super_admin" || appRole(ngozi) != "rider" || live() != 1 {
+		t.Fatalf("promoted: %q, role %q with %d sessions", title(ngozi), appRole(ngozi), live())
 	}
 
 	s.want(call(sam, "PUT", "/"+sam, `{"role":"admin"}`), 409, "own role")
 	s.want(call(sam, "DELETE", "/"+sam, ""), 409, "remove yourself")
 
-	session()
 	s.exec(`INSERT INTO device_tokens (token, user_id, platform) VALUES ('browser', $1, 'web'), ('phone', $1, 'android')`, ngozi)
 	s.want(call(sam, "DELETE", "/"+ngozi, ""), 204, "remove")
-	if role(ngozi) != "rider" || live() != 0 {
-		t.Fatalf("removed: %s with %d sessions", role(ngozi), live())
+	if title(ngozi) != "" || appRole(ngozi) != "rider" || live() != 1 {
+		t.Fatalf("removed: %q, role %q with %d sessions", title(ngozi), appRole(ngozi), live())
 	}
 	if left := dbtest.One[string](t, s.pool, `SELECT string_agg(token, ',') FROM device_tokens WHERE user_id = $1`, ngozi); left != "phone" {
 		t.Fatalf("devices left: %s, want only the phone", left)
 	}
-	s.want(s.as(ngozi, "super_admin", "GET", "/v1/admin/overview", ""), 403, "their old token")
+	s.want(s.as(ngozi, "rider", "GET", "/v1/admin/overview", ""), 403, "their old session")
 	s.want(call(sam, "DELETE", "/"+ngozi, ""), 404, "remove twice")
 
 	list := read[struct{ Admins []admin.Admin }](t, call(sam, "GET", "", ""))
-	if len(list.Admins) != 1 || list.Admins[0].ID != sam {
+	if len(list.Admins) != 1 || list.Admins[0].ID != sam || list.Admins[0].Role != "super_admin" {
 		t.Fatalf("admins = %+v", list.Admins)
 	}
 }
@@ -280,7 +301,7 @@ func TestThereIsAlwaysASuperAdmin(t *testing.T) {
 		go func() { done <- s.as(p[0], "super_admin", "DELETE", "/v1/admin/admins/"+p[1], "").Code }()
 	}
 	one, two := <-done, <-done
-	if n := dbtest.One[int](t, s.pool, `SELECT count(*) FROM users WHERE role = 'super_admin'`); n != 1 {
+	if n := dbtest.One[int](t, s.pool, `SELECT count(*) FROM users WHERE admin_role = 'super_admin'`); n != 1 {
 		t.Fatalf("%d super admins left (HTTP %d and %d)", n, one, two)
 	}
 }
@@ -428,7 +449,9 @@ func TestSearch(t *testing.T) {
 	s.want(s.as(ada, "admin", "POST", "/v1/admin/search", `{"q":" ab "}`), 400, "two letters")
 }
 
-func TestTodaysAdminsBecomeSuperAdmins(t *testing.T) {
+// Migration 0033 moves the admin titles out of users.role. Someone who drives
+// becomes a driver and keeps the title; everyone else becomes a rider.
+func TestAdminTitlesMoveOutOfTheAppRole(t *testing.T) {
 	s := newSite(t)
 	run := func(name string) {
 		t.Helper()
@@ -438,16 +461,27 @@ func TestTodaysAdminsBecomeSuperAdmins(t *testing.T) {
 		}
 		s.exec(string(sql))
 	}
-	owner, helper := s.person("Owner", "super_admin"), s.person("Helper", "admin")
-	role := func(id string) string {
+	owner, helper, plain := s.person("Owner", "super_admin"), s.person("Helper", "admin"), s.person("Plain Driver", "driver")
+	dbtest.Driver(t, s.pool, owner)
+	both := func(id string) string {
+		return dbtest.One[string](t, s.pool, `SELECT role || '/' || COALESCE(admin_role, '-') FROM users WHERE id = $1`, id)
+	}
+	run("0033_admin_role.down.sql")
+	// Before 0033 there was one column, so the title was the role.
+	oldRole := func(id string) string {
 		return dbtest.One[string](t, s.pool, `SELECT role FROM users WHERE id = $1`, id)
 	}
-	run("0028_admin_roles.down.sql")
-	if role(owner) != "admin" || role(helper) != "rider" {
-		t.Fatalf("rolled back to %s and %s", role(owner), role(helper))
+	if oldRole(owner) != "super_admin" || oldRole(helper) != "admin" || oldRole(plain) != "driver" {
+		t.Fatalf("rolled back to %s, %s and %s", oldRole(owner), oldRole(helper), oldRole(plain))
 	}
-	run("0028_admin_roles.up.sql")
-	if role(owner) != "super_admin" || role(helper) != "rider" {
-		t.Fatalf("after migrating: %s and %s", role(owner), role(helper))
+	run("0033_admin_role.up.sql")
+	if got := both(owner); got != "driver/super_admin" {
+		t.Fatalf("an admin who drives: %s", got)
+	}
+	if got := both(helper); got != "rider/admin" {
+		t.Fatalf("an admin who does not drive: %s", got)
+	}
+	if got := both(plain); got != "driver/-" {
+		t.Fatalf("a plain driver: %s", got)
 	}
 }

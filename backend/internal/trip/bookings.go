@@ -660,7 +660,7 @@ func (s *Service) BookingDetail(ctx context.Context, caller httpx.Identity, id s
 	if err != nil {
 		return PassengerBooking{}, err
 	}
-	if b.PassengerID != caller.UserID && t.DriverID != caller.UserID && !caller.IsAdmin() {
+	if b.PassengerID != caller.UserID && t.DriverID != caller.UserID && !s.isAdmin(ctx, caller.UserID) {
 		return PassengerBooking{}, httpx.NotFound("booking not found")
 	}
 	views, err := s.passengerViews(ctx, caller.UserID, []Booking{b})

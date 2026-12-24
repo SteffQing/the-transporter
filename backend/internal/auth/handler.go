@@ -21,6 +21,10 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("POST /v1/auth/refresh", httpx.Handler(h.refresh))
 	mux.Handle("POST /v1/auth/logout", httpx.Handler(h.logout))
 
+	// Changing the sign-in email: a code goes to the new address first.
+	mux.Handle("POST /v1/me/email", g.User(httpx.Handler(h.emailChangeRequest)))
+	mux.Handle("POST /v1/me/email/confirm", g.User(httpx.Handler(h.emailChangeConfirm)))
+
 	// Passkeys: the main sign-in once a user has added one.
 	mux.Handle("POST /v1/auth/passkeys/login/begin", httpx.Handler(h.passkeyLoginBegin))
 	mux.Handle("POST /v1/auth/passkeys/login/finish", httpx.Handler(h.passkeyLoginFinish))
@@ -56,6 +60,34 @@ func (h *Handler) verifyOTP(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.JSON(w, http.StatusOK, sess)
+}
+
+func (h *Handler) emailChangeRequest(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := h.svc.RequestEmailChange(r.Context(), httpx.Caller(r.Context()).UserID, in.Email); err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusAccepted, map[string]string{"status": "code sent"})
+}
+
+func (h *Handler) emailChangeConfirm(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Email string `json:"email"`
+		Code  string `json:"code"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	email, err := h.svc.ConfirmEmailChange(r.Context(), httpx.Caller(r.Context()).UserID, in.Email, in.Code)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]string{"email": email})
 }
 
 type refreshIn struct {

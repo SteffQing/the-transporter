@@ -149,7 +149,18 @@ device matters (map, GPS, passkeys).
       info, rate trip after completion.
 - [ ] Live trip: status per stage, driver details, map + driver location updates,
       trip started / completed / cancelled events.
-- [ ] Profile: edit name/phone, identity check (optional for passengers), consents.
+- [x] Profile (`ProfileTabTest`, `DashboardScreenTest`): header is the name only (no email or
+      phone), verified badge after the name, CO₂ badge and its estimate sheet, driver status
+      badge, photo sheet (choose, remove, progress, error), menu rows, Driving section for
+      riders (Become a driver) and drivers (status line, vehicle, licence, papers, earnings).
+- [x] Account pages (`AccountTest`, `SupportTest`, `EmailScreenTest`, `EmailViewModelTest`,
+      `PhotoViewModelTest`): Your details (email shown, not edited), Payment (two rows),
+      Settings (grouped list), Passkeys page, Email page (send code, confirm, wrong code,
+      send again wait, different email), Support (WhatsApp and email, next-ride help, FAQ
+      accordion), Safety (emergency card, ride group, help lines, tips accordion).
+- [x] Driver account: `DashboardViewModelTest` (role rule, status, vehicle line, ID-verified
+      shortcut to the car step), `YourCarViewModelTest` (prefill and re-submit to edit).
+- [ ] Profile: identity check (optional for passengers), consents.
 
 ### Driver
 - [ ] Apply / onboarding: vehicle form fields + validation, submit success/failure,

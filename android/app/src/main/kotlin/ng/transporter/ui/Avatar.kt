@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,7 +56,14 @@ val LocalPhotos = staticCompositionLocalOf<Photos?> { null }
 
 /** Someone's photo, or their initials until it loads or when there is none. */
 @Composable
-fun Avatar(photo: String?, initials: String, background: Color, ink: Color, modifier: Modifier = Modifier.size(TSize.avatar)) {
+fun Avatar(
+    photo: String?,
+    initials: String,
+    background: Color,
+    ink: Color,
+    modifier: Modifier = Modifier.size(TSize.avatar),
+    initialsStyle: TextStyle = TText.bodyStrong,
+) {
     val photos = LocalPhotos.current
     val image by produceState(photo?.let { photos?.ready(it) }, photo) {
         value = photo?.let { photos?.load(it) }
@@ -65,7 +73,7 @@ fun Avatar(photo: String?, initials: String, background: Color, ink: Color, modi
         if (shown != null) {
             Image(shown, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         } else {
-            Text(initials.ifBlank { "?" }, style = TText.bodyStrong.copy(color = ink), maxLines = 1)
+            Text(initials.ifBlank { "?" }, style = initialsStyle.copy(color = ink), maxLines = 1)
         }
     }
 }

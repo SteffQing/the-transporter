@@ -4,7 +4,7 @@ import { turnOffPush } from "./push";
 import { api, ApiError, isAdmin, session, type Session } from "./api";
 
 function accept(s: Session) {
-  if (!isAdmin(s.role)) throw new ApiError(403, "This account isn't an admin.");
+  if (!isAdmin(s.admin_role)) throw new ApiError(403, "This account isn't an admin.");
   session.set(s);
 }
 

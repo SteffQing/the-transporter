@@ -1,13 +1,15 @@
 package ng.transporter.account
 
 import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.activity.ComponentActivity
 import ng.transporter.model.User
 import ng.transporter.network.AppNotification
 import ng.transporter.network.NotificationsResponse
@@ -54,6 +56,11 @@ class AccountTest {
     private fun waitForText(text: String) =
         compose.waitUntil(4_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
+    private fun waitForNoText(text: String) =
+        compose.waitUntil(4_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+
+    private fun settingsVm() = SettingsViewModel(api, PushRegistrar.None, sessions, contacts)
+
     @Test
     fun details_sendOnlyWhatChanged() {
         var sent: UpdateMeBody? = null
@@ -80,13 +87,104 @@ class AccountTest {
     }
 
     @Test
-    fun settings_removeAPasskey_onlyAfterAsking_andSignOut() {
-        var keys = listOf(PasskeyInfo(7, "Xiaomi 13"))
+    fun theEmail_isShownAsText_andChangedInSettings() {
+        val vm = AccountDetailsViewModel(api, files)
+        compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
+        waitForText("ada@example.com")
+        compose.onNodeWithText("Change it in Settings").assertExists()
+        compose.onNodeWithTag("field:Email address").assertDoesNotExist()
+        compose.onNodeWithText("You sign in with this email.").assertDoesNotExist()
+    }
+
+    @Test
+    fun aPhoto_isChangedFromThePicture_withoutLosingWhatTheyTyped() {
+        val vm = AccountDetailsViewModel(api, files)
+        compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
+        waitForText("Save")
+        compose.onNodeWithText("Add a photo").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Change profile photo").performClick()
+        waitForText("Choose a photo")
+        compose.onNodeWithText("Remove photo").assertDoesNotExist()
+        compose.runOnIdle { vm.setPhone("08039999999"); vm.setPhoto(Uri.parse("content://photos/1")) }
+        waitForText("Remove photo")
+        assertEquals("08039999999", vm.state.value.phone)
+        assertEquals("p1", vm.state.value.saved?.photo)
+        compose.onNodeWithText("Remove photo").performClick()
+        waitForNoText("Remove photo")
+        assertEquals(null, vm.state.value.saved?.photo)
+    }
+
+    @Test
+    fun aPhotoProblem_staysInTheSheet() {
+        files.next = ng.transporter.papers.PaperImport.Refused("That file is over 5 MB. Choose a smaller one.")
+        val vm = AccountDetailsViewModel(api, files)
+        compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
+        waitForText("Save")
+        compose.onNodeWithContentDescription("Change profile photo").performClick()
+        waitForText("Choose a photo")
+        compose.runOnIdle { vm.setPhoto(Uri.parse("content://photos/1")) }
+        waitForText("Choose a photo")
+        compose.waitUntil(4_000) { compose.onAllNodesWithText("That file is over 5 MB. Choose a smaller one.").fetchSemanticsNodes().size >= 2 }
+    }
+
+    @Test
+    fun payment_hasOnlyRefundsAndPayouts_andTheBankAccount() {
+        val opened = mutableListOf<String>()
+        compose.setContent { TransporterTheme { PaymentScreen(readyKobo = 0, onBack = {}, onOpenRoute = { opened += it }) } }
+        compose.onNodeWithText("Payment").assertExists()
+        compose.onNodeWithText("Paying for a ride").assertDoesNotExist()
+        compose.onNodeWithText("Bank transfer").assertDoesNotExist()
+        compose.onNodeWithText("Money you get back or earn").assertDoesNotExist()
+        compose.onNodeWithText("See and withdraw your money").assertExists()
+        compose.onNodeWithText("Refunds and payouts").performClick()
+        compose.onNodeWithText("Bank account").performClick()
+        assertEquals(listOf(Routes.MONEY_HISTORY, Routes.BANK_ACCOUNT), opened)
+    }
+
+    @Test
+    fun payment_saysWhenThereIsMoneyToWithdraw() {
+        compose.setContent { TransporterTheme { PaymentScreen(readyKobo = 750_000, onBack = {}, onOpenRoute = {}) } }
+        compose.onNodeWithText("₦7,500 ready to withdraw").assertExists()
+    }
+
+    @Test
+    fun settings_showsTheEmail_andOpensEachPage() {
+        var email = 0
+        var passkeys = 0
+        var notifications = 0
+        var privacy = 0
         var out = 0
+        compose.setContent {
+            TransporterTheme {
+                SettingsScreen({}, { email++ }, { passkeys++ }, { notifications++ }, { privacy++ }, { out++ }, {}, settingsVm())
+            }
+        }
+        waitForText("ada@example.com")
+        compose.onNodeWithText("Email address").performClick()
+        compose.onNodeWithText("Passkeys").performScrollTo().performClick()
+        compose.onNodeWithText("Notifications").performScrollTo().performClick()
+        compose.onNodeWithText("Privacy").performScrollTo().performClick()
+        assertEquals(listOf(1, 1, 1, 1), listOf(email, passkeys, notifications, privacy))
+        compose.onNodeWithText("Sign out").performClick()
+        assertEquals(1, out)
+    }
+
+    @Test
+    fun settings_noLongerHoldsThePasskeysThemselves() {
+        api.onPasskeys = { PasskeysResponse(listOf(PasskeyInfo(7, "Xiaomi 13"))) }
+        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, {}, settingsVm()) } }
+        waitForText("ada@example.com")
+        compose.onNodeWithText("Xiaomi 13").assertDoesNotExist()
+        compose.onNodeWithText("Add a passkey").assertDoesNotExist()
+    }
+
+    @Test
+    fun passkeys_removeOnlyAfterAsking() {
+        var keys = listOf(PasskeyInfo(7, "Xiaomi 13"))
         api.onPasskeys = { PasskeysResponse(keys) }
         api.onRemovePasskey = { id -> keys = keys.filter { it.id != id } }
-        val vm = SettingsViewModel(api, FakePasskeys(api), PushRegistrar.None, sessions, contacts)
-        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, { out++ }, {}, vm) } }
+        val vm = PasskeysViewModel(api, FakePasskeys(api))
+        compose.setContent { TransporterTheme { PasskeysScreen({}, vm) } }
         waitForText("Xiaomi 13")
         compose.onNodeWithText("Remove").performScrollTo().performClick()
         compose.waitForIdle()
@@ -94,8 +192,18 @@ class AccountTest {
         compose.onAllNodesWithText("Remove")[1].performClick()
         waitForText("Sign in with your fingerprint, face or screen lock instead of a code.")
         assertTrue(keys.isEmpty())
-        compose.onNodeWithText("Sign out").performClick()
-        assertEquals(1, out)
+    }
+
+    @Test
+    fun passkeys_aNewOneCanBeAdded() {
+        var added = 0
+        val fake = FakePasskeys(api).apply { onCreate = { added++; true } }
+        val vm = PasskeysViewModel(api, fake)
+        compose.setContent { TransporterTheme { PasskeysScreen({}, vm) } }
+        waitForText("Add a passkey")
+        compose.waitUntil(4_000) { !vm.state.value.busy }
+        compose.onNodeWithText("Add a passkey").performClick()
+        compose.waitUntil(4_000) { added == 1 }
     }
 
     @Test
@@ -123,10 +231,9 @@ class AccountTest {
 
     @Test
     fun theTestNotification_saysWhatToDoNext() {
-        val vm = SettingsViewModel(api, FakePasskeys(api), PushRegistrar.None, sessions, contacts)
-        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, vm) } }
+        val vm = settingsVm()
+        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, {}, vm) } }
         waitForText("Send a test notification")
-        compose.waitUntil(4_000) { !vm.state.value.busy }
         compose.onNodeWithText("Send a test notification").performScrollTo().performClick()
         waitForText("On its way. Leave the app now: it should show in about 5 seconds.")
     }
@@ -140,24 +247,12 @@ class AccountTest {
     }
 
     @Test
-    fun aPhoto_canBeAddedAndRemoved_withoutLosingWhatTheyTyped() {
-        val vm = AccountDetailsViewModel(api, files)
-        compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
-        waitForText("Add a photo")
-        compose.runOnIdle { vm.setPhone("08039999999"); vm.setPhoto(Uri.parse("content://photos/1")) }
-        waitForText("Change photo")
-        assertEquals("08039999999", vm.state.value.phone)
-        compose.onNodeWithText("Remove photo").performClick()
-        waitForText("Add a photo")
-    }
-
-    @Test
     fun deletingTheAccount_asksFirst_andSaysWhyItCant() {
         var gone = 0
         api.onDeleteAccount = { Response.error(409, """{"error":{"message":"withdraw it first"}}""".toResponseBody()) }
-        val vm = SettingsViewModel(api, FakePasskeys(api), PushRegistrar.None, sessions, contacts)
-        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, { gone++ }, vm) } }
-        compose.waitUntil(4_000) { !vm.state.value.busy }
+        val vm = settingsVm()
+        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, { gone++ }, vm) } }
+        waitForText("Delete my account")
         compose.onNodeWithText("Delete my account").performScrollTo().performClick()
         compose.onNodeWithText("Delete it").performClick()
         waitForText("withdraw it first")

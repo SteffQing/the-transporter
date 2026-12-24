@@ -8,11 +8,14 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import ng.transporter.model.DriverMe
+import ng.transporter.model.DriverProfile
 import ng.transporter.network.ApplyBody
 import ng.transporter.network.RefreshBody
 import ng.transporter.testing.FakeTransporterApi
 import ng.transporter.testing.InMemorySessionStore
 import ng.transporter.testing.apiError
+import ng.transporter.testing.testDriverMe
 import ng.transporter.testing.testSession
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -126,6 +129,71 @@ class YourCarViewModelTest {
         assertFalse(refreshed)
         assertEquals("rider", sessions.current()?.role)
         assertFalse(vm.state.value.loading)
+    }
+
+    @Test
+    fun prefill_fillsTheFormFromTheDriversOwnCar() = runTest(dispatcher) {
+        api.onDriverMe = {
+            DriverMe(
+                DriverProfile(
+                    userId = "u1", status = "approved", vehicleMake = "Toyota", vehicleModel = "Hiace",
+                    vehicleColor = "White", plateNumber = "abc123aa", seats = 14, vehicleType = "minibus",
+                ),
+            )
+        }
+        val vm = vm()
+        vm.prefill()
+        assertTrue(vm.state.value.prefilling)
+        assertFalse(vm.state.value.canContinue)
+        runCurrent()
+        val s = vm.state.value
+        assertFalse(s.prefilling)
+        assertEquals("Toyota", s.make)
+        assertEquals("Hiace", s.model)
+        assertEquals("White", s.color)
+        assertEquals("ABC123AA", s.plate)
+        assertEquals(VehicleType.MINIBUS, s.type)
+        assertEquals(14, s.seats)
+        assertTrue(s.canContinue)
+    }
+
+    @Test
+    fun prefill_ofAnUnknownType_startsAsACar_withSeatsInsideTheLimit() = runTest(dispatcher) {
+        api.onDriverMe = { testDriverMe() }
+        val vm = vm()
+        vm.prefill()
+        runCurrent()
+        assertEquals(VehicleType.CAR, vm.state.value.type)
+        assertEquals(4, vm.state.value.seats)
+    }
+
+    @Test
+    fun prefill_failure_showsTheMessage_andLeavesTheFormToFill() = runTest(dispatcher) {
+        api.onDriverMe = { throw IOException("offline") }
+        val vm = vm()
+        vm.prefill()
+        runCurrent()
+        assertEquals("No connection. Check your internet and try again.", vm.state.value.error)
+        assertFalse(vm.state.value.prefilling)
+        assertEquals("", vm.state.value.make)
+    }
+
+    @Test
+    fun savingAnEditedCar_sendsTheSameApplyAgain() = runTest(dispatcher) {
+        var applyBody: ApplyBody? = null
+        api.onApplyAsDriver = { applyBody = it }
+        api.onDriverMe = { testDriverMe() }
+        val vm = vm()
+        vm.prefill()
+        runCurrent()
+        vm.onColor("Black")
+        vm.submit()
+        runCurrent()
+        assertEquals(
+            ApplyBody(vehicleMake = "Toyota", vehicleModel = "Corolla", vehicleColor = "Black", plateNumber = "ABC123", seats = 4, vehicleType = "car"),
+            applyBody,
+        )
+        vm.done.first()
     }
 
     @Test

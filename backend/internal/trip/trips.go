@@ -679,7 +679,7 @@ func (s *Service) Detail(ctx context.Context, caller httpx.Identity, tripID stri
 }
 
 func (s *Service) onTrip(ctx context.Context, caller httpx.Identity, t Trip) bool {
-	if caller.UserID == t.DriverID || caller.IsAdmin() {
+	if caller.UserID == t.DriverID || s.isAdmin(ctx, caller.UserID) {
 		return true
 	}
 	bs, err := s.store.tripBookings(ctx, s.pool, t.ID, Confirmed)
@@ -1039,4 +1039,14 @@ func (s *Service) ratesFor(ctx context.Context, q db.DBTX, b Booking) (pricing.R
 		return pricing.Rates{}, err
 	}
 	return r.Rates(s.cfg.Rates), nil
+}
+
+// isAdmin is true when the user has an admin title. It is read from the
+// database: the token only carries the app role.
+func (s *Service) isAdmin(ctx context.Context, userID string) bool {
+	var yes bool
+	if err := s.pool.QueryRow(ctx, `SELECT admin_role IS NOT NULL FROM users WHERE id = $1`, userID).Scan(&yes); err != nil {
+		return false
+	}
+	return yes
 }

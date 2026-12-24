@@ -66,6 +66,10 @@ interface TransporterApi {
     @GET("v1/me") suspend fun me(): User
     @PATCH("v1/me") suspend fun updateMe(@Body body: UpdateMeBody): User
 
+    // A code goes to the new address (202); confirming it makes that the account's email.
+    @POST("v1/me/email") suspend fun requestEmailChange(@Body body: EmailBody): Response<Unit>
+    @POST("v1/me/email/confirm") suspend fun confirmEmailChange(@Body body: VerifyBody): EmailChanged
+
     // ---- legal + consent ----
     @GET("v1/legal/{document}") suspend fun legalDocument(@Path("document") document: String): LegalDocument
     @POST("v1/me/consents") suspend fun acceptConsent(@Body body: ConsentBody)
@@ -197,6 +201,7 @@ interface TransporterApi {
 
 @Serializable data class EmailBody(val email: String)
 @Serializable data class VerifyBody(val email: String, val code: String)
+@Serializable data class EmailChanged(val email: String)
 @Serializable data class RefreshBody(@SerialName("refresh_token") val refreshToken: String)
 @Serializable data class UpdateMeBody(@SerialName("full_name") val fullName: String? = null, val phone: String? = null)
 @Serializable data class PointsResponse(val points: List<PickupPoint>)

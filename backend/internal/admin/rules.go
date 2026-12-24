@@ -48,13 +48,13 @@ func (h *Handler) saveRules(w http.ResponseWriter, r *http.Request) error {
 func (s *store) saveRules(ctx context.Context, callerID string, in rules.Rule) (rules.Rule, error) {
 	var saved rules.Rule
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		// Checked again in the transaction, from the database, in case the role
+		// Checked again in the transaction, from the database, in case the title
 		// was taken away a moment ago.
-		var role string
-		if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 FOR SHARE`, callerID).Scan(&role); err != nil && !db.IsNoRows(err) {
+		var title *string
+		if err := tx.QueryRow(ctx, `SELECT admin_role FROM users WHERE id = $1 FOR SHARE`, callerID).Scan(&title); err != nil && !db.IsNoRows(err) {
 			return err
 		}
-		if role != httpx.RoleSuperAdmin {
+		if title == nil || *title != httpx.RoleSuperAdmin {
 			return httpx.Forbidden("not allowed for your account type")
 		}
 		cur, err := rules.Current(ctx, tx)

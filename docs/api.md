@@ -27,14 +27,16 @@ Passkey login is usernameless: the phone or browser lists the passkeys it has
 for our domain, so the user never types an email. `options` goes straight to
 Android's Credential Manager (`requestJson`) or the browser's WebAuthn API.
 
-Session: `{access_token, refresh_token, user_id, role}`.
+Session: `{access_token, refresh_token, user_id, role, admin_role}`. `role` is the app role, `rider` or `driver`, and is the role in the access token. `admin_role` is `admin`, `super_admin` or null: the title for the admin site. The two are independent, so an admin can also be a driver.
 
 ## Profile
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/v1/me` | user | |
+| GET | `/v1/me` | user | `{id, email, phone, full_name, role, admin_role, driver_status, photo, created_at}`. `role` is `rider` or `driver` (what the person does in the app; applying as a driver makes it `driver`, whatever their admin title). `admin_role` is `admin`, `super_admin` or null. `driver_status` is `pending`, `approved` or `suspended`, or null when there is no driver profile |
 | PATCH | `/v1/me` | user | `{full_name?, phone?}`, phone as `+234...` |
+| POST | `/v1/me/email` | user | `{email}`: change the email you sign in with. A 6-digit code goes to the NEW address (same lifetime and attempt limit as the sign-in code; one request a minute) -> 202 `{"status":"code sent"}`. 400 for an invalid address or your current one, 409 `that email is already used by another account`, 429 if you ask again within a minute. Nothing changes until you confirm |
+| POST | `/v1/me/email/confirm` | user | `{email, code}` with the address the code was sent to -> 200 `{"email": "<new>"}`. The sign-in email changes at once and the OLD address gets a short notice. 400 for a wrong code (`that code is not right`), and 400 `...Ask for a new code` when it expired, was tried too many times or no change is waiting. 409 if someone else took the address meanwhile |
 
 ## Legal and consent
 
@@ -130,7 +132,7 @@ See [trip-lifecycle.md](trip-lifecycle.md) for the rules.
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| POST | `/v1/driver/apply` | user | `{vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type?}`. `vehicle_type` is `car` (up to 4 passenger seats), `suv` (7, minivans too), `minibus` (18) or `bus` (60); left out, it is the smallest type that fits `seats`. 400 when the seats don't fit the type. Then refresh your session (role becomes `driver`). |
+| POST | `/v1/driver/apply` | user | `{vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type?}`. `vehicle_type` is `car` (up to 4 passenger seats), `suv` (7, minivans too), `minibus` (18) or `bus` (60); left out, it is the smallest type that fits `seats`. 400 when the seats don't fit the type. Then refresh your session (role becomes `driver`; an admin keeps their `admin_role`). |
 | GET | `/v1/driver/me` | driver | Profile, status, `vehicle_type`, which checks are verified. Every driver card in search, trips and bookings has `vehicle_type` too |
 
 A driver is approved automatically once their identity, licence and vehicle checks are approved.
@@ -159,8 +161,8 @@ A driver is approved automatically once their identity, licence and vehicle chec
 
 ## Admin
 
-There are two roles, `admin` and `super_admin`. The server reads the caller's
-role from the database on every request here, so taking a role away works at
+There are two admin titles, `admin` and `super_admin`, kept in `users.admin_role`, apart from the app role in `users.role` (`rider` or `driver`): an admin can also drive. The server reads the caller's
+title from the database on every request here, so taking a title away works at
 once. Rows marked **super** answer 403 to an admin.
 
 Every action is written to the activity log in the same transaction as the
@@ -187,7 +189,7 @@ with `{q, after, status or role}`: the text stays out of URLs that way.
 | POST | `/v1/admin/trips/{id}/cancel` | `{reason?}`. Works on upcoming trips and trips on the road. Refunds every paid passenger; the driver is not paid |
 | GET | `/v1/admin/routes?days=30` | `days` is 7, 30 (default) or 90, counted in Lagos days with today included; anything else is 400. `busiest`: up to 20 routes by the trip's first and last stop name (case and spaces ignored), most seats booked first, each with `trips` published (not cancelled), `seats` and `paid_bookings` made in the window. `unmet`: up to 20 searches that found no trip, by the names searched (rounded coordinates when a search had no name), with `times` and `latest_date` anyone wanted to travel. `totals`: `searches` and `no_ride`. Built from `route_searches`: places and days only, kept 90 days |
 | GET | `/v1/admin/overview` | Dashboard numbers: money, people, trips, 14-day series, latest money in and out, `backup.last_at` (last good nightly backup) |
-| GET, POST | `/v1/admin/users?role=&after=` | People, newest first -> `{users, next}`. `role` is `rider`, `driver`, `admin` or `super_admin`. With trip count, `blocked` and whether a bank account is saved |
+| GET, POST | `/v1/admin/users?role=&after=` | People, newest first -> `{users, next}`. `role` is `rider`, `driver`, `admin` or `super_admin`; an admin shows as their title, so `role` here is the admin title when there is one and the app role otherwise. With trip count, `blocked` and whether a bank account is saved |
 | GET, POST | `/v1/admin/money?after=` | Payments in and transfers out, latest first, with `user_id` -> `{movements, next}`. Search: name, email or phone |
 | GET | `/v1/admin/money.csv?from=2026-12-01&to=2026-12-21` | **Super.** The same as a file, oldest first, both days included, Lagos time, amounts in naira. Goes in the log |
 | GET, POST | `/v1/admin/activity?after=` | **Super.** What admins did: who, to whom, when, why -> `{activity, next}`. Search: admin, person or reason. `reason` is empty once the person closed their account |
@@ -200,8 +202,8 @@ with `{q, after, status or role}`: the text stays out of URLs that way.
 | POST | `/v1/admin/people/{id}/block` | `{reason}`, required. They can't book, publish or become a driver (403 `blocked`), and their published trips take no new bookings, as with a suspension. Bookings stay and they can still withdraw. 409 for an admin |
 | POST | `/v1/admin/people/{id}/unblock` | |
 | GET | `/v1/admin/admins` | **Super.** `{admins: [{id, email, full_name, role, seen_at}]}` |
-| POST | `/v1/admin/admins` | **Super.** `{email, role}`. 404 until they have signed in once; 409 for a driver's account |
-| PUT | `/v1/admin/admins/{id}` | **Super.** `{role}`. Signs them out everywhere. 409 for your own role or the last super admin |
+| POST | `/v1/admin/admins` | **Super.** `{email, role}`. 404 until they have signed in once; 409 if they are an admin already. A driver can be made an admin: their app role is not changed |
+| PUT | `/v1/admin/admins/{id}` | **Super.** `{role}`, with `role: ""` as DELETE. Only the admin title changes; nobody is signed out, because the title is read from the database on every request. 409 for your own role or the last super admin |
 | DELETE | `/v1/admin/admins/{id}` | **Super.** Back to an ordinary account, signed out everywhere |
 | GET | `/v1/admin/rules` | Commission and refund rules: `{current, history}`, every version newest first, each `{id, commission_pct, no_show_refund_pct, late_cancel: [{within_minutes, refund_pct}], created_by, created_by_name, created_at}`. `created_by` is null for the first one, made from `.env` |
 | POST | `/v1/admin/rules` | **Super.** `{commission_pct, no_show_refund_pct, late_cancel}` -> 201 and the new version. Commission 0 to 50, refunds 0 to 100, at most 10 late-cancel steps with different times (1 minute to 30 days) where cancelling earlier never gives back less: else 400. 409 if nothing changed. Applies to bookings made after it: each booking keeps the version it was made under for its payout, late-cancel refund, no-show refund and `late_cancel` list. Logged as `rules.changed` |
@@ -210,7 +212,7 @@ When a check or a withdrawal starts waiting, admins hear about it: in browsers
 registered as `web` at once, otherwise by email, at most one round every 15
 minutes and 50 emails a day. Withdrawals go to super admins only.
 
-To make yourself admin: `UPDATE users SET role = 'super_admin' WHERE email = '...';` then refresh your session.
+To make yourself admin: `UPDATE users SET admin_role = 'super_admin' WHERE email = '...';` (it needs no refresh: the title is read on every request).
 
 ## Realtime (WebSocket)
 

@@ -91,7 +91,7 @@ export function useList<T>(path: string, field: string, rowKey: (row: T) => stri
 }
 
 /** Super admins also handle money and other admins. This only decides what to show: the server decides what is allowed. */
-export const useIsSuper = () => useSession()?.role === "super_admin";
+export const useIsSuper = () => useSession()?.admin_role === "super_admin";
 
 /** Current session; re-renders on sign-in/out (in this tab or another). */
 export function useSession(): Session | null {

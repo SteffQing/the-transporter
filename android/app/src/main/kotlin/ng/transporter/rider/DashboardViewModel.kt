@@ -97,6 +97,12 @@ data class Paper(val kind: Kind, val status: PaperStatus, val note: String = "")
     enum class Kind { EMAIL, ID, CAR, LICENCE, VEHICLE }
 }
 
+/** "Toyota Corolla, ABC123AA, 4 seats". */
+internal fun vehicleLineOf(d: DriverProfile): String =
+    listOf("${d.vehicleMake} ${d.vehicleModel}".trim(), d.plateNumber.trim(), if (d.seats > 0) seatLabel(d.seats) else "")
+        .filter { it.isNotBlank() }
+        .joinToString(", ")
+
 /** What GET /v1/verification and the driver's own profile say, as one list. */
 internal fun papersFrom(driver: DriverProfile, checks: List<VerificationCheck>): List<Paper> {
     fun paper(kind: Paper.Kind, check: String, verified: Boolean): Paper {
@@ -134,6 +140,10 @@ data class DashboardState(
     val requests: RequestsState = RequestsState(),
     val vehicleSeats: Int = 0,
     val vehicleName: String = "",
+    /** "Toyota Corolla, ABC123AA, 4 seats" for Profile; empty until GET /v1/driver/me answers. */
+    val vehicleLine: String = "",
+    /** "pending", "approved" or "suspended"; null when unknown or not a driver. */
+    val driverStatus: String? = null,
     val offeredSeats: Int? = null,
     /** Null until we know; a driver who has everything never sees the list. */
     val papers: List<Paper>? = null,
@@ -251,6 +261,7 @@ class DashboardViewModel @Inject constructor(
                     userPhone = me.phone.orEmpty(),
                     photo = me.photo,
                     role = me.role,
+                    driverStatus = me.driverStatus,
                     bookings = bookings,
                     // The driver's own trips come next: until then "none yet" would be a guess.
                     requests = it.requests.copy(loading = me.role == "driver"),
@@ -328,7 +339,14 @@ class DashboardViewModel @Inject constructor(
         // Neither is worth a message: publishing says what is missing too.
         try {
             val d = api.driverMe().driver
-            _state.update { it.copy(vehicleSeats = d.seats, vehicleName = d.vehicleModel.ifBlank { d.vehicleMake }) }
+            _state.update {
+                it.copy(
+                    vehicleSeats = d.seats,
+                    vehicleName = d.vehicleModel.ifBlank { d.vehicleMake },
+                    vehicleLine = vehicleLineOf(d),
+                    driverStatus = it.driverStatus ?: d.status.ifBlank { null },
+                )
+            }
             val complete = d.idVerified && d.licenceVerified && d.vehicleVerified
             val checks = if (complete) emptyList() else api.verification().checks
             _state.update { it.copy(papers = papersFrom(d, checks)) }
@@ -437,6 +455,9 @@ class DashboardViewModel @Inject constructor(
     }
 
     fun hopped() = _state.update { it.copy(hop = false) }
+
+    /** A new profile photo was saved (or removed): Profile shows it at once. */
+    fun photoChanged(photo: String?) = _state.update { it.copy(photo = photo) }
 
     /** Only the next 30 days (today through today + 29) can be searched. */
     fun selectDate(date: LocalDate, today: LocalDate = LocalDate.now()) {

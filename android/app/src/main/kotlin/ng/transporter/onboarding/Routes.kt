@@ -23,6 +23,8 @@ object Routes {
     // (the same two screens, which then return to Home).
     const val DRIVER_SETUP_ID = "driver/setup/id"
     const val DRIVER_SETUP_CAR = "driver/setup/car"
+    /** Where "Become a driver" starts: someone whose ID is already verified goes straight to their car. */
+    fun becomeDriver(idVerified: Boolean) = if (idVerified) DRIVER_SETUP_CAR else DRIVER_SETUP_ID
     const val RIDER_HOME = "rider/home"
     // Place search, shared by riders and drivers. It hands both places back to Home.
     const val PLACES_PATTERN =
@@ -75,6 +77,10 @@ object Routes {
     const val ACCOUNT_DETAILS = "account/details"
     const val ACCOUNT_PAYMENT = "account/payment"
     const val ACCOUNT_SETTINGS = "account/settings"
+    const val ACCOUNT_EMAIL = "account/email"
+    const val ACCOUNT_PASSKEYS = "account/passkeys"
+    /** The driver's own car, filled in to edit. */
+    const val ACCOUNT_VEHICLE = "account/vehicle"
     const val ACCOUNT_SUPPORT = "account/support"
     const val ACCOUNT_SAFETY = "account/safety"
     const val EMERGENCY_NUMBERS = "account/emergency"

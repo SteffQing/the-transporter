@@ -15,11 +15,6 @@ import ng.transporter.network.UpdateMeBody
 import ng.transporter.network.userMessage
 import ng.transporter.onboarding.OnboardingValidation
 import ng.transporter.papers.PaperFiles
-import ng.transporter.papers.PaperImport
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
-import okhttp3.RequestBody.Companion.asRequestBody
-import java.io.File
 import javax.inject.Inject
 
 data class AccountDetailsState(
@@ -73,21 +68,11 @@ class AccountDetailsViewModel @Inject constructor(private val api: TransporterAp
 
     fun setPhoto(uri: Uri?) {
         if (uri == null) return // they closed the picker
-        photo {
-            when (val picked = files.importUri(SCOPE, "me", uri, allowPdf = false)) {
-                is PaperImport.Refused -> {
-                    _state.update { it.copy(error = picked.message) }
-                    null
-                }
-                is PaperImport.Added -> try {
-                    val file = File(picked.file.path)
-                    api.setPhoto(MultipartBody.Part.createFormData("photo", "photo.jpg", file.asRequestBody("image/jpeg".toMediaType())))
-                } finally {
-                    files.clear(SCOPE)
-                }
-            }
-        }
+        photo { sendFace(api, files, uri) { message -> _state.update { it.copy(error = message) } } }
     }
+
+    /** The photo sheet was closed: an old photo error is not news any more. */
+    fun clearError() = _state.update { it.copy(error = null) }
 
     fun removePhoto() = photo { api.removePhoto() }
 
@@ -106,10 +91,6 @@ class AccountDetailsViewModel @Inject constructor(private val api: TransporterAp
                 _state.update { it.copy(photoBusy = false) }
             }
         }
-    }
-
-    private companion object {
-        const val SCOPE = "face"
     }
 
     fun save() {

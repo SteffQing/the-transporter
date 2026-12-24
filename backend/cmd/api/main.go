@@ -214,8 +214,8 @@ func run() error {
 	guards := httpx.Guards{
 		User:       tokens.Require(),
 		Driver:     tokens.Require("driver"),
-		Admin:      authSvc.RequireNow(httpx.RoleAdmin, httpx.RoleSuperAdmin),
-		SuperAdmin: authSvc.RequireNow(httpx.RoleSuperAdmin),
+		Admin:      authSvc.RequireAdmin(httpx.RoleAdmin, httpx.RoleSuperAdmin),
+		SuperAdmin: authSvc.RequireAdmin(httpx.RoleSuperAdmin),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

@@ -33,7 +33,7 @@ const minSearch = 3
 
 func (s *store) search(ctx context.Context, q string) ([]Found, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT u.id::text, u.full_name, u.email::text, u.phone, u.role, d.status, COALESCE(d.plate_number, ''),
+		SELECT u.id::text, u.full_name, u.email::text, u.phone, COALESCE(u.admin_role, u.role), d.status, COALESCE(d.plate_number, ''),
 			EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL)
 		FROM users u LEFT JOIN drivers d ON d.user_id = u.id
 		WHERE u.deleted_at IS NULL AND `+listing.Person+`
@@ -199,7 +199,7 @@ func (s *store) person(ctx context.Context, id string, fullAccount bool) (Person
 		return Person{ID: p.ID, DeletedAt: deleted, Restrictions: []Restriction{}, Checks: []PersonCheck{}, Trips: []PersonTrip{},
 			Bookings: []PersonRide{}, Money: []Movement{}, Activity: []Activity{}, Ratings: []Rating{}}, nil
 	}
-	if err := s.pool.QueryRow(ctx, `SELECT u.created_at, u.email::text, u.full_name, u.phone, u.photo, u.role, u.id_verified_at,
+	if err := s.pool.QueryRow(ctx, `SELECT u.created_at, u.email::text, u.full_name, u.phone, u.photo, COALESCE(u.admin_role, u.role), u.id_verified_at,
 			EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL),
 			(SELECT avg(stars)::float8 FROM ratings WHERE to_user = u.id), (SELECT count(*) FROM ratings WHERE to_user = u.id),
 			(SELECT COALESCE(SUM(p.received_kobo), 0)::bigint FROM payments p JOIN bookings b ON b.id = p.booking_id WHERE b.passenger_id = u.id),
@@ -285,15 +285,15 @@ func (h *Handler) person(w http.ResponseWriter, r *http.Request) error {
 // already booked stays, and so does their money: they can still withdraw it.
 func (s *store) block(ctx context.Context, adminID, id, reason string) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		var role string
-		err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id::text = $1 AND deleted_at IS NULL FOR UPDATE`, id).Scan(&role)
+		var title *string
+		err := tx.QueryRow(ctx, `SELECT admin_role FROM users WHERE id::text = $1 AND deleted_at IS NULL FOR UPDATE`, id).Scan(&title)
 		if db.IsNoRows(err) {
 			return httpx.NotFound("we can't find that person")
 		}
 		if err != nil {
 			return err
 		}
-		if (httpx.Identity{Role: role}).IsAdmin() {
+		if title != nil {
 			return httpx.Conflict("this person is an admin. A super admin has to remove them as an admin first")
 		}
 		if err := restrict.Add(ctx, tx, id, restrict.Block, reason, adminID); err != nil {

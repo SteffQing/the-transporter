@@ -25,9 +25,9 @@ type Admin struct {
 
 func (s *store) admins(ctx context.Context) ([]Admin, error) {
 	// A refresh token is made at sign-in and about every 15 minutes of use.
-	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.email::text, u.full_name, u.role,
+	rows, err := s.pool.Query(ctx, `SELECT u.id::text, u.email::text, u.full_name, u.admin_role,
 			(SELECT max(t.created_at) FROM refresh_tokens t WHERE t.user_id = u.id)
-		FROM users u WHERE u.role IN ('admin', 'super_admin') ORDER BY u.role DESC, u.full_name, u.email`)
+		FROM users u WHERE u.admin_role IS NOT NULL ORDER BY u.admin_role DESC, u.full_name, u.email`)
 	if err != nil {
 		return nil, err
 	}
@@ -40,10 +40,10 @@ func (s *store) admins(ctx context.Context) ([]Admin, error) {
 func (s *store) staff(ctx context.Context, callerID string, fn func(tx pgx.Tx, supers []string) error) error {
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		// The rows are locked in one order; the roles are read after that.
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE role = 'super_admin' ORDER BY id FOR UPDATE`); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE admin_role = 'super_admin' ORDER BY id FOR UPDATE`); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text FROM users WHERE role = 'super_admin'`)
+		rows, err := tx.Query(ctx, `SELECT id::text FROM users WHERE admin_role = 'super_admin'`)
 		if err != nil {
 			return err
 		}
@@ -65,79 +65,73 @@ func validRole(role string) error {
 	return nil
 }
 
-func (s *store) addAdmin(ctx context.Context, callerID, email, role string) error {
+func (s *store) addAdmin(ctx context.Context, callerID, email, title string) error {
 	return s.staff(ctx, callerID, func(tx pgx.Tx, _ []string) error {
-		var id, now string
-		var drives, blocked bool
-		err := tx.QueryRow(ctx, `SELECT u.id::text, u.role, EXISTS (SELECT 1 FROM drivers d WHERE d.user_id = u.id),
+		var id string
+		var now *string
+		var blocked bool
+		err := tx.QueryRow(ctx, `SELECT u.id::text, u.admin_role,
 				EXISTS (SELECT 1 FROM restrictions r WHERE r.user_id = u.id AND r.kind = 'block' AND r.lifted_at IS NULL)
-			FROM users u WHERE u.email = $1 AND u.deleted_at IS NULL FOR UPDATE OF u`, email).Scan(&id, &now, &drives, &blocked)
+			FROM users u WHERE u.email = $1 AND u.deleted_at IS NULL FOR UPDATE OF u`, email).Scan(&id, &now, &blocked)
 		switch {
 		case db.IsNoRows(err):
 			return httpx.NotFound("nobody has signed in with that email yet. Ask them to sign in here once, then add them")
 		case err != nil:
 			return err
-		case httpx.Identity{Role: now}.IsAdmin():
+		case now != nil:
 			return httpx.Conflict("they are an admin already")
-		case drives:
-			// One role per account: they would lose the driver side of the app.
-			return httpx.Conflict("this is a driver's account. Ask them to use another email for admin work")
 		case blocked:
 			return httpx.Conflict("this person is blocked. Unblock them first")
 		}
-		if err := setRole(ctx, tx, id, role); err != nil {
+		// Their app role (rider or driver) stays as it is: a driver can be an admin too.
+		if err := setAdminRole(ctx, tx, id, title); err != nil {
 			return err
 		}
-		return activity.Log(ctx, tx, activity.Entry{AdminID: callerID, Action: activity.AdminAdded, PersonID: id, Detail: role})
+		return activity.Log(ctx, tx, activity.Entry{AdminID: callerID, Action: activity.AdminAdded, PersonID: id, Detail: title})
 	})
 }
 
-// changeRole moves an admin between the two roles, or with role "" takes
+// changeRole moves an admin between the two titles, or with title "" takes
 // their access away.
-func (s *store) changeRole(ctx context.Context, callerID, id, role string) error {
+func (s *store) changeRole(ctx context.Context, callerID, id, title string) error {
 	return s.staff(ctx, callerID, func(tx pgx.Tx, supers []string) error {
 		if id == callerID {
 			return httpx.Conflict("you can't change your own role. Ask another super admin")
 		}
-		var now string
-		var drives bool
-		err := tx.QueryRow(ctx, `SELECT u.role, EXISTS (SELECT 1 FROM drivers d WHERE d.user_id = u.id)
-			FROM users u WHERE u.id::text = $1 FOR UPDATE OF u`, id).Scan(&now, &drives)
+		var was *string
+		err := tx.QueryRow(ctx, `SELECT u.admin_role FROM users u WHERE u.id::text = $1 FOR UPDATE OF u`, id).Scan(&was)
 		if err != nil && !db.IsNoRows(err) {
 			return err
 		}
-		if !(httpx.Identity{Role: now}).IsAdmin() {
+		if was == nil {
 			return httpx.NotFound("they aren't an admin any more. Reload the page")
 		}
-		if now == role {
+		now := *was
+		if now == title {
 			return nil
 		}
 		if now == httpx.RoleSuperAdmin && len(supers) < 2 {
 			return httpx.Conflict("there has to be at least one super admin")
 		}
-		entry := activity.Entry{AdminID: callerID, Action: activity.AdminChanged, PersonID: id, Detail: role}
-		if role == "" {
+		entry := activity.Entry{AdminID: callerID, Action: activity.AdminChanged, PersonID: id, Detail: title}
+		if title == "" {
 			entry.Action, entry.Detail = activity.AdminRemoved, now
 			if _, err := tx.Exec(ctx, `DELETE FROM device_tokens WHERE user_id = $1 AND platform = 'web'`, id); err != nil {
 				return err
 			}
-			if role = "rider"; drives {
-				role = "driver"
-			}
 		}
-		if err := setRole(ctx, tx, id, role); err != nil {
+		if err := setAdminRole(ctx, tx, id, title); err != nil {
 			return err
 		}
 		return activity.Log(ctx, tx, entry)
 	})
 }
 
-// setRole also signs them out everywhere, so no session keeps the old role.
-func setRole(ctx context.Context, tx pgx.Tx, id, role string) error {
-	if _, err := tx.Exec(ctx, `UPDATE users SET role = $2 WHERE id = $1`, id, role); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, id)
+// setAdminRole sets the admin title, or clears it with "". It does not touch
+// users.role, and it does not sign anyone out: the admin guards read the title
+// from the database on every request, so a change works at once.
+func setAdminRole(ctx context.Context, tx pgx.Tx, id, title string) error {
+	_, err := tx.Exec(ctx, `UPDATE users SET admin_role = NULLIF($2, '') WHERE id = $1`, id, title)
 	return err
 }
 

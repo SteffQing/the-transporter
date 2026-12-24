@@ -53,7 +53,7 @@ func (s *Service) browsers(roles []string, title, body, path string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	rows, err := s.pool.Query(ctx, `SELECT u.id::text FROM users u WHERE u.role = ANY($1)
+	rows, err := s.pool.Query(ctx, `SELECT u.id::text FROM users u WHERE u.admin_role = ANY($1)
 		AND EXISTS (SELECT 1 FROM device_tokens d WHERE d.user_id = u.id AND d.platform = 'web')`, roles)
 	if err != nil {
 		slog.Error("alerts: who to push to", "err", err)
@@ -161,9 +161,9 @@ func (s *Service) claim(ctx context.Context) (round, error) {
 			return nil
 		}
 		// A browser with alerts on replaces the email, if this server can push.
-		rows, err := tx.Query(ctx, `SELECT u.email::text, u.role FROM users u WHERE u.role = ANY($1) AND u.deleted_at IS NULL
+		rows, err := tx.Query(ctx, `SELECT u.email::text, u.admin_role FROM users u WHERE u.admin_role = ANY($1) AND u.deleted_at IS NULL
 			AND NOT ($2::bool AND EXISTS (SELECT 1 FROM device_tokens d WHERE d.user_id = u.id AND d.platform = 'web'))
-			ORDER BY u.role DESC, u.created_at`, roles, s.push.On())
+			ORDER BY u.admin_role DESC, u.created_at`, roles, s.push.On())
 		if err != nil {
 			return err
 		}

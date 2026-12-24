@@ -15,13 +15,17 @@ import (
 )
 
 type User struct {
-	ID        string    `json:"id"`
-	Email     string    `json:"email"`
-	Phone     *string   `json:"phone"`
-	FullName  string    `json:"full_name"`
-	Role      string    `json:"role"`
-	Photo     *string   `json:"photo"` // GET /v1/photos/{photo}
-	CreatedAt time.Time `json:"created_at"`
+	ID       string  `json:"id"`
+	Email    string  `json:"email"`
+	Phone    *string `json:"phone"`
+	FullName string  `json:"full_name"`
+	Role     string  `json:"role"` // the app role: rider or driver
+	// The admin site title, admin or super_admin. Null for everyone else. It does
+	// not change what the person can do in the app.
+	AdminRole    *string   `json:"admin_role"`
+	DriverStatus *string   `json:"driver_status"` // pending, approved or suspended; null without a drivers row
+	Photo        *string   `json:"photo"`         // GET /v1/photos/{photo}
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // Small enough that handler and SQL live together; split it if it grows.
@@ -123,8 +127,9 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) error {
 func (h *Handler) get(ctx context.Context, id string) (User, error) {
 	var u User
 	err := h.pool.QueryRow(ctx,
-		`SELECT id, email, phone, full_name, role, photo, created_at FROM users WHERE id = $1`, id).
-		Scan(&u.ID, &u.Email, &u.Phone, &u.FullName, &u.Role, &u.Photo, &u.CreatedAt)
+		`SELECT u.id, u.email, u.phone, u.full_name, u.role, u.admin_role, d.status, u.photo, u.created_at
+		FROM users u LEFT JOIN drivers d ON d.user_id = u.id WHERE u.id = $1`, id).
+		Scan(&u.ID, &u.Email, &u.Phone, &u.FullName, &u.Role, &u.AdminRole, &u.DriverStatus, &u.Photo, &u.CreatedAt)
 	if db.IsNoRows(err) {
 		return u, httpx.NotFound("user not found")
 	}

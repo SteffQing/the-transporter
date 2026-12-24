@@ -22,6 +22,8 @@ data class User(
     val role: String,
     /** Names a file on our server; null shows initials. */
     val photo: String? = null,
+    /** "pending", "approved" or "suspended" for a driver; null for everyone else and from older servers. */
+    @SerialName("driver_status") val driverStatus: String? = null,
 )
 
 @Serializable
