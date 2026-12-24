@@ -71,7 +71,6 @@ internal fun ProfileTab(
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(top = TSpace.md)
             .clearOfBottomBar(),
-        verticalArrangement = Arrangement.spacedBy(TSpace.lg),
     ) {
         Column(Modifier.padding(horizontal = TSpace.screen), verticalArrangement = Arrangement.spacedBy(TSpace.md)) {
             Person(s, onCo2 = { co2Sheet = true })
@@ -89,8 +88,7 @@ internal fun ProfileTab(
             }
         }
         SectionBreak()
-        Column(Modifier.padding(horizontal = TSpace.screen), verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            Text("Driving", style = TText.lead.copy(fontWeight = TType.price.weight), modifier = Modifier.semantics { heading() })
+        Column(Modifier.padding(horizontal = TSpace.screen)) {
             if (s.isDriver) DrivingGroup(s, onOpenRoute) else {
                 ListGroup {
                     GroupRow(AppIcon.SteeringWheel, "Become a driver", line = "Fill your empty seats and share the cost", onClick = onBecomeDriver)
@@ -119,7 +117,7 @@ private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
             )
         }
         GroupRow(
-            AppIcon.Car, "Your vehicle", line = vehicleRowLine(s.vehicleLine, s.papers?.firstOrNull { it.kind == Paper.Kind.VEHICLE }),
+            AppIcon.Car, "Your vehicle", line = s.vehicleLine.ifBlank { "Add the vehicle you drive" },
             onClick = { onOpenRoute(Routes.ACCOUNT_VEHICLE) },
         )
         GroupRow(
@@ -267,17 +265,10 @@ internal fun Paper.words(toAdd: String): String = when (status) {
  */
 @Composable
 private fun SectionBreak() {
-    val curve = TRadius.sheet
+    val curve = TRadius.tile
     Column(Modifier.fillMaxWidth().background(TColor.surface)) {
         Box(Modifier.fillMaxWidth().height(curve).background(TColor.background, RoundedCornerShape(bottomStart = curve, bottomEnd = curve)))
         Box(Modifier.fillMaxWidth().height(TSpace.sm))
         Box(Modifier.fillMaxWidth().height(curve).background(TColor.background, RoundedCornerShape(topStart = curve, topEnd = curve)))
     }
-}
-
-/** The car, and its papers when they still need something. */
-internal fun vehicleRowLine(vehicleLine: String, papers: Paper?): String = when {
-    vehicleLine.isBlank() -> "Add the vehicle you drive"
-    papers == null || papers.status == PaperStatus.DONE -> vehicleLine
-    else -> "$vehicleLine. Papers: ${papers.words("to send").lowercase()}"
 }

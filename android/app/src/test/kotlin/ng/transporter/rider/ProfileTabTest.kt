@@ -99,24 +99,17 @@ class ProfileTabTest {
         compose.onNodeWithContentDescription("ID verified").assertExists()
         compose.onNodeWithText("Verify your ID").assertDoesNotExist()
         compose.onNodeWithText("Being checked").performScrollTo().assertExists()
-        // The vehicle's papers are on its own page; Profile shows them on the vehicle row.
         compose.onNodeWithText("Vehicle papers").assertDoesNotExist()
-        compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats. Papers: needs fixing").performScrollTo().assertExists()
+        // Only the car: the papers are on its own page, and Driving has no heading.
+        compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats").performScrollTo().assertExists()
+        compose.onNodeWithText("Needs fixing").assertDoesNotExist()
+        compose.onNodeWithText("Driving").assertDoesNotExist()
         compose.onNodeWithText("Driver's licence").performScrollTo().performClick()
         compose.onNodeWithText("Your vehicle").performScrollTo().performClick()
         assertEquals(listOf(Routes.DRIVER_LICENCE, Routes.ACCOUNT_VEHICLE), opened)
         compose.onNodeWithText("Become a driver").assertDoesNotExist()
     }
 
-    @Test
-    fun theVehicleRow_mentionsPapersOnlyWhenTheyNeedSomething() {
-        val car = "Kia Rio, KJA1AA, 4 seats"
-        assertEquals("Add the vehicle you drive", vehicleRowLine("", Paper(Paper.Kind.VEHICLE, PaperStatus.ADD)))
-        assertEquals(car, vehicleRowLine(car, Paper(Paper.Kind.VEHICLE, PaperStatus.DONE)))
-        assertEquals(car, vehicleRowLine(car, null))
-        assertEquals("$car. Papers: to send", vehicleRowLine(car, Paper(Paper.Kind.VEHICLE, PaperStatus.ADD)))
-        assertEquals("$car. Papers: being checked", vehicleRowLine(car, Paper(Paper.Kind.VEHICLE, PaperStatus.CHECKING)))
-    }
     @Test
     fun aDriver_seesTheirFirstVehicle_andNoEarningsRow() {
         render("driver", vehicleLine = "Toyota Corolla, ABC123AA, 4 seats", ready = 1_250_000)
