@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/steffqing/the-transporter/backend/internal/platform/breaker"
 )
 
 var googlePlacesURL = "https://places.googleapis.com/v1/places:searchText"
+
+// googleGeocodeURL is the old Geocoding API, used for reverse lookups.
+var googleGeocodeURL = "https://maps.googleapis.com/maps/api/geocode/json"
 
 // GooglePlaces implements the Places API (New) using Text Search so each
 // suggestion already has coordinates, matching Transporter's Place contract.
@@ -42,6 +46,9 @@ type googleTextSearchResponse struct {
 }
 
 func (g *GooglePlaces) Search(ctx context.Context, q string, limit int, lat, lng *float64) ([]Place, error) {
+	if g.APIKey == "" {
+		return nil, breaker.NoKey("Google Places")
+	}
 	body := map[string]any{"textQuery": q, "pageSize": limit, "regionCode": "NG", "languageCode": "en"}
 	// Destination searches are nationwide for inter-city trips; do not bias
 	// results to the rider's current city.
@@ -57,11 +64,11 @@ func (g *GooglePlaces) Search(ctx context.Context, q string, limit int, lat, lng
 	req.Header.Set("X-Goog-FieldMask", "places.displayName,places.formattedAddress,places.location,places.types")
 	resp, err := g.Client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, breaker.StripURL(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Google Places: status %d", resp.StatusCode)
+	if err := breaker.FromHTTP("Google Places", resp); err != nil {
+		return nil, err
 	}
 	var parsed googleTextSearchResponse
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
@@ -84,7 +91,10 @@ func (g *GooglePlaces) Search(ctx context.Context, q string, limit int, lat, lng
 }
 
 func (g *GooglePlaces) Reverse(ctx context.Context, lat, lng float64) (Place, error) {
-	u, _ := url.Parse("https://maps.googleapis.com/maps/api/geocode/json")
+	if g.APIKey == "" {
+		return Place{}, breaker.NoKey("Google Geocoding")
+	}
+	u, _ := url.Parse(googleGeocodeURL)
 	q := u.Query()
 	q.Set("latlng", strconv.FormatFloat(lat, 'f', 6, 64)+","+strconv.FormatFloat(lng, 'f', 6, 64))
 	q.Set("key", g.APIKey)
@@ -96,15 +106,17 @@ func (g *GooglePlaces) Reverse(ctx context.Context, lat, lng float64) (Place, er
 	}
 	resp, err := g.Client.Do(req)
 	if err != nil {
-		return Place{}, err
+		// The error text holds the request URL, and the URL holds the key.
+		return Place{}, breaker.StripURL(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return Place{}, fmt.Errorf("Google Geocoding: status %d", resp.StatusCode)
+	if err := breaker.FromHTTP("Google Geocoding", resp); err != nil {
+		return Place{}, err
 	}
 	var parsed struct {
-		Status  string `json:"status"`
-		Results []struct {
+		Status       string `json:"status"`
+		ErrorMessage string `json:"error_message"`
+		Results      []struct {
 			FormattedAddress  string `json:"formatted_address"`
 			AddressComponents []struct {
 				LongName string   `json:"long_name"`
@@ -115,8 +127,13 @@ func (g *GooglePlaces) Reverse(ctx context.Context, lat, lng float64) (Place, er
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		return Place{}, err
 	}
+	// The old Geocoding API answers 200 even for a denied key or a billing
+	// problem and says so in the body. That is an error, not an empty place.
+	if err := breaker.FromStatus("Google Geocoding", http.StatusOK, parsed.Status, parsed.ErrorMessage, 0); err != nil {
+		return Place{}, err
+	}
 	if parsed.Status != "OK" || len(parsed.Results) == 0 {
-		return Place{}, nil
+		return Place{}, nil // nothing at that spot (ZERO_RESULTS)
 	}
 	area, state := "", ""
 	for _, c := range parsed.Results[0].AddressComponents {

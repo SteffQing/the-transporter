@@ -23,13 +23,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ng.transporter.model.Vehicle
+import ng.transporter.model.DriverProfile
 import ng.transporter.rider.SoftPanel
+import ng.transporter.rider.words
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
 import ng.transporter.ui.BackButton
 import ng.transporter.ui.ErrorText
+import ng.transporter.ui.GroupRow
+import ng.transporter.ui.ListGroup
 import ng.transporter.ui.RaisedButton
 import ng.transporter.ui.ScreenColumn
 import ng.transporter.ui.SkeletonBlock
@@ -41,48 +46,61 @@ import ng.transporter.ui.TText
 import ng.transporter.ui.TextAction
 
 /**
- * Every vehicle a driver has. The first is the one their trips use. A vehicle
- * can't be edited: delete it and add it again.
+ * The driver's one vehicle and its papers. It can't be edited: delete it
+ * (its papers go with it), then add the new
+ * one fresh and send its papers.
  */
 @Composable
-fun VehiclesScreen(onBack: () -> Unit, onAdd: () -> Unit, vm: VehiclesViewModel = hiltViewModel()) {
+fun VehicleScreen(
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onPapers: () -> Unit = {},
+    vm: VehicleViewModel = hiltViewModel(),
+) {
     val s by vm.state.collectAsStateWithLifecycle()
-    var asking by remember { mutableStateOf<Vehicle?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    // Coming back from the papers or the car form: show where things stand now.
+    var shown by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (shown) vm.load() else shown = true }
+    val vehicle = s.vehicle
     ScreenColumn {
         BackButton(onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            Title("Your vehicles")
-            val list = s.vehicles
+            Title("Your vehicle")
             when {
-                list != null && list.isEmpty() -> Text(
+                vehicle != null -> {
+                    VehicleCard(vehicle, busy = s.deleting) { asking = true }
+                    s.papers?.let { p ->
+                        ListGroup {
+                            GroupRow(AppIcon.Document, "Vehicle papers", line = p.words("Photos, insurance and ownership"), onClick = onPapers)
+                        }
+                    }
+                    Text("To change it, delete it and add the new one.", style = TText.caption)
+                }
+                s.loaded -> Text(
                     "You have no vehicle. Add the one you drive before you publish a trip.",
                     style = TText.body.copy(color = TColor.textMuted),
                 )
-                list != null -> {
-                    list.forEachIndexed { index, v ->
-                        VehicleRow(v, first = index == 0, busy = s.deleting != null) { asking = v }
-                    }
-                }
-                s.loadError != null -> SoftPanel(Art.Quiet, "We couldn't open your vehicles", s.loadError.orEmpty(), "Try again", vm::load)
-                else -> repeat(2) { SkeletonBlock(Modifier.fillMaxWidth().height(TSize.stepButton), RoundedCornerShape(TRadius.tile)) }
+                s.loadError != null -> SoftPanel(Art.Quiet, "We couldn't open your vehicle", s.loadError.orEmpty(), "Try again", vm::load)
+                else -> SkeletonBlock(Modifier.fillMaxWidth().height(TSize.stepButton), RoundedCornerShape(TRadius.tile))
             }
             ErrorText(s.error)
         }
-        if (s.vehicles != null) RaisedButton("Add a vehicle", onAdd, enabled = s.deleting == null)
+        if (s.loaded && vehicle == null) RaisedButton("Add your vehicle", onAdd, enabled = !s.deleting)
     }
-    asking?.let { v ->
+    if (asking && vehicle != null) {
         AlertDialog(
-            onDismissRequest = { asking = null },
-            title = { Text("Delete this vehicle?", style = TText.bodyStrong) },
-            text = { Text("${vehicleName(v)} (${v.plateNumber}) comes off your list. To change its details, add it again.", style = TText.body) },
-            confirmButton = { TextButton(onClick = { asking = null; vm.delete(v.id) }) { Text("Delete it", color = TColor.danger) } },
-            dismissButton = { TextButton(onClick = { asking = null }) { Text("Keep it") } },
+            onDismissRequest = { asking = false },
+            title = { Text("Delete your vehicle?", style = TText.bodyStrong) },
+            text = { Text("${vehicleName(vehicle)} (${vehicle.plateNumber}) and its papers are removed. You can't publish a trip until you add a vehicle and its papers are checked.", style = TText.body) },
+            confirmButton = { TextButton(onClick = { asking = false; vm.delete() }) { Text("Delete it", color = TColor.danger) } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep it") } },
         )
     }
 }
 
 @Composable
-private fun VehicleRow(v: Vehicle, first: Boolean, busy: Boolean, onDelete: () -> Unit) {
+private fun VehicleCard(v: DriverProfile, busy: Boolean, onDelete: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(TColor.surface, RoundedCornerShape(TRadius.tile))
             .padding(start = TSpace.md, top = TSpace.sm, bottom = TSpace.sm),
@@ -95,7 +113,6 @@ private fun VehicleRow(v: Vehicle, first: Boolean, busy: Boolean, onDelete: () -
         Column(Modifier.weight(1f)) {
             Text(vehicleName(v), style = TText.bodyStrong)
             Text(vehicleFacts(v), style = TText.caption)
-            if (first) Text("Used for your trips", style = TText.caption.copy(color = TColor.leafInk))
         }
         TextAction("Delete", onDelete, enabled = !busy)
     }

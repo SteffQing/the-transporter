@@ -121,22 +121,6 @@ data class DriverProfile(
 @Serializable
 data class DriverMe(val driver: DriverProfile, val online: Boolean = false) // the API no longer sends online
 
-/** One of a driver's vehicles. The first in the list is the one trips use. */
-@Serializable
-data class Vehicle(
-    val id: String,
-    @SerialName("vehicle_make") val vehicleMake: String,
-    @SerialName("vehicle_model") val vehicleModel: String,
-    @SerialName("vehicle_color") val vehicleColor: String = "",
-    @SerialName("plate_number") val plateNumber: String,
-    val seats: Int,
-    @SerialName("vehicle_type") val vehicleType: String? = null,
-)
-
-@Serializable data class VehiclesResponse(val vehicles: List<Vehicle> = emptyList())
-
-@Serializable data class VehicleResponse(val vehicle: Vehicle)
-
 @Serializable
 data class TripOffer(
     val trip: Trip,

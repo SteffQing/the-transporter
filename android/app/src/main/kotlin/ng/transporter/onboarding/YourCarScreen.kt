@@ -42,13 +42,13 @@ import ng.transporter.ui.TText
 
 /**
  * What the driver drives. Signing up it is POST /v1/driver/apply, which is also what makes the
- * account a driver's. With [adding], a driver adds one more vehicle to their list.
+ * account a driver's. With [adding], a driver who deleted their vehicle adds the new one.
  */
 @Composable
 fun YourCarScreen(
     onDone: () -> Unit,
     vm: YourCarViewModel = hiltViewModel(),
-    /** A driver adding a vehicle from Profile: the button says Add. */
+    /** A driver who deleted their vehicle adds the new one from Profile. */
     adding: Boolean = false,
     onBack: (() -> Unit)? = null,
 ) {
@@ -57,9 +57,9 @@ fun YourCarScreen(
 
     RoadScreen(
         onBack = onBack,
-        footer = { RaisedButton(if (adding) "Add vehicle" else "Continue", { vm.submit(adding) }, loading = s.loading, enabled = s.canContinue || s.loading) },
+        footer = { RaisedButton(if (adding) "Save vehicle" else "Continue", { vm.submit(adding) }, loading = s.loading, enabled = s.canContinue || s.loading) },
     ) {
-        Text(if (adding) "Add a vehicle" else "What do you drive?", style = TText.heading, modifier = Modifier.semantics { heading() })
+        Text(if (adding) "Add your vehicle" else "What do you drive?", style = TText.heading, modifier = Modifier.semantics { heading() })
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
             VehicleType.entries.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(TSpace.xs)) {

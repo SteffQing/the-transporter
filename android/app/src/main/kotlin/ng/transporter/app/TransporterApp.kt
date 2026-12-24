@@ -9,8 +9,12 @@ import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.sentry.android.core.SentryAndroid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import ng.transporter.driver.LocationService
 import ng.transporter.network.ApiConfig
+import ng.transporter.network.MapChoice
 import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
 import ng.transporter.onboarding.IntroStore
@@ -23,6 +27,8 @@ import ng.transporter.push.ServerPushRegistrar
 import ng.transporter.push.createPushChannels
 import ng.transporter.rider.CurrentPlaceCache
 import ng.transporter.rider.PrefsCurrentPlaceCache
+import ng.transporter.ui.buildPrefersGoogle
+import javax.inject.Provider
 import javax.inject.Singleton
 
 @HiltAndroidApp
@@ -49,6 +55,15 @@ object AppModule {
         override val baseUrl = BuildConfig.API_BASE_URL
         override val debug = BuildConfig.DEBUG
     }
+
+    /**
+     * The build's map setting is only a preference now: Google first, OpenFreeMap when
+     * the server says so or Google fails to load. The API comes through a Provider
+     * because its HTTP client carries the interceptor that reads this choice.
+     */
+    @Provides @Singleton
+    fun mapChoice(api: Provider<TransporterApi>): MapChoice =
+        MapChoice(api, buildPrefersGoogle(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
 
     @Provides @Singleton
     fun introStore(@ApplicationContext context: Context): IntroStore = PrefsIntroStore(context)

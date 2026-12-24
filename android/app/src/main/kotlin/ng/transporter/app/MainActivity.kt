@@ -52,8 +52,8 @@ import ng.transporter.account.PasskeysScreen
 import ng.transporter.account.PaymentScreen
 import ng.transporter.account.SafetyScreen
 import ng.transporter.account.SettingsScreen
-import ng.transporter.account.VehiclesScreen
-import ng.transporter.account.VehiclesViewModel
+import ng.transporter.account.VehicleScreen
+import ng.transporter.account.VehicleViewModel
 import ng.transporter.account.SupportScreen
 import ng.transporter.account.SupportViewModel
 import ng.transporter.account.TrustedContactsScreen
@@ -66,6 +66,7 @@ import ng.transporter.driver.DriverRequestsScreen
 import ng.transporter.driver.LocationService
 import ng.transporter.money.BankAccountScreen
 import ng.transporter.money.MoneyHistoryScreen
+import ng.transporter.network.MapChoice
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.SessionState
 import ng.transporter.network.SessionStore
@@ -93,6 +94,7 @@ import ng.transporter.rider.LocationSearchScreen
 import ng.transporter.rider.DashboardScreen
 import ng.transporter.rider.PaperStatus
 import ng.transporter.rider.SearchResultsScreen
+import ng.transporter.ui.LocalMapChoice
 import ng.transporter.ui.LocalPhotos
 import ng.transporter.ui.LocalReducedMotion
 import ng.transporter.ui.Motion
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var draft: OnboardingDraft
     @Inject lateinit var push: PushRegistrar
     @Inject lateinit var photos: Photos
+    @Inject lateinit var mapChoice: MapChoice
 
     /** Where a tapped notification leads, until the app has gone there. */
     private var tapped by mutableStateOf<String?>(null)
@@ -122,7 +125,7 @@ class MainActivity : ComponentActivity() {
                 // No padding here: every screen paints its own full-screen background
                 // (so the splash blue reaches behind the status bar and cutout) and
                 // applies WindowInsets.safeDrawing to its content.
-                CompositionLocalProvider(LocalPhotos provides photos) {
+                CompositionLocalProvider(LocalPhotos provides photos, LocalMapChoice provides mapChoice) {
                     Surface(Modifier.fillMaxSize()) {
                         AppNavHost(sessions, realtime, draft, push, tapped) { tapped = null }
                     }
@@ -143,10 +146,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         realtime.start()
+        // Asks which map to show now (app start, or back from the background), then every 5 minutes.
+        mapChoice.start()
     }
 
     override fun onStop() {
         super.onStop()
+        mapChoice.stop()
         // While a driver is online, LocationService keeps the socket open for offers.
         if (!LocationService.running) realtime.stop()
     }
@@ -578,17 +584,17 @@ private fun AppNavHost(
         composable(Routes.ACCOUNT_VEHICLE) {
             val dashboardVm: DashboardViewModel = hiltViewModel(nav.getBackStackEntry(Routes.RIDER_HOME))
             val back: () -> Unit = {
-                dashboardVm.load() // the first vehicle may have changed
+                dashboardVm.load() // the vehicle may have changed
                 nav.popBackStack()
             }
             BackHandler(onBack = back)
-            VehiclesScreen(onBack = back, onAdd = { nav.navigate(Routes.ACCOUNT_VEHICLE_ADD) })
+            VehicleScreen(onBack = back, onAdd = { nav.navigate(Routes.ACCOUNT_VEHICLE_ADD) }, onPapers = { nav.navigate(Routes.DRIVER_VEHICLE_PAPERS) })
         }
         composable(Routes.ACCOUNT_VEHICLE_ADD) {
-            val vehiclesVm: VehiclesViewModel = hiltViewModel(nav.getBackStackEntry(Routes.ACCOUNT_VEHICLE))
+            val vehicleVm: VehicleViewModel = hiltViewModel(nav.getBackStackEntry(Routes.ACCOUNT_VEHICLE))
             YourCarScreen(
                 onDone = {
-                    vehiclesVm.load()
+                    vehicleVm.load()
                     nav.popBackStack()
                 },
                 adding = true,

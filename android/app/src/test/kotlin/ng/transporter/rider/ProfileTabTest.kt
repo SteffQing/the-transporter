@@ -72,7 +72,7 @@ class ProfileTabTest {
             opened,
         )
         compose.onNodeWithText("Driver's licence").assertDoesNotExist()
-        compose.onNodeWithText("Your vehicles").assertDoesNotExist()
+        compose.onNodeWithText("Your vehicle").assertDoesNotExist()
         compose.onNodeWithText("Become a driver").performScrollTo().performClick()
         assertEquals(1, becameDriver)
     }
@@ -93,23 +93,35 @@ class ProfileTabTest {
     fun aDriver_seesWhereEachPaperStands_andTheirVerifiedBadge() {
         render(
             "driver",
-            listOf(Paper(Paper.Kind.ID, PaperStatus.DONE), Paper(Paper.Kind.LICENCE, PaperStatus.CHECKING), Paper(Paper.Kind.VEHICLE, PaperStatus.DONE)),
+            listOf(Paper(Paper.Kind.ID, PaperStatus.DONE), Paper(Paper.Kind.LICENCE, PaperStatus.CHECKING), Paper(Paper.Kind.VEHICLE, PaperStatus.FIX)),
+            vehicleLine = "Toyota Corolla, ABC123AA, 4 seats",
         )
         compose.onNodeWithContentDescription("ID verified").assertExists()
         compose.onNodeWithText("Verify your ID").assertDoesNotExist()
         compose.onNodeWithText("Being checked").performScrollTo().assertExists()
-        compose.onNodeWithText("Approved").performScrollTo().assertExists()
+        // The vehicle's papers are on its own page; Profile shows them on the vehicle row.
+        compose.onNodeWithText("Vehicle papers").assertDoesNotExist()
+        compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats. Papers: needs fixing").performScrollTo().assertExists()
         compose.onNodeWithText("Driver's licence").performScrollTo().performClick()
-        compose.onNodeWithText("Vehicle papers").performScrollTo().performClick()
-        assertEquals(listOf(Routes.DRIVER_LICENCE, Routes.DRIVER_VEHICLE_PAPERS), opened)
+        compose.onNodeWithText("Your vehicle").performScrollTo().performClick()
+        assertEquals(listOf(Routes.DRIVER_LICENCE, Routes.ACCOUNT_VEHICLE), opened)
         compose.onNodeWithText("Become a driver").assertDoesNotExist()
     }
 
     @Test
+    fun theVehicleRow_mentionsPapersOnlyWhenTheyNeedSomething() {
+        val car = "Kia Rio, KJA1AA, 4 seats"
+        assertEquals("Add the vehicle you drive", vehicleRowLine("", Paper(Paper.Kind.VEHICLE, PaperStatus.ADD)))
+        assertEquals(car, vehicleRowLine(car, Paper(Paper.Kind.VEHICLE, PaperStatus.DONE)))
+        assertEquals(car, vehicleRowLine(car, null))
+        assertEquals("$car. Papers: to send", vehicleRowLine(car, Paper(Paper.Kind.VEHICLE, PaperStatus.ADD)))
+        assertEquals("$car. Papers: being checked", vehicleRowLine(car, Paper(Paper.Kind.VEHICLE, PaperStatus.CHECKING)))
+    }
+    @Test
     fun aDriver_seesTheirFirstVehicle_andNoEarningsRow() {
         render("driver", vehicleLine = "Toyota Corolla, ABC123AA, 4 seats", ready = 1_250_000)
         compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats").performScrollTo().assertExists()
-        compose.onNodeWithText("Your vehicles").performScrollTo().performClick()
+        compose.onNodeWithText("Your vehicle").performScrollTo().performClick()
         assertEquals(listOf(Routes.ACCOUNT_VEHICLE), opened)
         compose.onNodeWithText("Earnings and payouts").assertDoesNotExist()
         // The money is on the Payment row only.
@@ -149,7 +161,7 @@ class ProfileTabTest {
         render("driver")
         compose.onNodeWithText("Driver pending").assertDoesNotExist()
         compose.onNodeWithText("Waiting for approval").assertDoesNotExist()
-        compose.onNodeWithText("Your vehicles").performScrollTo().assertExists()
+        compose.onNodeWithText("Your vehicle").performScrollTo().assertExists()
     }
 
     @Test

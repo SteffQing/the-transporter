@@ -413,3 +413,41 @@ func first(v []string) string {
 	}
 	return v[0]
 }
+
+// WithdrawVehicle runs inside the transaction that deletes a driver's
+// vehicle. Vehicle papers belong to the vehicle, so its checks become
+// 'withdrawn' (the history still shows what was approved), the vehicle is no
+// longer verified, and the new vehicle needs its own papers. The returned
+// func deletes the kept vehicle photos; call it after the transaction commits.
+func (s *Service) WithdrawVehicle(ctx context.Context, tx pgx.Tx, userID string) (func(), error) {
+	type gone struct {
+		id    int64
+		files []string
+	}
+	rows, err := tx.Query(ctx, `SELECT id, files FROM checks
+		WHERE user_id = $1 AND kind = 'vehicle' AND status IN ('submitted', 'approved') FOR UPDATE`, userID)
+	if err != nil {
+		return nil, err
+	}
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (gone, error) {
+		var g gone
+		err := row.Scan(&g.id, &g.files)
+		return g, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE checks SET status = 'withdrawn', files = '{}',
+			note = 'You deleted this vehicle. Send the papers for your new one.'
+		WHERE user_id = $1 AND kind = 'vehicle' AND status IN ('submitted', 'approved')`, userID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE drivers SET vehicle_verified_at = NULL WHERE user_id = $1`, userID); err != nil {
+		return nil, err
+	}
+	return func() {
+		for _, g := range all {
+			s.remove(ctx, g.id, g.files)
+		}
+	}, nil
+}

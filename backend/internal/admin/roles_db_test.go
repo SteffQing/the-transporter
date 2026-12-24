@@ -69,10 +69,10 @@ func newSite(t *testing.T) *site {
 	mux := http.NewServeMux()
 	admin.NewHandler(pool, 15).Routes(mux, guards)
 	money.NewHandler(moneySvc).Routes(mux, guards)
-	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
 	trip.NewHandler(trips).Routes(mux, guards)
 	checks := verification.NewService(verification.Config{Files: files.Dir(t.TempDir())}, pool, consents, box)
 	verification.NewHandler(checks).Routes(mux, guards)
+	drivers.NewHandler(drivers.NewStore(pool), checks).Routes(mux, guards)
 	users.NewHandler(pool, files.Dir(t.TempDir()), checks).Routes(mux, guards)
 	return &site{t, pool, mux, tokens, authSvc, moneySvc, gate}
 }

@@ -161,7 +161,7 @@ export type Check = {
   id: number;
   user_id: string;
   kind: CheckKind;
-  status: "submitted" | "approved" | "rejected";
+  status: "submitted" | "approved" | "rejected" | "withdrawn";
   details: Record<string, string>;
   files: string[];
   submitted_at: string;

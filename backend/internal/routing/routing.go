@@ -45,6 +45,7 @@ type Stand struct {
 
 type Route struct {
 	ID        string  `json:"id,omitempty"`
+	Provider  string  `json:"provider,omitempty"` // who planned it: "google", "ors", "osrm"
 	DistanceM int     `json:"distance_m"`
 	DurationS int     `json:"duration_s"`
 	Geometry  []Point `json:"geometry"`
@@ -126,6 +127,7 @@ func NewRouterWithProvider(provider, googleAPIKey, orsAPIKey, routingBaseURL str
 // Result is the route plus the highway stand points at both ends.
 type Result struct {
 	ID        string  `json:"id"`
+	Provider  string  `json:"provider,omitempty"`
 	DistanceM int     `json:"distance_m"`
 	DurationS int     `json:"duration_s"`
 	Geometry  []Point `json:"geometry"`
@@ -171,8 +173,9 @@ func (s *Service) Alternatives(ctx context.Context, fromLat, fromLng, toLat, toL
 		} else if s.snapper != nil {
 			from, to = s.snap(ctx, fromLat, fromLng), s.snap(ctx, toLat, toLng)
 		}
+		provider := s.providerOf(route)
 		out = append(out, Result{
-			ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
+			ID: TaggedID(provider, route), Provider: provider, DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry,
 			From: from, To: to,
 		})
 	}
@@ -189,7 +192,7 @@ func (s *Service) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng flo
 	out := make([]Route, 0, len(results))
 	for _, result := range results {
 		out = append(out, Route{
-			ID: result.ID, DistanceM: result.DistanceM, DurationS: result.DurationS,
+			ID: result.ID, Provider: result.Provider, DistanceM: result.DistanceM, DurationS: result.DurationS,
 			Geometry: result.Geometry,
 		})
 	}
@@ -224,7 +227,7 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 			}()
 			wg.Wait()
 		}
-		return Result{ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+		return s.result(route, from, to), nil
 	}
 
 	// Compatibility path for older snap providers: snap first, then route.
@@ -233,7 +236,7 @@ func (s *Service) Route(ctx context.Context, fromLat, fromLng, toLat, toLng floa
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{ID: RouteID(route), DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to}, nil
+	return s.result(route, from, to), nil
 }
 
 func (s *Service) snapOnRoute(ctx context.Context, snapper CorridorSnapper, lat, lng float64, route []Point) Stand {
@@ -293,4 +296,28 @@ func haversineM(lat1, lng1, lat2, lng2 float64) float64 {
 	h := math.Sin(dLat/2)*math.Sin(dLat/2) +
 		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLng/2)*math.Sin(dLng/2)
 	return 2 * earthR * math.Asin(math.Sqrt(h))
+}
+
+// providerOf says who planned route: the router that made it, or the single
+// engine behind the service.
+func (s *Service) providerOf(route Route) string {
+	if route.Provider != "" {
+		return route.Provider
+	}
+	return ProviderName(s.router)
+}
+
+func (s *Service) result(route Route, from, to Stand) Result {
+	provider := s.providerOf(route)
+	return Result{
+		ID: TaggedID(provider, route), Provider: provider,
+		DistanceM: route.DistanceM, DurationS: route.DurationS, Geometry: route.Geometry, From: from, To: to,
+	}
+}
+
+// GoogleAvailable is true when the router prefers Google and its breaker is
+// closed or half-open. The app uses it to decide which map to show.
+func (s *Service) GoogleAvailable() bool {
+	g, ok := s.router.(interface{ GoogleAvailable() bool })
+	return ok && g.GoogleAvailable()
 }

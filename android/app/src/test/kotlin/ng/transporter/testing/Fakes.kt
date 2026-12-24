@@ -40,9 +40,6 @@ import ng.transporter.model.TripStatus
 import ng.transporter.model.TripDetail
 import ng.transporter.model.TripView
 import ng.transporter.model.User
-import ng.transporter.model.Vehicle
-import ng.transporter.model.VehicleResponse
-import ng.transporter.model.VehiclesResponse
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.model.WithdrawResponse
@@ -62,6 +59,7 @@ import ng.transporter.network.EmailBody
 import ng.transporter.network.EmailChanged
 import ng.transporter.network.LatLngBody
 import ng.transporter.network.LegalDocument
+import ng.transporter.network.MapConfigResponse
 import ng.transporter.network.NinLink
 import ng.transporter.network.PasskeyInfo
 import ng.transporter.network.PasskeyLoginBegin
@@ -290,6 +288,9 @@ class FakeTransporterApi : TransporterApi {
         PlaceSearchResponse()
     }
     var onReversePlace: suspend (Double, Double) -> ReversePlaceResponse = { _, _ -> ReversePlaceResponse() }
+    var mapConfigCalls = 0
+    var onMapConfig: suspend () -> MapConfigResponse = { MapConfigResponse("google") }
+    override suspend fun mapConfig(): MapConfigResponse { mapConfigCalls++; return onMapConfig() }
     var onRoute: suspend (Double, Double, Double, Double) -> RouteResponse = { _, _, _, _ -> RouteResponse() }
     var onRouteAlternatives: suspend (Double, Double, Double, Double) -> RouteAlternativesResponse = { _, _, _, _ -> RouteAlternativesResponse() }
     var onPublishTrip: suspend (PublishTripBody) -> DriverPublishedTrip = { DriverPublishedTrip(id = "published-1") }
@@ -326,13 +327,6 @@ class FakeTransporterApi : TransporterApi {
     var onReportNoShow: suspend (String) -> Unit = {}
     var onApplyAsDriver: suspend (ApplyBody) -> Unit = {}
     var onDriverMe: suspend () -> DriverMe = { testDriverMe() }
-    /** The driver's vehicles; add and delete change this list. */
-    val vehicles = mutableListOf<Vehicle>()
-    var onVehicles: suspend () -> List<Vehicle> = { vehicles.toList() }
-    var onAddVehicle: suspend (ApplyBody) -> Vehicle = { b ->
-        Vehicle("v${vehicles.size + 1}", b.vehicleMake, b.vehicleModel, b.vehicleColor, b.plateNumber, b.seats, b.vehicleType).also { vehicles += it }
-    }
-    var onDeleteVehicle: suspend (String) -> Unit = { id -> vehicles.removeAll { it.id == id } }
     var onGoOnline: suspend (LatLngBody) -> Unit = {}
     var onGoOffline: suspend () -> Unit = {}
     var onSubmitNin: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "nin") }
@@ -434,9 +428,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun completeTrip(id: String): DriverPublishedTrip = onCompleteTrip(id)
     override suspend fun applyAsDriver(body: ApplyBody) = onApplyAsDriver(body)
     override suspend fun driverMe(): DriverMe = onDriverMe()
-    override suspend fun vehicles() = VehiclesResponse(onVehicles())
-    override suspend fun addVehicle(body: ApplyBody) = VehicleResponse(onAddVehicle(body))
-    override suspend fun deleteVehicle(id: String): Response<Unit> { onDeleteVehicle(id); return Response.success(Unit) }
+    var onDeleteVehicle: suspend () -> Unit = {}
+    override suspend fun deleteVehicle(): Response<Unit> { onDeleteVehicle(); return Response.success(Unit) }
     override suspend fun goOnline(body: LatLngBody) = onGoOnline(body)
     override suspend fun goOffline() = onGoOffline()
     override suspend fun verification(): VerificationStatus = onVerification()

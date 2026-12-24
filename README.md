@@ -114,6 +114,8 @@ npm run deploy                  # build + wrangler deploy (Worker + custom domai
 | `IDENTITY_PROVIDER` | `manual` (NIN slip reviewed in admin) or `ninja` (hosted NIN + selfie + liveness) |
 | `PLACES_PROVIDER` | `pelias` (default; uses `ORS_API_KEY` plus optional Overpass) or `google` (requires `GOOGLE_PLACES_API_KEY`; enable Places API and Geocoding API) |
 | `ROUTING_PROVIDER` | `ors` (default), `osrm` (uses `ROUTING_BASE_URL`), or `google` (requires `GOOGLE_ROUTES_API_KEY`; enable Routes API) |
+| `PLACES_FALLBACK` | Used while Google places is down, over its limit or unbilled: `pelias` (default) or `none`. The app is told to show the open map then (`GET /v1/map-config`). |
+| `ROUTING_FALLBACK` | Used while Google routes is down: `ors` (default), `osrm` or `none`. |
 | `ROUTING_BASE_URL` | Optional self-hosted OSRM URL. Used when `ROUTING_PROVIDER=osrm`. |
 | `OVERPASS_URL` / `GEOCODER_BASE_URL` | OpenStreetMap supplements/configuration for the Pelias/Photon and ORS/OSRM paths. Google Routes uses the selected coordinates directly. |
 

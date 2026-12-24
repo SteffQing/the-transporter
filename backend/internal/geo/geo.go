@@ -19,6 +19,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/steffqing/the-transporter/backend/internal/platform/breaker"
+	"github.com/steffqing/the-transporter/backend/internal/platform/mapmode"
 )
 
 // Place is a town, city, area, road, junction or landmark the rider can search for.
@@ -315,10 +318,65 @@ type Service struct {
 	osm   OSMPlaces
 	mu    sync.Mutex
 	state map[string]string // rounded coordinates -> state name
+
+	// Google first, with a fallback. Set by SetFallback; when br is nil, g is
+	// used alone, as before.
+	fb Geocoder         // answers when g (Google) is down, and for X-Map: open
+	br *breaker.Breaker // guards g
 }
 
 func NewService(g Geocoder, osm OSMPlaces) *Service {
 	return &Service{g: g, osm: osm, state: map[string]string{}}
+}
+
+// SetFallback makes g the first choice, guarded by br, and fb the answer when
+// g is down or the request asks for open results (X-Map: open). fb may be nil:
+// then there is nothing to fall back to and g's errors reach the caller.
+func (s *Service) SetFallback(fb Geocoder, br *breaker.Breaker) *Service {
+	s.fb, s.br = fb, br
+	return s
+}
+
+// GoogleAvailable reports whether the app may show Google results: Google is
+// the first choice and its breaker is closed or half-open.
+func (s *Service) GoogleAvailable() bool { return s.br != nil && s.g != nil && s.br.Available() }
+
+// googleTimeout caps one Google call so a slow Google leaves time for the
+// fallback within the app's own timeout. A variable so tests can shorten it.
+var googleTimeout = 2500 * time.Millisecond
+
+// guarded sends every call to the first-choice provider through its breaker.
+type guarded struct {
+	inner   Geocoder
+	br      *breaker.Breaker
+	timeout time.Duration
+}
+
+func (g guarded) SinglePassSearch() bool {
+	sp, ok := g.inner.(interface{ SinglePassSearch() bool })
+	return ok && sp.SinglePassSearch()
+}
+
+func (g guarded) Search(ctx context.Context, q string, limit int, lat, lng *float64) (out []Place, err error) {
+	err = g.br.Call(func() error {
+		cctx, cancel := context.WithTimeout(ctx, g.timeout)
+		defer cancel()
+		var err error
+		out, err = g.inner.Search(cctx, q, limit, lat, lng)
+		return err
+	})
+	return out, err
+}
+
+func (g guarded) Reverse(ctx context.Context, lat, lng float64) (out Place, err error) {
+	err = g.br.Call(func() error {
+		cctx, cancel := context.WithTimeout(ctx, g.timeout)
+		defer cancel()
+		var err error
+		out, err = g.inner.Reverse(cctx, lat, lng)
+		return err
+	})
+	return out, err
 }
 
 const (
@@ -343,8 +401,31 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 	if len([]rune(q)) < 2 {
 		return []Place{}, nil
 	}
-	if s.g == nil && s.osm == nil {
-		return nil, ErrUnavailable
+	if s.br == nil {
+		places, _, err := s.search(ctx, s.g, q, lat, lng)
+		return places, err
+	}
+	// Google first. The open providers answer when the request asks for them
+	// (the app is showing the open map), while Google's breaker is open, and
+	// when Google fails in the middle of this request.
+	if mapmode.Open(ctx) || !s.br.Available() {
+		places, _, err := s.search(ctx, s.fb, q, lat, lng)
+		return places, err
+	}
+	places, firstErr, err := s.search(ctx, guarded{s.g, s.br, googleTimeout}, q, lat, lng)
+	if firstErr == nil || s.fb == nil || breaker.Canceled(firstErr) {
+		return places, err
+	}
+	places, _, err = s.search(ctx, s.fb, q, lat, lng)
+	return places, err
+}
+
+// search runs one search with g as the main lookup (nil: the OSM pass alone).
+// firstErr is g's own error when g failed, even if the OSM pass still found
+// places, so the caller can try the fallback.
+func (s *Service) search(ctx context.Context, g Geocoder, q string, lat, lng *float64) (places []Place, firstErr, err error) {
+	if g == nil && s.osm == nil {
+		return nil, nil, ErrUnavailable
 	}
 	searchCtx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
@@ -356,24 +437,24 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 		wg                     sync.WaitGroup
 	)
 	singlePass := false
-	if g, ok := s.g.(interface{ SinglePassSearch() bool }); ok {
-		singlePass = g.SinglePassSearch()
+	if sp, ok := g.(interface{ SinglePassSearch() bool }); ok {
+		singlePass = sp.SinglePassSearch()
 	}
-	if s.g != nil && !singlePass && lat != nil && lng != nil {
+	if g != nil && !singlePass && lat != nil && lng != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			scoped, scopedErr = s.g.Search(searchCtx, q, scopedLimit, lat, lng)
+			scoped, scopedErr = g.Search(searchCtx, q, scopedLimit, lat, lng)
 		}()
 	}
-	if s.g != nil {
+	if g != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			if singlePass {
-				national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+				national, nationalErr = g.Search(searchCtx, q, resultLimit, nil, nil)
 			} else {
-				national, nationalErr = s.g.Search(searchCtx, q, resultLimit, nil, nil)
+				national, nationalErr = g.Search(searchCtx, q, resultLimit, nil, nil)
 			}
 		}()
 	}
@@ -384,23 +465,23 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 			osm = s.osm.Places(searchCtx, q, lat, lng, osmLimit)
 		}()
 	}
-	if lat != nil && lng != nil && s.g != nil && !singlePass {
+	if lat != nil && lng != nil && g != nil && !singlePass {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			stateCtx, cancelState := context.WithTimeout(ctx, stateTimeout)
 			defer cancelState()
-			userState = s.stateAt(stateCtx, *lat, *lng)
+			userState = s.stateAt(stateCtx, g, *lat, *lng)
 		}()
 	}
 	wg.Wait()
 
-	if s.g != nil && nationalErr != nil && (singlePass || scopedErr != nil) && len(osm) == 0 {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, errors.Join(scopedErr, nationalErr))
+	if g != nil && nationalErr != nil && (singlePass || scopedErr != nil) && len(osm) == 0 {
+		return nil, nationalErr, fmt.Errorf("%w: %w", ErrUnavailable, errors.Join(scopedErr, nationalErr))
 	}
 	// Give the first OSM hit its LGA/state so it ranks with the Pelias places.
 	if len(osm) > 0 {
-		if en, ok := s.enricher(); ok {
+		if en, ok := s.enricher(g); ok {
 			enrichCtx, cancelEnrich := context.WithTimeout(ctx, enrichTimeout)
 			if area, state, ok := en.adminAt(enrichCtx, osm[0].Lat, osm[0].Lng); ok {
 				if osm[0].State == "" {
@@ -468,7 +549,7 @@ func (s *Service) Search(ctx context.Context, q string, lat, lng *float64) ([]Pl
 	if len(out) > resultLimit {
 		out = out[:resultLimit]
 	}
-	return out, nil
+	return out, nationalErr, nil
 }
 
 // kindRank orders result groups: settlements first, then junctions, roads and
@@ -487,8 +568,8 @@ func kindRank(kind string) int {
 	return 3
 }
 
-func (s *Service) enricher() (adminEnricher, bool) {
-	if en, ok := s.g.(adminEnricher); ok {
+func (s *Service) enricher(g Geocoder) (adminEnricher, bool) {
+	if en, ok := g.(adminEnricher); ok {
 		return en, true
 	}
 	if en, ok := s.osm.(adminEnricher); ok {
@@ -500,12 +581,31 @@ func (s *Service) enricher() (adminEnricher, bool) {
 // Reverse turns the rider's coordinates into the place they are in (town or
 // city name, area and state) for the "Current location" shortcut.
 func (s *Service) Reverse(ctx context.Context, lat, lng float64) (Place, error) {
-	if s.g == nil {
+	g := s.g
+	if s.br != nil {
+		// Same rules as Search: open results when asked or while Google is down.
+		if mapmode.Open(ctx) || !s.br.Available() {
+			g = s.fb
+		} else if s.fb != nil {
+			p, err := s.reverseWith(ctx, guarded{s.g, s.br, googleTimeout}, lat, lng)
+			if err == nil || breaker.Canceled(err) {
+				return p, err
+			}
+			g = s.fb
+		} else {
+			g = guarded{s.g, s.br, googleTimeout}
+		}
+	}
+	return s.reverseWith(ctx, g, lat, lng)
+}
+
+func (s *Service) reverseWith(ctx context.Context, g Geocoder, lat, lng float64) (Place, error) {
+	if g == nil {
 		return Place{}, ErrUnavailable
 	}
 	rctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
-	p, err := s.g.Reverse(rctx, lat, lng)
+	p, err := g.Reverse(rctx, lat, lng)
 	if err != nil {
 		return Place{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
@@ -514,7 +614,7 @@ func (s *Service) Reverse(ctx context.Context, lat, lng float64) (Place, error) 
 }
 
 // stateAt reverse-geocodes the rider's state and caches it per ~10 km cell.
-func (s *Service) stateAt(ctx context.Context, lat, lng float64) string {
+func (s *Service) stateAt(ctx context.Context, g Geocoder, lat, lng float64) string {
 	key := fmt.Sprintf("%.1f,%.1f", lat, lng)
 	s.mu.Lock()
 	st, ok := s.state[key]
@@ -522,7 +622,7 @@ func (s *Service) stateAt(ctx context.Context, lat, lng float64) string {
 	if ok {
 		return st
 	}
-	p, err := s.g.Reverse(ctx, lat, lng)
+	p, err := g.Reverse(ctx, lat, lng)
 	if err != nil {
 		return ""
 	}

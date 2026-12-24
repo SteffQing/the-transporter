@@ -23,6 +23,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +43,34 @@ import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TransporterMap
 
+/** What the publish screen puts on its map. The screen takes a slot of this, so tests never load a map. */
+@Immutable
+data class PublishMapScene(
+    val center: LatLng?,
+    val origin: LatLng?,
+    val destination: LatLng?,
+    val route: List<LatLng>,
+    val alternatives: List<List<LatLng>>,
+    val selectedIndex: Int,
+)
+
 @Composable
 fun DriverPublishRouteScreen(
     onBack: () -> Unit,
     onPublished: () -> Unit = onBack,
     vm: DriverPublishViewModel = hiltViewModel(),
+    map: @Composable (PublishMapScene, Modifier) -> Unit = { scene, modifier ->
+        TransporterMap(
+            points = emptyList(),
+            center = scene.center,
+            routeOrigin = scene.origin,
+            routeDestination = scene.destination,
+            route = scene.route,
+            alternativeRoutes = scene.alternatives,
+            selectedRouteIndex = scene.selectedIndex,
+            modifier = modifier,
+        )
+    },
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val selected = s.selectedRoute
@@ -58,15 +82,16 @@ fun DriverPublishRouteScreen(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Column(Modifier.weight(0.54f).fillMaxWidth()) {
-            TransporterMap(
-                points = emptyList(),
-                center = if (selected == null) origin else null,
-                routeOrigin = origin.takeIf { selected != null },
-                routeDestination = destination.takeIf { selected != null },
-                route = selected?.geometry?.map { LatLng(it.lat, it.lng) }.orEmpty(),
-                alternativeRoutes = s.routes.map { route -> route.geometry.map { LatLng(it.lat, it.lng) } },
-                selectedRouteIndex = s.selectedRouteIndex,
-                modifier = Modifier.fillMaxSize(),
+            map(
+                PublishMapScene(
+                    center = if (selected == null) origin else null,
+                    origin = origin.takeIf { selected != null },
+                    destination = destination.takeIf { selected != null },
+                    route = selected?.geometry?.map { LatLng(it.lat, it.lng) }.orEmpty(),
+                    alternatives = s.routes.map { route -> route.geometry.map { LatLng(it.lat, it.lng) } },
+                    selectedIndex = s.selectedRouteIndex,
+                ),
+                Modifier.fillMaxSize(),
             )
         }
         Column(

@@ -10,17 +10,19 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/restrict"
 )
 
-type Handler struct{ store *Store }
+type Handler struct {
+	store  *Store
+	papers Papers
+}
 
-func NewHandler(store *Store) *Handler { return &Handler{store: store} }
+// NewHandler takes the papers checks so deleting a vehicle also withdraws its papers.
+func NewHandler(store *Store, papers Papers) *Handler { return &Handler{store: store, papers: papers} }
 
 func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	// Any signed-in user may apply; applying turns their account into a driver account.
 	mux.Handle("POST /v1/driver/apply", g.User(httpx.Handler(h.apply)))
 	mux.Handle("GET /v1/driver/me", g.Driver(httpx.Handler(h.me)))
-	mux.Handle("GET /v1/driver/vehicles", g.Driver(httpx.Handler(h.vehicles)))
-	mux.Handle("POST /v1/driver/vehicles", g.Driver(httpx.Handler(h.addVehicle)))
-	mux.Handle("DELETE /v1/driver/vehicles/{id}", g.Driver(httpx.Handler(h.deleteVehicle)))
+	mux.Handle("DELETE /v1/driver/vehicle", g.Driver(httpx.Handler(h.deleteVehicle)))
 
 	mux.Handle("GET /v1/admin/drivers", g.Admin(httpx.Handler(h.adminList)))
 	mux.Handle("POST /v1/admin/drivers", g.Admin(httpx.Handler(h.adminList))) // the same list, searched
@@ -34,19 +36,11 @@ func (h *Handler) apply(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	v, err := in.Clean()
+	d, err := in.Clean()
 	if err != nil {
 		return err
 	}
-	d := Driver{
-		UserID:       httpx.Caller(r.Context()).UserID,
-		VehicleMake:  v.VehicleMake,
-		VehicleModel: v.VehicleModel,
-		VehicleColor: v.VehicleColor,
-		PlateNumber:  v.PlateNumber,
-		Seats:        v.Seats,
-		VehicleType:  v.VehicleType,
-	}
+	d.UserID = httpx.Caller(r.Context()).UserID
 	if err := h.store.Apply(r.Context(), d); err != nil {
 		return err
 	}
@@ -54,32 +48,8 @@ func (h *Handler) apply(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusAccepted, map[string]string{"status": "pending", "next": "refresh your session"})
 }
 
-func (h *Handler) vehicles(w http.ResponseWriter, r *http.Request) error {
-	vs, err := h.store.Vehicles(r.Context(), httpx.Caller(r.Context()).UserID)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"vehicles": vs})
-}
-
-func (h *Handler) addVehicle(w http.ResponseWriter, r *http.Request) error {
-	var in VehicleInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	v, err := in.Clean()
-	if err != nil {
-		return err
-	}
-	saved, err := h.store.AddVehicle(r.Context(), httpx.Caller(r.Context()).UserID, v)
-	if err != nil {
-		return err
-	}
-	return httpx.JSON(w, http.StatusCreated, map[string]any{"vehicle": saved})
-}
-
 func (h *Handler) deleteVehicle(w http.ResponseWriter, r *http.Request) error {
-	if err := h.store.DeleteVehicle(r.Context(), httpx.Caller(r.Context()).UserID, r.PathValue("id")); err != nil {
+	if err := h.store.DeleteVehicle(r.Context(), httpx.Caller(r.Context()).UserID, h.papers); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

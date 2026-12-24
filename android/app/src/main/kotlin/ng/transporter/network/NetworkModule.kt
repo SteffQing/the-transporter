@@ -37,9 +37,10 @@ object NetworkModule {
         DataStoreSessionStore(context.sessionDataStore)
 
     @Provides @Singleton
-    fun okHttp(config: ApiConfig, auth: AuthHeaderInterceptor, refresher: TokenRefresher): OkHttpClient =
+    fun okHttp(config: ApiConfig, auth: AuthHeaderInterceptor, mapHeader: MapHeaderInterceptor, refresher: TokenRefresher): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor(auth)
+            .addInterceptor(mapHeader)
             .authenticator(refresher)
             .pingInterval(25, TimeUnit.SECONDS)
             .apply {

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/steffqing/the-transporter/backend/internal/platform/breaker"
 )
 
 var googleRoutesURL = "https://routes.googleapis.com/directions/v2:computeRoutes"
@@ -27,6 +29,9 @@ func NewGoogleRoutes(apiKey string, client *http.Client) *GoogleRoutes {
 
 // Routes requests up to two alternative routes from Google Routes API.
 func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
+	if g.APIKey == "" {
+		return nil, breaker.NoKey("Google Routes")
+	}
 	body := map[string]any{
 		"origin":                   map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": fromLat, "longitude": fromLng}}},
 		"destination":              map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": toLat, "longitude": toLng}}},
@@ -48,11 +53,11 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline")
 	resp, err := g.Client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, breaker.StripURL(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Google Routes: status %d", resp.StatusCode)
+	if err := breaker.FromHTTP("Google Routes", resp); err != nil {
+		return nil, err
 	}
 	var parsed struct {
 		Routes []struct {
@@ -67,7 +72,7 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 		return nil, err
 	}
 	if len(parsed.Routes) == 0 {
-		return nil, fmt.Errorf("Google Routes: no route returned")
+		return nil, fmt.Errorf("%w: Google Routes: no route returned", breaker.ErrNotDown)
 	}
 	out := make([]Route, 0, len(parsed.Routes))
 	for _, r := range parsed.Routes {
@@ -92,6 +97,9 @@ func (g *GoogleRoutes) Routes(ctx context.Context, fromLat, fromLng, toLat, toLn
 }
 
 func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error) {
+	if g.APIKey == "" {
+		return Route{}, breaker.NoKey("Google Routes")
+	}
 	body := map[string]any{
 		"origin":      map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": fromLat, "longitude": fromLng}}},
 		"destination": map[string]any{"location": map[string]any{"latLng": map[string]float64{"latitude": toLat, "longitude": toLng}}},
@@ -111,11 +119,11 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 	req.Header.Set("X-Goog-FieldMask", "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline")
 	resp, err := g.Client.Do(req)
 	if err != nil {
-		return Route{}, err
+		return Route{}, breaker.StripURL(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return Route{}, fmt.Errorf("Google Routes: status %d", resp.StatusCode)
+	if err := breaker.FromHTTP("Google Routes", resp); err != nil {
+		return Route{}, err
 	}
 	var parsed struct {
 		Routes []struct {
@@ -130,7 +138,7 @@ func (g *GoogleRoutes) Route(ctx context.Context, fromLat, fromLng, toLat, toLng
 		return Route{}, err
 	}
 	if len(parsed.Routes) == 0 {
-		return Route{}, fmt.Errorf("Google Routes: no route returned")
+		return Route{}, fmt.Errorf("%w: Google Routes: no route returned", breaker.ErrNotDown)
 	}
 	r := parsed.Routes[0]
 	var seconds float64

@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/mapmode"
 )
 
 type Handler struct{ svc *Service }
@@ -26,7 +27,7 @@ func (h *Handler) reverse(w http.ResponseWriter, r *http.Request) error {
 	if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
 		return httpx.BadRequest("lat and lng are required")
 	}
-	place, err := h.svc.Reverse(r.Context(), lat, lng)
+	place, err := h.svc.Reverse(mapmode.FromRequest(r), lat, lng)
 	if err != nil {
 		return placeError(err)
 	}
@@ -43,7 +44,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
-	results, err := h.svc.Search(r.Context(), q.Get("q"), lat, lng)
+	results, err := h.svc.Search(mapmode.FromRequest(r), q.Get("q"), lat, lng)
 	if err != nil {
 		return placeError(err)
 	}

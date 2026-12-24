@@ -51,7 +51,7 @@ class YourCarViewModel @Inject constructor(
 
     /**
      * Signing up: POST /v1/driver/apply, then refresh the session so the token says "driver".
-     * [adding] a vehicle to a driver's list: POST /v1/driver/vehicles. Vehicles are never edited.
+     * [adding]: a driver who deleted their vehicle adds the new one, with the same call.
      */
     fun submit(adding: Boolean = false) = viewModelScope.launch {
         val s = _state.value
@@ -67,7 +67,8 @@ class YourCarViewModel @Inject constructor(
         )
         runCatching {
             if (adding) {
-                api.addVehicle(body)
+                // Already a driver: their one vehicle is replaced, the session stays as it is.
+                api.applyAsDriver(body)
             } else {
                 api.applyAsDriver(body)
                 sessions.current()?.let { sessions.save(api.refresh(RefreshBody(it.refreshToken))) }

@@ -12,9 +12,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import ng.transporter.app.BuildConfig
+import ng.transporter.network.MapChoice
+import ng.transporter.network.MapKind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -87,6 +92,10 @@ private val LOKOJA = MlLatLng(7.8023, 6.7429)
  * The default MapLibre attribution/logo controls are turned off; a small
  * manual "© OpenStreetMap contributors" notice sits in the bottom-right corner
  * of the map, as OSM's licence requires.
+ *
+ * This draws Google's map while [MapChoice] says GOOGLE and MapLibre's (this
+ * file's own map, with the OSM notice) while it says OPEN, and moves from one to
+ * the other by itself if the choice changes while a screen is open.
  */
 @Composable
 fun TransporterMap(
@@ -107,10 +116,42 @@ fun TransporterMap(
     onPlace: (Int) -> Unit = {},
     onSettled: (LatLng) -> Unit = {},
 ) {
-    if (BuildConfig.MAP_PROVIDER == "google") {
+    // Google first, OpenFreeMap as the fallback; MapChoice switches between them while the app runs.
+    val choice = LocalMapChoice.current
+    val kinds = remember(choice) { choice?.current ?: MutableStateFlow(if (buildPrefersGoogle()) MapKind.GOOGLE else MapKind.OPEN) }
+    val kind by kinds.collectAsState()
+    if (kind == MapKind.GOOGLE) {
         GoogleTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, overlay, onPlace, onSettled)
-        return
+    } else {
+        MapLibreTransporterMap(points, modifier, selectedIds, driver, center, routeOrigin, routeDestination, route, requestedOrigin, requestedDestination, alternativeRoutes, selectedRouteIndex, look, overlay, onPlace, onSettled)
     }
+}
+
+/** What the app map does when nothing has been provided (previews, the debug map test): the build's own preference. */
+fun buildPrefersGoogle(): Boolean = BuildConfig.MAP_PROVIDER == "google" && BuildConfig.GOOGLE_MAPS_API_KEY.isNotBlank()
+
+/** The map choice shared by the whole app, provided by MainActivity. Null means "use the build's preference". */
+val LocalMapChoice = staticCompositionLocalOf<MapChoice?> { null }
+
+@Composable
+private fun MapLibreTransporterMap(
+    points: List<PickupPoint>,
+    modifier: Modifier,
+    selectedIds: Set<Long>,
+    driver: LatLng?,
+    center: LatLng?,
+    routeOrigin: LatLng?,
+    routeDestination: LatLng?,
+    route: List<LatLng>,
+    requestedOrigin: LatLng?,
+    requestedDestination: LatLng?,
+    alternativeRoutes: List<List<LatLng>>,
+    selectedRouteIndex: Int,
+    look: MapLook,
+    overlay: MapOverlay,
+    onPlace: (Int) -> Unit,
+    onSettled: (LatLng) -> Unit,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember(context) {

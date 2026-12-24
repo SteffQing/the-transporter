@@ -58,6 +58,24 @@ class TransporterApiTest {
     }
 
     @Test
+    fun mapConfig_getsThePublicMapChoice() = runBlocking {
+        server.enqueue(jsonResponse("""{"map":"open"}"""))
+
+        assertEquals("open", api.mapConfig().map)
+
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("/v1/map-config", req.path)
+    }
+
+    @Test
+    fun route_readsWhoDrewTheRoad() = runBlocking {
+        server.enqueue(jsonResponse("""{"id":"r1","provider":"google","distance_m":1000,"duration_s":60}"""))
+
+        assertEquals("google", api.route(1.0, 2.0, 3.0, 4.0).provider)
+    }
+
+    @Test
     fun trip_getParsesTripViewWithDriverAndLocation() = runBlocking {
         server.enqueue(
             jsonResponse(

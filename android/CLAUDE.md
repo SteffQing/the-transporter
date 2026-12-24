@@ -83,7 +83,7 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
     driver/       DriverTripScreen/ViewModel (on the road), publish and requests screens,
                   LocationService (foreground GPS); DriverHomeScreen is an old placeholder
     account/      Pages opened from Profile: Your details, Payment, Settings (grouped list) with its
-                  own Email and Passkeys pages, Your vehicles (a list: add or delete, never edit), Support and Safety (grouped rows, FAQ accordions),
+                  own Email and Passkeys pages, Your vehicle (one, with its papers on the same page; delete and add again, never edit; deleting withdraws its papers), Support and Safety (grouped rows, FAQ accordions),
                   trusted contacts, notifications; PhotoSheet (profile photo, saved with Your details)
     model/        @Serializable data classes matching docs/api.md
     network/      TransporterApi (Retrofit), NetworkModule, SessionStore, RealtimeClient, AuthInterceptors
@@ -91,8 +91,8 @@ Required prefix: `app/src/main/kotlin/ng/transporter/`. Below it, one folder per
                   BackButton), ListGroup.kt (GroupTitle, ListGroup, GroupRow, ExpandableRow/FaqRow:
                   rows inside one rounded surface, accordions), Markdown.kt (legal texts from the API), Road.kt (the road behind every sign-up step), Logo.kt, Tokens.kt
                   (generated — never edit by hand), Skeleton.kt (shimmer blocks),
-                  TransporterMap.kt (MapLibre, OpenFreeMap Positron style, default
-                  attribution/logo off, manual OSM attribution label), GoogleTransporterMap.kt,
+                  TransporterMap.kt (picks Google or MapLibre from `MapChoice`; its MapLibre side uses the OpenFreeMap Positron style, default
+                  attribution/logo off, manual OSM attribution label that must stay), GoogleTransporterMap.kt (native Google Maps SDK, reports onMapLoaded to `MapChoice`),
                   LivingMap.kt (coloured map with a vehicle on the route, day and night),
                   AppIcons.kt (Phosphor icons), Artwork.kt (3D art). Licences for the font and
                   icons are in `assets/licenses`
@@ -132,6 +132,24 @@ Test plan and per-screen checklist: `TESTING.md`.
   interface: `DataStoreSessionStore` in the app, `InMemorySessionStore` in tests.
   `RealtimeClient` and `Passkeys` are `open` so tests can subclass them (`FakeRealtime`,
   `FakePasskeys`).
+- **Which map: Google first, OpenFreeMap (MapLibre) as the fallback, switching by itself.**
+  `-Ptransporter.mapProvider=google` plus a key (`BuildConfig.MAP_PROVIDER` / `GOOGLE_MAPS_API_KEY`)
+  is only a *preference* (`buildPrefersGoogle()`); `network/MapChoice.kt` (Hilt singleton, a
+  `StateFlow<MapKind>` GOOGLE or OPEN) decides at run time. It starts on Google when the build prefers it,
+  else on the open map; `MainActivity` calls `start()` in `onStart` and `stop()` in `onStop`, which asks
+  `GET /v1/map-config` (`{"map":"google"|"open"}`, public) at once (app start and coming back to the
+  foreground) and every 5 minutes while the app is open; a failed call keeps the current choice.
+  A Google map that has not reported `setOnMapLoadedCallback` within 8 s (`GOOGLE_LOAD_TIMEOUT_MS`, a plain
+  constant, not a visual token) calls `googleFailed()`: OPEN for the rest of the app session, and a later
+  "google" from map-config cannot undo it. Once any Google map has loaded, a later slow one is not judged.
+  `TransporterMap` reads `LocalMapChoice` (provided by `MainActivity`; null in tests and previews means the
+  build's preference) and recomposes into the other map when the choice changes; `LivingMap` and the screens
+  go through it, so keep the map slot parameters. `MapHeaderInterceptor` adds `X-Map: open` to every request
+  while the choice is OPEN (the places/routes endpoints must see it, so Google results only ever appear on a
+  Google map); nothing is sent while Google shows. `/v1/routes` results carry `provider` ("google", "ors", ...).
+  Publishing a trip can answer 409 `route_provider_changed` ("The map service changed. Pick your route
+  again."): `DriverPublishViewModel` shows that message, clears the picked route and loads the routes again.
+  Tests: `MapChoiceTest` (+ `MapHeaderInterceptorTest`), `DriverPublishViewModelTest`, `DriverPublishRouteScreenTest`.
 - **Errors** shown to users come from `Throwable.userMessage()`. Money is kobo; display
   with `formatNaira()`. One-off navigation/events from a ViewModel go through a
   `Channel` exposed as a `Flow` (see `HomeViewModel.openTrip`).

@@ -84,6 +84,11 @@ type Config struct {
 	PlacesAPIKey    string
 	RoutingProvider string
 	RoutesAPIKey    string
+	// Used while Google is down (and when the app asks for open results), only
+	// when the provider above is google: PLACES_FALLBACK is pelias, photon or
+	// none; ROUTING_FALLBACK is ors, osrm or none.
+	PlacesFallback  string
+	RoutingFallback string
 
 	// Routing (driver ETA to the pickup point). ORS_API_KEY is the
 	// OpenRouteService key; an empty RoutingBaseURL means the hosted ORS API.
@@ -154,6 +159,8 @@ func Load() (Config, error) {
 		PlacesAPIKey:     get("GOOGLE_PLACES_API_KEY", ""),
 		RoutingProvider:  get("ROUTING_PROVIDER", "ors"),
 		RoutesAPIKey:     get("GOOGLE_ROUTES_API_KEY", ""),
+		PlacesFallback:   get("PLACES_FALLBACK", "pelias"),
+		RoutingFallback:  get("ROUTING_FALLBACK", "ors"),
 		ORSAPIKey:        get("ORS_API_KEY", ""),
 		RoutingBaseURL:   get("ROUTING_BASE_URL", ""),
 		OverpassURL:      get("OVERPASS_URL", ""),

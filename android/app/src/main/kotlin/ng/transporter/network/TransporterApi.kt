@@ -25,8 +25,6 @@ import ng.transporter.model.TransfersResponse
 import ng.transporter.model.TripDetail
 import ng.transporter.model.TripView
 import ng.transporter.model.User
-import ng.transporter.model.VehicleResponse
-import ng.transporter.model.VehiclesResponse
 import ng.transporter.model.VirtualAccount
 import ng.transporter.model.Wallet
 import ng.transporter.model.WithdrawResponse
@@ -75,6 +73,9 @@ interface TransporterApi {
     // ---- legal + consent ----
     @GET("v1/legal/{document}") suspend fun legalDocument(@Path("document") document: String): LegalDocument
     @POST("v1/me/consents") suspend fun acceptConsent(@Body body: ConsentBody)
+
+    // ---- which map to show: public, no sign-in ----
+    @GET("v1/map-config") suspend fun mapConfig(): MapConfigResponse
 
     // ---- places ----
     @GET("v1/pickup-points") suspend fun pickupPoints(@Query("city") city: String? = null): PointsResponse
@@ -173,9 +174,7 @@ interface TransporterApi {
     // ---- driver ----
     @POST("v1/driver/apply") suspend fun applyAsDriver(@Body body: ApplyBody)
     @GET("v1/driver/me") suspend fun driverMe(): DriverMe
-    @GET("v1/driver/vehicles") suspend fun vehicles(): VehiclesResponse
-    @POST("v1/driver/vehicles") suspend fun addVehicle(@Body body: ApplyBody): VehicleResponse
-    @DELETE("v1/driver/vehicles/{id}") suspend fun deleteVehicle(@Path("id") id: String): Response<Unit>
+    @DELETE("v1/driver/vehicle") suspend fun deleteVehicle(): Response<Unit>
     @POST("v1/driver/online") suspend fun goOnline(@Body body: LatLngBody)
     @POST("v1/driver/offline") suspend fun goOffline()
 
@@ -204,6 +203,8 @@ interface TransporterApi {
     @POST("v1/wallet/virtual-account") suspend fun virtualAccount(): VirtualAccount
 }
 
+/** `{"map":"google"}` or `{"map":"open"}`. */
+@Serializable data class MapConfigResponse(val map: String = "")
 @Serializable data class EmailBody(val email: String)
 @Serializable data class VerifyBody(val email: String, val code: String)
 @Serializable data class EmailChanged(val email: String)

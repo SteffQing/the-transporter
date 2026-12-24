@@ -74,6 +74,14 @@ internal fun GoogleTransporterMap(
     val numbers = remember(mapView) { mutableListOf<Marker>() }
     var googleMap by remember(mapView) { mutableStateOf<GoogleMap?>(null) }
     var mapStatus by remember(mapView) { mutableStateOf("Map loading") }
+    var loaded by remember(mapView) { mutableStateOf(false) }
+    val choice = LocalMapChoice.current
+
+    // With billing off or a bad key Google paints grey and never says it has loaded:
+    // after a few seconds the app gives up on Google and shows the open map instead.
+    LaunchedEffect(mapView, choice) {
+        choice?.watchGoogleLoad { loaded }
+    }
 
     DisposableEffect(mapView, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -99,6 +107,8 @@ internal fun GoogleTransporterMap(
             }
             map.setOnMapLoadedCallback {
                 mapStatus = "Map loaded"
+                loaded = true
+                choice?.googleLoaded()
                 Log.i(TAG, "Google Maps Android SDK map loaded")
             }
         }

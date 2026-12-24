@@ -14,6 +14,7 @@ import ng.transporter.model.RouteResponse
 import ng.transporter.network.PublishPlace
 import ng.transporter.network.PublishTripBody
 import ng.transporter.network.TransporterApi
+import ng.transporter.network.apiProblem
 import ng.transporter.network.userMessage
 import java.time.LocalDate
 import java.time.LocalTime
@@ -74,8 +75,12 @@ class DriverPublishViewModel @Inject constructor(
 
     init { load() }
 
-    private fun load() = viewModelScope.launch {
-        _state.update { it.copy(loadingRoutes = true, error = null) }
+    /** [notice] is shown above the routes while they load again (why the driver has to pick once more). */
+    private fun load(notice: String? = null) = viewModelScope.launch {
+        _state.update {
+            if (notice == null) it.copy(loadingRoutes = true, error = null)
+            else it.copy(loadingRoutes = true, error = notice, routes = emptyList(), selectedRouteIndex = 0)
+        }
         runCatching {
             val routes = api.routeAlternatives(from.lat, from.lng, to.lat, to.lng).routes
             val seats = runCatching { api.driverMe().driver.seats }.getOrDefault(0)
@@ -137,7 +142,17 @@ class DriverPublishViewModel @Inject constructor(
         }.onSuccess { trip ->
             _state.update { it.copy(publishing = false, publishedTrip = trip) }
         }.onFailure { e ->
-            _state.update { it.copy(publishing = false, error = e.userMessage()) }
+            val problem = e.apiProblem()
+            if (problem != null && problem.code == ROUTE_PROVIDER_CHANGED) {
+                // The map service changed since the routes were drawn: show why and load them again to pick one.
+                _state.update { it.copy(publishing = false) }
+                load(notice = problem.message)
+            } else {
+                _state.update { it.copy(publishing = false, error = problem?.message ?: e.userMessage()) }
+            }
         }
     }
 }
+
+/** The error code the server answers a publish with when the road was drawn by another map service. */
+private const val ROUTE_PROVIDER_CHANGED = "route_provider_changed"

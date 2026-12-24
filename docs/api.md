@@ -55,7 +55,7 @@ A 403 with code `consent_required:<document>` means show that document and ask a
 | Method | Path | Who | Notes |
 |---|---|---|---|
 | POST | `/v1/verification/nin/start` | user | `IDENTITY_PROVIDER=ninja`: returns `{url, expires_at}`. Open it in a browser tab; the result arrives by webhook, so refresh `/v1/verification` when it closes |
-| GET | `/v1/verification` | user | Latest check per kind: `submitted`, `approved`, `rejected` (+ `note`) |
+| GET | `/v1/verification` | user | Latest check per kind: `submitted`, `approved`, `rejected` (+ `note`), or `withdrawn` (vehicle only: the driver deleted that vehicle, so the new one needs its own papers) |
 | POST | `/v1/verification/nin` | user | Manual mode only (409 `use_hosted_check` in ninja mode). multipart: `nin` (11 digits), `nin_slip`, `selfie`. 409 if the NIN is on another account; stored encrypted |
 | POST | `/v1/verification/licence` | driver | multipart: `licence_photo`; fields `licence_number`, `date_of_birth` (both required) |
 | POST | `/v1/verification/vehicle` | driver | multipart: `photo_front`, `photo_back`, `photo_side`, `photo_interior`, `insurance_certificate`, `ownership_proof`; fields `plate_number`, optional `insurance_policy` |
@@ -66,6 +66,18 @@ Images: JPG, PNG, WebP or PDF, 5MB each. A 403 with code
 Passengers don't need any check to book; the NIN check is optional for them
 and shows as `passenger_verified` on the requests a driver reviews. Drivers
 need `nin`, `licence` and `vehicle` approved before they can publish.
+
+## Maps: Google first, open as fallback
+
+When `PLACES_PROVIDER=google` and `ROUTING_PROVIDER=google`, place search and routing ask Google first and switch to the open providers (`PLACES_FALLBACK`, default `pelias`; `ROUTING_FALLBACK`, default `ors`) on their own while Google is down, then switch back when it works again. Google counts as down on: no API key, HTTP 429 or `OVER_QUERY_LIMIT` / `RESOURCE_EXHAUSTED` (paused 60 s, or the `Retry-After` Google sends), HTTP 403 or `REQUEST_DENIED` or a billing error (paused 15 minutes), and three 5xx or timeouts in a row (paused 60 s). An empty result is not a failure. After a pause one real request tries Google again; if it fails the pause doubles (up to 1 hour). A request that hits a failing Google is answered from the open provider in the same call.
+
+Google's terms say Google places and routes may only be shown on a Google map, so the app asks which map to show and says so when it shows the open one:
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/v1/map-config` | anyone | `{"map": "google"}` when Google places and routes are both set up and neither is paused, else `{"map": "open"}`. Never cached (`Cache-Control: no-store`) |
+
+Send the header `X-Map: open` on any `/v1/places/*` or `/v1/routes*` request while the open map is on screen: that request is then answered by the open providers only and never calls Google. No header, or `X-Map: google`, means the normal Google-first behaviour.
 
 ## Places
 
@@ -83,7 +95,7 @@ Place data comes from HeiGIT Pelias (`https://api.heigit.org/pelias/v1`, using `
 | GET | `/v1/routes?from_lat=&from_lng=&to_lat=&to_lng=` | user | One driving route between two points, with both ends snapped to the nearest highway. |
 | GET | `/v1/routes/alternatives?from_lat=&from_lng=&to_lat=&to_lng=` | user | Up to two driving alternatives, each with distance, duration, geometry and snapped endpoints. Drivers send the returned `id` as `route_id` when publishing; the backend matches that geometry against freshly calculated alternatives and stores the exact selected route. `route_index` remains a backwards-compatible fallback. |
 
-Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}`. The snapper prefers nearby `motorway`, `trunk` or `primary` roads and keeps the raw coordinate when no suitable highway is near. The routing provider is OpenRouteService by default, Google Routes when `ROUTING_PROVIDER=google`, or self-hosted OSRM when `ROUTING_BASE_URL` is set. Providers without alternatives return one route. 503 `routing_unavailable` when routing is not configured.
+Both endpoints return `{id, provider, distance_m, duration_s, geometry: [{lat, lng}, ...], from: {lat, lng, highway?, ref?, distance_m}, to: {...}}`. The snapper prefers nearby `motorway`, `trunk` or `primary` roads and keeps the raw coordinate when no suitable highway is near. The routing provider is OpenRouteService by default, Google Routes when `ROUTING_PROVIDER=google`, or self-hosted OSRM when `ROUTING_BASE_URL` is set. Providers without alternatives return one route. 503 `routing_unavailable` when routing is not configured. `provider` says who planned the route: `google`, `ors` or `osrm`, and `id` starts with it (`ors:3f9a...`, `google:3f9a...`), because Google and ORS plan different corridors between the same towns. Send the whole `id` back as `route_id` when publishing. Honour `X-Map` as described under Maps.
 
 ## Trips (passengers)
 
@@ -103,7 +115,7 @@ Both endpoints return `{id, distance_m, duration_s, geometry: [{lat, lng}, ...],
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/trips` | `{from: {name, area?, city?, lat, lng}, to: {name, area?, city?, lat, lng}, departure_at, seats, contribution_kobo, notes?, approval?, route_id?}` (`route_id` is the stable ID returned by `/v1/routes/alternatives`; the backend verifies it against freshly calculated alternatives and stores the selected geometry) — drivers don't list stops: the driving route between origin and destination is planned with the routing provider and stored (503 `routing_unavailable` if it can't be). Departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away). The origin and destination are the trip's two stops; arrival is the drive time the router reports |
+| POST | `/v1/trips` | `{from: {name, area?, city?, lat, lng}, to: {name, area?, city?, lat, lng}, departure_at, seats, contribution_kobo, notes?, approval?, route_id?}` (`route_id` is the stable ID returned by `/v1/routes/alternatives`; the backend verifies it against freshly calculated alternatives and stores the selected geometry). A `route_id` that starts with a provider (`ors:`, `google:`) is replanned with that same provider, whatever Google's state is now; if that provider can't plan it, the answer is 409 `route_provider_changed` ("The map service changed. Pick your route again.") and the driver picks again. The backend never swaps in the other provider's corridor. An older `route_id` with no provider keeps the Google-first behaviour — drivers don't list stops: the driving route between origin and destination is planned with the routing provider and stored (503 `routing_unavailable` if it can't be). Departure at least 30 minutes ahead and at most 30 days ahead; `approval` is `manual` (default; the driver approves each request) or `auto` (requests are approved straight away). The origin and destination are the trip's two stops; arrival is the drive time the router reports |
 | GET | `/v1/driver/trips` | My trips with pending requests and seats confirmed |
 | GET | `/v1/trips/{id}/bookings` | Requests and bookings on my trip |
 | POST | `/v1/bookings/{id}/approve` | Holds the seat, starts the payment window. 403 `driver_suspended` or `blocked` while you are |
@@ -134,9 +146,7 @@ See [trip-lifecycle.md](trip-lifecycle.md) for the rules.
 |---|---|---|---|
 | POST | `/v1/driver/apply` | user | `{vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type?}`. `vehicle_type` is `car` (up to 4 passenger seats), `suv` (7, minivans too), `minibus` (18) or `bus` (60); left out, it is the smallest type that fits `seats`. 400 when the seats don't fit the type. Then refresh your session (role becomes `driver`; an admin keeps their `admin_role`). |
 | GET | `/v1/driver/me` | driver | Profile, status, `vehicle_type`, which checks are verified. Every driver card in search, trips and bookings has `vehicle_type` too |
-| GET | `/v1/driver/vehicles` | driver | `{vehicles: [{id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats, vehicle_type, created_at}]}`, oldest first. Trips use the first one; its details are what `/v1/driver/me` and driver cards show |
-| POST | `/v1/driver/vehicles` | driver | Same body as apply. 201 `{vehicle}`. 409 when they already have that plate. Vehicles are never edited: delete one and add it again |
-| DELETE | `/v1/driver/vehicles/{id}` | driver | 204. 404 when it is not theirs. Deleting the first moves the next one up; with none left, publishing a trip is refused with 403 `vehicle_required` |
+| DELETE | `/v1/driver/vehicle` | driver | 204. Empties the driver's one vehicle and withdraws its papers (vehicle checks become `withdrawn`, their photos are deleted, the vehicle is no longer verified); 404 when there is none. A vehicle is never edited: delete it and apply again with the new one. With no vehicle, publishing is refused with 403 `vehicle_required` |
 
 A driver is approved automatically once their identity, licence and vehicle checks are approved.
 

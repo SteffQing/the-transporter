@@ -129,29 +129,28 @@ class YourCarViewModelTest {
     }
 
     @Test
-    fun adding_sendsTheVehicleToTheList_withoutApplyingOrRefreshing() = runTest(dispatcher) {
-        var applied = false
+    fun adding_replacesTheirVehicle_withoutRefreshingTheSession() = runTest(dispatcher) {
+        var sent: ApplyBody? = null
         var refreshed = false
-        api.onApplyAsDriver = { applied = true }
+        api.onApplyAsDriver = { sent = it }
         api.onRefresh = { refreshed = true; testSession() }
         val vm = vm()
         vm.fillValid()
         vm.submit(adding = true)
         runCurrent()
-        assertEquals(1, api.vehicles.size)
-        assertFalse(applied)
+        assertEquals("ABC123", sent?.plateNumber)
         assertFalse(refreshed)
         vm.done.first()
     }
 
     @Test
-    fun adding_aPlateTheyHave_showsTheMessage() = runTest(dispatcher) {
-        api.onAddVehicle = { throw apiError(409, "you already added a vehicle with that plate number") }
+    fun adding_failure_showsTheMessage() = runTest(dispatcher) {
+        api.onApplyAsDriver = { throw apiError(400, "a car carries at most 4 passengers") }
         val vm = vm()
         vm.fillValid()
         vm.submit(adding = true)
         runCurrent()
-        assertEquals("you already added a vehicle with that plate number", vm.state.value.error)
+        assertEquals("a car carries at most 4 passengers", vm.state.value.error)
         assertFalse(vm.state.value.loading)
     }
 

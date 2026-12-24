@@ -107,7 +107,7 @@ class AccountTest {
         compose.runOnIdle { vm.setPhone("08039999999"); vm.setPhoto(Uri.parse("content://photos/1")) }
         // The sheet closes once the photo is ready, and nothing is sent yet.
         waitForNoText("Choose a photo")
-        compose.waitUntil(4_000) { vm.state.value.pendingPhoto != null }
+        compose.waitUntil(10_000) { vm.state.value.pendingPhoto != null } // the first picture decode loads native graphics
         compose.onNodeWithText("Tap Save to keep this photo.").assertDoesNotExist()
         assertEquals(0, api.photoUploads)
         assertEquals(null, vm.state.value.saved?.photo)
@@ -148,7 +148,7 @@ class AccountTest {
         compose.setContent { TransporterTheme { AccountDetailsScreen({}, vm) } }
         waitForText("Save")
         compose.runOnIdle { vm.setPhoto(Uri.parse("content://photos/1")) }
-        compose.waitUntil(4_000) { vm.state.value.pendingPhoto != null }
+        compose.waitUntil(10_000) { vm.state.value.pendingPhoto != null } // the first picture decode loads native graphics
         compose.runOnIdle { vm.removePhoto() }
         assertEquals(null, vm.state.value.pendingPhoto)
         assertFalse(vm.state.value.canSave)

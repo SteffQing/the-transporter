@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
+	"github.com/steffqing/the-transporter/backend/internal/platform/mapmode"
 )
 
 type Handler struct{ svc *Service }
@@ -37,7 +38,7 @@ func (h *Handler) alternatives(w http.ResponseWriter, r *http.Request) error {
 	if badCoord(fromLat, fromLng) || badCoord(toLat, toLng) {
 		return httpx.BadRequest("coordinates are out of range")
 	}
-	routes, err := h.svc.Alternatives(r.Context(), fromLat, fromLng, toLat, toLng)
+	routes, err := h.svc.Alternatives(mapmode.FromRequest(r), fromLat, fromLng, toLat, toLng)
 	if errors.Is(err, ErrNotConfigured) {
 		return &httpx.Error{Status: http.StatusServiceUnavailable, Code: "routing_unavailable", Message: "routing isn't set up yet"}
 	}
@@ -63,7 +64,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request) error {
 	if badCoord(fromLat, fromLng) || badCoord(toLat, toLng) {
 		return httpx.BadRequest("coordinates are out of range")
 	}
-	res, err := h.svc.Route(r.Context(), fromLat, fromLng, toLat, toLng)
+	res, err := h.svc.Route(mapmode.FromRequest(r), fromLat, fromLng, toLat, toLng)
 	if errors.Is(err, ErrNotConfigured) {
 		return &httpx.Error{Status: http.StatusServiceUnavailable, Code: "routing_unavailable", Message: "routing isn't set up yet"}
 	}

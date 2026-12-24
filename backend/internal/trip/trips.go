@@ -127,6 +127,49 @@ func cleanPlace(p Place, which string) (Place, error) {
 	return p, nil
 }
 
+// routeProviderChanged is the 409 for a route whose provider can't plan it
+// now. The driver must pick again and see the other provider's routes.
+func routeProviderChanged() error {
+	return &httpx.Error{
+		Status:  http.StatusConflict,
+		Code:    "route_provider_changed",
+		Message: "The map service changed. Pick your route again.",
+	}
+}
+
+// routesWith plans the alternatives between two points with the named
+// provider only. A router that can choose between providers is asked for that
+// one. A router with a single provider is used only when it is that provider.
+// If the provider can't do it, the answer is the 409 above: never a quiet swap
+// to another provider, which would plan a different corridor.
+func (s *Service) routesWith(ctx context.Context, provider string, a, b LatLng) ([]routing.Route, error) {
+	if pr, ok := s.router.(routing.ProviderRouter); ok {
+		options, err := pr.RoutesWith(ctx, provider, a.Lat, a.Lng, b.Lat, b.Lng)
+		if err != nil {
+			slog.Warn("trip route planning failed", "provider", provider, "err", err)
+			return nil, routeProviderChanged()
+		}
+		return options, nil
+	}
+	if routing.ProviderName(s.router) != provider {
+		return nil, routeProviderChanged()
+	}
+	if alternatives, ok := s.router.(routing.AlternativeRouter); ok {
+		options, err := alternatives.Routes(ctx, a.Lat, a.Lng, b.Lat, b.Lng)
+		if err != nil {
+			slog.Warn("trip route planning failed", "err", err)
+			return nil, routingUnavailable()
+		}
+		return options, nil
+	}
+	r, err := s.router.Route(ctx, a.Lat, a.Lng, b.Lat, b.Lng)
+	if err != nil {
+		slog.Warn("trip route planning failed", "err", err)
+		return nil, routingUnavailable()
+	}
+	return []routing.Route{r}, nil
+}
+
 // planRoute asks the router for the driving route through points, one leg
 // between each consecutive pair, and returns the stitched route and the total
 // drive time in minutes.
@@ -134,11 +177,29 @@ func (s *Service) planRoute(ctx context.Context, points []LatLng, routeIndex int
 	if s.router == nil {
 		return nil, 0, routingUnavailable()
 	}
+	provider, hash := routing.SplitRouteID(routeID)
 	legs := make([]routeLeg, 0, len(points)-1)
 	seconds := 0
 	for i := 0; i+1 < len(points); i++ {
 		var r routing.Route
-		if alternatives, ok := s.router.(routing.AlternativeRouter); ok {
+		if provider != "" {
+			// The route was planned by a named provider: replan with that same one,
+			// whatever is preferred now, so the driver keeps the corridor they saw.
+			options, err := s.routesWith(ctx, provider, points[i], points[i+1])
+			if err != nil {
+				return nil, 0, err
+			}
+			found := false
+			for _, option := range options {
+				if routing.RouteID(option) == hash {
+					r, found = option, true
+					break
+				}
+			}
+			if !found {
+				return nil, 0, httpx.BadRequest("the selected driving route has changed; choose a route again")
+			}
+		} else if alternatives, ok := s.router.(routing.AlternativeRouter); ok {
 			options, err := alternatives.Routes(ctx, points[i].Lat, points[i].Lng, points[i+1].Lat, points[i+1].Lng)
 			if err != nil {
 				slog.Warn("trip route planning failed", "err", err)

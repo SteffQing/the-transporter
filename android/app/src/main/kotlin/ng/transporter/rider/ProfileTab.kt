@@ -102,7 +102,7 @@ internal fun ProfileTab(
     if (co2Sheet && impact != null) Co2Sheet(impact) { co2Sheet = false }
 }
 
-/** A driver's own things: a problem with their account, the vehicles and the papers. */
+/** A driver's own things: a problem with their account, the vehicle (its papers are on its page) and the licence. */
 @Composable
 private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
     fun status(kind: Paper.Kind, otherwise: String) = s.papers?.firstOrNull { it.kind == kind }?.words(otherwise) ?: otherwise
@@ -119,16 +119,12 @@ private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
             )
         }
         GroupRow(
-            AppIcon.Car, "Your vehicles", line = s.vehicleLine.ifBlank { "Add the vehicle you drive" },
+            AppIcon.Car, "Your vehicle", line = vehicleRowLine(s.vehicleLine, s.papers?.firstOrNull { it.kind == Paper.Kind.VEHICLE }),
             onClick = { onOpenRoute(Routes.ACCOUNT_VEHICLE) },
         )
         GroupRow(
             AppIcon.SteeringWheel, "Driver's licence", line = status(Paper.Kind.LICENCE, "A clear photo"),
             onClick = { onOpenRoute(Routes.DRIVER_LICENCE) },
-        )
-        GroupRow(
-            AppIcon.Document, "Vehicle papers", line = status(Paper.Kind.VEHICLE, "Photos, insurance and ownership"),
-            onClick = { onOpenRoute(Routes.DRIVER_VEHICLE_PAPERS) },
         )
     }
 }
@@ -257,7 +253,7 @@ private fun IdCard(status: PaperStatus, onOpen: () -> Unit) {
     }
 }
 
-private fun Paper.words(toAdd: String): String = when (status) {
+internal fun Paper.words(toAdd: String): String = when (status) {
     PaperStatus.DONE -> "Approved"
     PaperStatus.CHECKING -> "Being checked"
     PaperStatus.FIX -> "Needs fixing"
@@ -277,4 +273,11 @@ private fun SectionBreak() {
         Box(Modifier.fillMaxWidth().height(TSpace.sm))
         Box(Modifier.fillMaxWidth().height(curve).background(TColor.background, RoundedCornerShape(topStart = curve, topEnd = curve)))
     }
+}
+
+/** The car, and its papers when they still need something. */
+internal fun vehicleRowLine(vehicleLine: String, papers: Paper?): String = when {
+    vehicleLine.isBlank() -> "Add the vehicle you drive"
+    papers == null || papers.status == PaperStatus.DONE -> vehicleLine
+    else -> "$vehicleLine. Papers: ${papers.words("to send").lowercase()}"
 }

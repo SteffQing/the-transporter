@@ -34,32 +34,30 @@ func TestADriverDoesNotFindOrBookTheirOwnTrip(t *testing.T) {
 	}
 }
 
-// Someone who has the trip's car on their own vehicle list can't book a seat
-// in it, even when another driver is at the wheel.
+// Someone whose own vehicle is the trip's car can't book a seat in it, even
+// when another driver is at the wheel.
 func TestNobodyBooksASeatInTheirOwnVehicle(t *testing.T) {
 	s, pool, _ := setup(t)
 	ctx := context.Background()
 	tripID, _ := dbtest.Trip(t, pool, "published", time.Now().Add(3*time.Hour))
+	// dbtest.Driver's car is KJA 482 XA, the same as the trip's.
 	owner := dbtest.User(t, pool, "Olu Owner")
 	dbtest.Driver(t, pool, owner)
-	// dbtest.Driver's car is KJA 482 XA, the same as the trip's; written another way.
-	if _, err := pool.Exec(ctx, `INSERT INTO vehicles (driver_id, vehicle_make, vehicle_model, plate_number, seats, vehicle_type)
-		VALUES ($1, 'Toyota', 'Corolla', 'KJA482XA', 4, 'car')`, owner); err != nil {
-		t.Fatal(err)
+	if _, err := pool.Exec(ctx, `UPDATE drivers SET plate_number = 'kja482xa' WHERE user_id = $1`, owner); err != nil {
+		t.Fatal(err) // the same plate, written another way
 	}
-	_, err := s.Request(ctx, owner, tripID, RequestInput{BoardM: 0, AlightM: 1000, Seats: 1})
-	if httpStatus(err) != http.StatusBadRequest {
+	if _, err := s.Request(ctx, owner, tripID, RequestInput{BoardM: 0, AlightM: 1000, Seats: 1}); httpStatus(err) != http.StatusBadRequest {
 		t.Fatalf("booking a seat in their own vehicle: %v", err)
 	}
 
-	// Someone with a different car books as usual.
+	// A driver with another car gets past that check. (dbtest.Trip has no
+	// route line, so the booking stops later with a 409; never the 400.)
 	other := dbtest.User(t, pool, "Oge Other")
 	dbtest.Driver(t, pool, other)
-	if _, err := pool.Exec(ctx, `INSERT INTO vehicles (driver_id, vehicle_make, vehicle_model, plate_number, seats, vehicle_type)
-		VALUES ($1, 'Kia', 'Rio', 'LAG 1 AA', 4, 'car')`, other); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE drivers SET plate_number = 'LAG 1 AA' WHERE user_id = $1`, other); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Request(ctx, other, tripID, RequestInput{BoardM: 0, AlightM: 1000, Seats: 1}); err != nil {
-		t.Fatalf("a driver with another car should be able to ride: %v", err)
+	if _, err := s.Request(ctx, other, tripID, RequestInput{BoardM: 0, AlightM: 1000, Seats: 1}); httpStatus(err) != http.StatusConflict {
+		t.Fatalf("a driver with another car should get past the own-vehicle check: %v", err)
 	}
 }

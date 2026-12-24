@@ -17,6 +17,7 @@ const checkStatus: Record<PersonDetail["checks"][number]["status"], [string, Ton
   submitted: ["Waiting for review", "wait"],
   approved: ["Approved", "good"],
   rejected: ["Rejected", "bad"],
+  withdrawn: ["Vehicle deleted", "plain"],
 };
 
 /** A route, with why it was called off under it. */

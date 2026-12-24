@@ -23,8 +23,10 @@ import (
 	"github.com/steffqing/the-transporter/backend/internal/drivers"
 	"github.com/steffqing/the-transporter/backend/internal/geo"
 	"github.com/steffqing/the-transporter/backend/internal/identity"
+	"github.com/steffqing/the-transporter/backend/internal/mapconfig"
 	"github.com/steffqing/the-transporter/backend/internal/money"
 	"github.com/steffqing/the-transporter/backend/internal/payment"
+	"github.com/steffqing/the-transporter/backend/internal/platform/breaker"
 	"github.com/steffqing/the-transporter/backend/internal/platform/db"
 	"github.com/steffqing/the-transporter/backend/internal/platform/files"
 	"github.com/steffqing/the-transporter/backend/internal/platform/httpx"
@@ -141,11 +143,26 @@ func run() error {
 	if strings.EqualFold(cfg.PlacesProvider, "photon") && strings.TrimSpace(cfg.GeocoderBaseURL) == "" {
 		return errors.New("PLACES_PROVIDER=photon requires GEOCODER_BASE_URL")
 	}
-	places := geo.NewProvider(cfg.PlacesProvider, cfg.PlacesAPIKey, cfg.ORSAPIKey, cfg.GeocoderBaseURL)
-	if strings.EqualFold(cfg.PlacesProvider, "google") && cfg.PlacesAPIKey == "" {
-		return errors.New("PLACES_PROVIDER=google requires GOOGLE_PLACES_API_KEY")
+	placesGoogle := strings.EqualFold(cfg.PlacesProvider, "google")
+	if !oneOf(cfg.PlacesFallback, "pelias", "openmap", "photon", "none") {
+		return errors.New("PLACES_FALLBACK must be pelias, photon or none")
 	}
+	places := geo.NewProvider(cfg.PlacesProvider, cfg.PlacesAPIKey, cfg.ORSAPIKey, cfg.GeocoderBaseURL)
 	geoSvc := geo.NewService(places, geo.NewOverpass(cfg.OverpassURL))
+	if placesGoogle {
+		// Google first; the open lookup answers while Google is down and when
+		// the app asks for open results (X-Map: open).
+		fallback := geo.NewProvider(cfg.PlacesFallback, "", cfg.ORSAPIKey, cfg.GeocoderBaseURL)
+		switch {
+		case places != nil:
+			geoSvc.SetFallback(fallback, breaker.New("google places", nil))
+		case fallback != nil:
+			slog.Warn("GOOGLE_PLACES_API_KEY is not set: place search uses the open lookup only")
+			geoSvc = geo.NewService(fallback, geo.NewOverpass(cfg.OverpassURL))
+		default:
+			return errors.New("PLACES_PROVIDER=google requires GOOGLE_PLACES_API_KEY")
+		}
+	}
 	if !strings.EqualFold(cfg.RoutingProvider, "google") && !strings.EqualFold(cfg.RoutingProvider, "ors") && !strings.EqualFold(cfg.RoutingProvider, "openrouteservice") && !strings.EqualFold(cfg.RoutingProvider, "osrm") {
 		return errors.New("ROUTING_PROVIDER must be google, ors or osrm")
 	}
@@ -153,8 +170,22 @@ func run() error {
 	if strings.EqualFold(cfg.RoutingProvider, "osrm") && cfg.RoutingBaseURL == "" {
 		return errors.New("ROUTING_PROVIDER=osrm requires ROUTING_BASE_URL")
 	}
-	if strings.EqualFold(cfg.RoutingProvider, "google") && cfg.RoutesAPIKey == "" {
-		return errors.New("ROUTING_PROVIDER=google requires GOOGLE_ROUTES_API_KEY")
+	if !oneOf(cfg.RoutingFallback, "ors", "openrouteservice", "osrm", "none") {
+		return errors.New("ROUTING_FALLBACK must be ors, osrm or none")
+	}
+	if strings.EqualFold(cfg.RoutingProvider, "google") {
+		// Google first; ORS (or OSRM) plans while Google is down and when the
+		// app asks for open results. Each route says which one planned it.
+		backup := routing.NewRouterWithProvider(cfg.RoutingFallback, "", cfg.ORSAPIKey, cfg.RoutingBaseURL, nil)
+		switch {
+		case router != nil:
+			router = routing.NewFallback(router, backup, breaker.New("google routes", nil))
+		case backup != nil:
+			slog.Warn("GOOGLE_ROUTES_API_KEY is not set: routes use the open provider only")
+			router = backup
+		default:
+			return errors.New("ROUTING_PROVIDER=google requires GOOGLE_ROUTES_API_KEY")
+		}
 	}
 	// Route providers snap selected coordinates to their own road network.
 	// The retired pickup-point feature no longer needs a separate Overpass snap.
@@ -224,12 +255,14 @@ func run() error {
 	mux.HandleFunc("GET /v1/support", func(w http.ResponseWriter, r *http.Request) {
 		_ = httpx.JSON(w, http.StatusOK, map[string]string{"email": cfg.SupportEmail, "whatsapp": cfg.SupportWhatsApp})
 	})
+	// Which map the app shows: Google while Google answers, the open map otherwise.
+	mapconfig.Routes(mux, geoSvc, routeSvc)
 	mux.Handle("GET /v1/ws", guards.User(http.HandlerFunc(hub.Serve)))
 	auth.NewHandler(authSvc, passkeys).Routes(mux, guards)
 	users.NewHandler(pool, photos, checks).Routes(mux, guards)
 	geo.NewHandler(geoSvc).Routes(mux, guards)
 	routing.NewHandler(routeSvc).Routes(mux, guards)
-	drivers.NewHandler(drivers.NewStore(pool)).Routes(mux, guards)
+	drivers.NewHandler(drivers.NewStore(pool), checks).Routes(mux, guards)
 	consent.NewHandler(consents).Routes(mux, guards)
 	verification.NewHandler(checks).Routes(mux, guards)
 	money.NewHandler(moneySvc).Routes(mux, guards)
@@ -271,4 +304,15 @@ func splitCSV(s string) []string {
 		}
 	}
 	return out
+}
+
+// oneOf reports whether v is one of the options, ignoring case and spaces.
+func oneOf(v string, options ...string) bool {
+	v = strings.TrimSpace(v)
+	for _, o := range options {
+		if strings.EqualFold(v, o) {
+			return true
+		}
+	}
+	return false
 }
