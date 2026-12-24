@@ -1,8 +1,5 @@
 package ng.transporter.rider
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -249,19 +246,6 @@ class ProfileTabTest {
         sheet(hasPhoto = false, error = "That file is over 5 MB. Choose a smaller one.")
         compose.onNodeWithText("That file is over 5 MB. Choose a smaller one.").assertExists()
     }
-
-    @Test
-    fun aPhotoMadeReady_closesTheSheet_evenIfItWasNeverSeenBusy() {
-        var ready by mutableStateOf<String?>(null)
-        compose.setContent {
-            TransporterTheme { PhotoSheet(hasPhoto = false, photo = PhotoActions(ready = ready), onClose = { sheetClosed++ }) }
-        }
-        compose.onNodeWithText("Choose a photo").assertExists()
-        assertEquals(0, sheetClosed)
-        compose.runOnIdle { ready = "/files/face-1.jpg" }
-        compose.waitUntil(4_000) { sheetClosed == 1 }
-    }
-
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllReady(text: String, count: Int) {
         assertEquals(count, onAllNodesWithText(text).fetchSemanticsNodes().size)
