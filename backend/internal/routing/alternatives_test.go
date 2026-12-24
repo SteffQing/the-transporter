@@ -47,7 +47,7 @@ func TestORSRoutesReturnsAlternatives(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	routes, err := (&ORS{BaseURL: srv.URL, APIKey: "test", Client: srv.Client()}).Routes(context.Background(), 7.8, 6.7, 9.6, 6.5)
+	routes, err := (&ORS{BaseURL: srv.URL, APIKey: "test", Client: srv.Client()}).Routes(context.Background(), 7.80, 6.74, 7.78, 6.72) // Lokoja to Ganaja, short
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,5 +102,55 @@ func TestRoutingServiceImplementsAlternativeRouter(t *testing.T) {
 	}
 	if len(got) != 2 || got[1].ID != RouteID(routes[1]) {
 		t.Fatalf("routes = %+v", got)
+	}
+}
+
+// ORS plans alternatives only up to about 100 km: Lokoja to Minna gets the
+// one route, without asking for alternatives.
+func TestORSLongTripAsksForOneRoute(t *testing.T) {
+	line := encodePolyline([]Point{{7.8, 6.7}, {9.6, 6.5}}, 5)
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(raw))
+		_, _ = fmt.Fprintf(w, `{"routes":[{"summary":{"distance":250000,"duration":12000},"geometry":%q}]}`, line)
+	}))
+	defer srv.Close()
+
+	routes, err := (&ORS{BaseURL: srv.URL, APIKey: "test", Client: srv.Client()}).Routes(context.Background(), 7.8, 6.7, 9.6, 6.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 1 || strings.Contains(bodies[0], "alternative_routes") {
+		t.Fatalf("requests = %q, want one without alternatives", bodies)
+	}
+	if len(routes) != 1 || routes[0].DistanceM != 250000 {
+		t.Fatalf("routes = %+v", routes)
+	}
+}
+
+// When ORS's own estimate is over its limit, the alternatives request is
+// refused; the one route is asked for instead of failing.
+func TestORSRefusedAlternativesFallBackToOneRoute(t *testing.T) {
+	line := encodePolyline([]Point{{7.80, 6.74}, {8.3, 6.6}}, 5)
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		calls++
+		if strings.Contains(string(raw), "alternative_routes") {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":2004,"message":"Request parameters exceed the server configuration limits. The approximated route distance must not be greater than 100000.0 meters for use with the alternative Routes algorithm."}}`)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"routes":[{"summary":{"distance":99000,"duration":5000},"geometry":%q}]}`, line)
+	}))
+	defer srv.Close()
+
+	routes, err := (&ORS{BaseURL: srv.URL, APIKey: "test", Client: srv.Client()}).Routes(context.Background(), 7.80, 6.74, 8.3, 6.6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || len(routes) != 1 || routes[0].DistanceM != 99000 {
+		t.Fatalf("calls = %d, routes = %+v", calls, routes)
 	}
 }

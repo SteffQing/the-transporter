@@ -33,8 +33,34 @@ type orsResponse struct {
 	} `json:"error"`
 }
 
-// Routes asks ORS for up to two distinct driving alternatives.
+// ORS's public servers only plan alternatives when the approximated route is
+// at most 100 km; longer trips get one route. The straight line is shorter
+// than the road, so a margin keeps us under their estimate.
+const orsAlternativesMaxM = 85_000
+
+// Routes asks ORS for up to two distinct driving alternatives, or for the one
+// route when the trip is too long for ORS's alternatives.
 func (o *ORS) Routes(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
+	if haversineM(fromLat, fromLng, toLat, toLng) > orsAlternativesMaxM {
+		return o.oneRoute(ctx, fromLat, fromLng, toLat, toLng)
+	}
+	routes, err := o.alternatives(ctx, fromLat, fromLng, toLat, toLng)
+	if err != nil && strings.Contains(err.Error(), "alternative Routes") {
+		// Their estimate of the road was over the limit after all.
+		return o.oneRoute(ctx, fromLat, fromLng, toLat, toLng)
+	}
+	return routes, err
+}
+
+func (o *ORS) oneRoute(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
+	r, err := o.Route(ctx, fromLat, fromLng, toLat, toLng)
+	if err != nil {
+		return nil, err
+	}
+	return []Route{r}, nil
+}
+
+func (o *ORS) alternatives(ctx context.Context, fromLat, fromLng, toLat, toLng float64) ([]Route, error) {
 	base := o.BaseURL
 	if base == "" {
 		base = ORSBaseURL
