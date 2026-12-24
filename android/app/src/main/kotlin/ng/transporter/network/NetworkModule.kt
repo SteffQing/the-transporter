@@ -41,6 +41,12 @@ object NetworkModule {
         DiskResponseCache(context, json, sessions)
 
     @Provides @Singleton
+    fun networkSignal(@ApplicationContext context: Context): NetworkSignal = AndroidNetworkSignal(context)
+
+    @Provides
+    fun wallClock(): WallClock = WallClock.Device
+
+    @Provides @Singleton
     fun okHttp(config: ApiConfig, auth: AuthHeaderInterceptor, mapHeader: MapHeaderInterceptor, refresher: TokenRefresher): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor(auth)

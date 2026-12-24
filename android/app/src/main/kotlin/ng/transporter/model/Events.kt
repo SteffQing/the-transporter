@@ -1,5 +1,7 @@
 package ng.transporter.model
 
+import java.time.Instant
+
 /** Events pushed over the WebSocket, already decoded. See docs/api.md. */
 sealed interface ServerEvent {
     data class Offer(val offer: TripOffer) : ServerEvent
@@ -13,4 +15,12 @@ sealed interface ServerEvent {
     /** There is something new behind the bell. */
     data object NotificationArrived : ServerEvent
     data class DriverLocation(val location: LatLng) : ServerEvent
+    /** trip.location: where the driver of a trip in progress is. [at] is the server's time; null from an older server. */
+    data class TripLocation(val tripId: String, val position: LatLng, val at: Instant?) : ServerEvent
+    /**
+     * Sent by [ng.transporter.network.RealtimeClient] itself, not the server: the socket is
+     * back after being down. Events missed meanwhile are not replayed, so anything that
+     * shows trips or bookings looks again over REST when it sees this.
+     */
+    data object Reconnected : ServerEvent
 }

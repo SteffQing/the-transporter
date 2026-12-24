@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -46,7 +48,6 @@ import ng.transporter.model.WithdrawResponse
 import ng.transporter.network.Impact
 import ng.transporter.network.NotificationsResponse
 import ng.transporter.network.SupportContacts
-import ng.transporter.network.ApiConfig
 import ng.transporter.network.ApplyBody
 import ng.transporter.network.BankAccountBody
 import ng.transporter.network.BoardBody
@@ -68,6 +69,8 @@ import ng.transporter.network.PasskeysResponse
 import ng.transporter.network.PointsResponse
 import ng.transporter.network.PublishTripBody
 import ng.transporter.network.RealtimeClient
+import ng.transporter.network.Backoff
+import ng.transporter.network.NetworkSignal
 import ng.transporter.network.RefreshBody
 import ng.transporter.network.RequestTripBody
 import ng.transporter.network.SessionState
@@ -81,7 +84,6 @@ import ng.transporter.network.VerifyBody
 import ng.transporter.rider.CurrentPlaceCache
 import retrofit2.Response
 import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import okhttp3.RequestBody
 
@@ -215,19 +217,28 @@ class InMemorySessionStore(initial: Session? = null) : SessionStore {
     override suspend fun clear() { _session.value = null }
 }
 
-/** RealtimeClient with a test-controlled event stream. Nothing ever connects. */
+/** RealtimeClient with a test-controlled event stream and connection. Nothing ever connects. */
 class FakeRealtime(sessions: SessionStore) : RealtimeClient(
-    client = OkHttpClient(),
-    config = object : ApiConfig {
-        override val baseUrl = "http://localhost/"
-        override val debug = false
-    },
     sessions = sessions,
     json = testJson(),
+    opener = { _, _ -> error("FakeRealtime never connects") },
+    network = NetworkSignal.None,
+    backoff = Backoff(),
+    context = Dispatchers.Unconfined,
+    clock = { 0L },
 ) {
     private val flow = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 32)
     override val events: SharedFlow<ServerEvent> = flow
+    private val link = MutableStateFlow(true)
+    override val connected: StateFlow<Boolean> = link
     fun emit(event: ServerEvent) { flow.tryEmit(event) }
+
+    /** The socket dropped (false) or came back (true). Coming back also says [ServerEvent.Reconnected], as the real one does. */
+    fun setConnected(up: Boolean) {
+        val was = link.value
+        link.value = up
+        if (up && !was) emit(ServerEvent.Reconnected)
+    }
 }
 
 /** Intro-seen flag without SharedPreferences. */
@@ -297,6 +308,7 @@ class FakeTransporterApi : TransporterApi {
     var onDriverTrips: suspend () -> DriverTripsResponse = { DriverTripsResponse() }
     var onDriverTripBookings: suspend (String) -> DriverBookingRequestsResponse = { DriverBookingRequestsResponse() }
     var onTripDetail: suspend (String, Int, Int) -> TripDetail = { id, _, _ -> TripDetail(id = id) }
+    var onLiveTrip: suspend (String) -> TripDetail = { id -> TripDetail(id = id) }
     var onBook: suspend (String, BookBody) -> PassengerBooking = { trip, _ -> PassengerBooking(id = "b1", tripId = trip, status = "pending") }
     var onBooking: suspend (String) -> PassengerBooking = { PassengerBooking(id = it, status = "pending", tripStatus = "published") }
     var onPayBooking: suspend (String) -> PayResponse = { PayResponse(PayTo("0123456789", "Transporter", "Kuda Bank", 1_500_000)) }
@@ -381,6 +393,7 @@ class FakeTransporterApi : TransporterApi {
     }
     override suspend fun reportNoShow(id: String): JsonObject { onReportNoShow(id); return JsonObject(emptyMap()) }
     override suspend fun tripDetail(id: String, boardM: Int, alightM: Int): TripDetail = onTripDetail(id, boardM, alightM)
+    override suspend fun liveTrip(id: String): TripDetail = onLiveTrip(id)
     override suspend fun book(tripId: String, body: BookBody): PassengerBooking = onBook(tripId, body)
     override suspend fun booking(id: String): PassengerBooking = onBooking(id)
     override suspend fun payBooking(id: String): PayResponse = onPayBooking(id)

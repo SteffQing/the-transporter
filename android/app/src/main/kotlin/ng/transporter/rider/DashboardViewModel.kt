@@ -280,6 +280,7 @@ class DashboardViewModel @Inject constructor(
                 // A finished trip changes what they saved.
                 if (e is ServerEvent.PlannedTripChanged || e is ServerEvent.NotificationArrived) refreshImpact()
                 if (e is ServerEvent.NotificationArrived) refreshUnread()
+                if (e is ServerEvent.Reconnected) refreshAfterReconnect()
             }
         }
     }
@@ -354,6 +355,26 @@ class DashboardViewModel @Inject constructor(
             // Saved answers stay on screen; the error shows as a line above them, not instead of them.
             _state.update { it.copy(loading = false, error = e.userMessage()) }
         }
+    }
+
+    /**
+     * The connection was down, and events missed meanwhile are not sent again: bookings,
+     * the driver's trips and their riders are asked for again. Quietly, behind what is on
+     * screen (saved answers included): a failure keeps it, and the answers are saved for next time.
+     */
+    private fun refreshAfterReconnect() {
+        // Nothing on screen yet: the first load failed (opened offline) or is still on its way.
+        if (_state.value.role.isEmpty()) {
+            if (!_state.value.loading) load()
+            return
+        }
+        quietly {
+            val bookings = fresh(Saved.BOOKINGS, BookingsResponse.serializer()) { api.bookings() }.bookings
+            _state.update { it.copy(bookings = bookings) }
+        }
+        if (_state.value.isDriver) viewModelScope.launch { refreshDriver() }
+        refreshUnread()
+        refreshImpact()
     }
 
     /** The CO₂ saved, worked out by the server from completed rides. A failure keeps the last number. */

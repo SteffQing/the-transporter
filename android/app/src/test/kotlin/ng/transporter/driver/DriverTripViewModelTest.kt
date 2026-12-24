@@ -223,4 +223,19 @@ class DriverTripViewModelTest {
         runCurrent()
         assertEquals(3, vm.state.value.waiting.size)
     }
+
+    @Test
+    fun comingBackAfterADrop_looksAgain() = runTest(dispatcher) {
+        val vm = vm()
+        assertTrue(vm.state.value.connected)
+        realtime.setConnected(false)
+        runCurrent()
+        assertFalse("riders can't see the driver while the socket is down", vm.state.value.connected)
+        // Someone cancelled while the socket was down; that event is never sent again.
+        change("b2") { it.copy(status = "cancelled") }
+        realtime.setConnected(true)
+        runCurrent()
+        assertTrue(vm.state.value.connected)
+        assertEquals(listOf("b1"), vm.state.value.waiting.map { it.id })
+    }
 }

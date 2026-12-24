@@ -43,6 +43,8 @@ data class DriverTripState(
     val notice: String? = null,
     /** The road from the driver to the next stop. */
     val leg: List<LatLng> = emptyList(),
+    /** The live connection is up. While it is down, riders can't see where the driver is. */
+    val connected: Boolean = true,
 ) {
     private val byPickup: List<DriverBookingRequest> get() = bookings.sortedBy { it.board.at }
 
@@ -79,8 +81,14 @@ class DriverTripViewModel @Inject constructor(
     init {
         load()
         viewModelScope.launch {
-            // A rider paid or cancelled, or the trip was ended for the driver.
-            realtime.events.collect { e -> if (e is ServerEvent.PlannedTripChanged && e.tripId == tripId) refresh() }
+            // A rider paid or cancelled, or the trip was ended for the driver. After a dropped
+            // connection anything may have changed, and those events are not sent again.
+            realtime.events.collect { e ->
+                if ((e is ServerEvent.PlannedTripChanged && e.tripId == tripId) || e is ServerEvent.Reconnected) refresh()
+            }
+        }
+        viewModelScope.launch {
+            realtime.connected.collect { up -> _state.update { it.copy(connected = up) } }
         }
     }
 

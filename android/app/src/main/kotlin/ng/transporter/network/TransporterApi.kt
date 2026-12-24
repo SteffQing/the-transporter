@@ -113,6 +113,8 @@ interface TransporterApi {
     // One stretch of a published trip: metres along its road, from a search result.
     @GET("v1/trips/{id}")
     suspend fun tripDetail(@Path("id") id: String, @Query("board_m") boardM: Int, @Query("alight_m") alightM: Int): TripDetail
+    // The whole trip, without a stretch: the live location while it is in progress.
+    @GET("v1/trips/{id}") suspend fun liveTrip(@Path("id") id: String): TripDetail
     @POST("v1/trips/{id}/bookings") suspend fun book(@Path("id") tripId: String, @Body body: BookBody): PassengerBooking
     @POST("v1/bookings/{id}/rating") suspend fun rate(@Path("id") bookingId: String, @Body body: RateBody): JsonObject
     // 204s: Retrofit needs Response<Unit> to accept an empty body.

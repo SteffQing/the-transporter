@@ -7,6 +7,7 @@ import ng.transporter.model.TripStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.Instant
 
 class RealtimeParsingTest {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
@@ -15,6 +16,18 @@ class RealtimeParsingTest {
     fun parsesDriverLocation() {
         val e = parseServerEvent("""{"type":"driver.location","data":{"lat":7.8,"lng":6.74}}""", json)
         assertEquals(ServerEvent.DriverLocation(LatLng(7.8, 6.74)), e)
+    }
+
+    @Test
+    fun parsesTripLocation_withWhenItWasTaken() {
+        val e = parseServerEvent("""{"type":"trip.location","data":{"trip_id":"t1","lat":7.8,"lng":6.74,"at":"2026-12-25T10:00:00.123456789Z"}}""", json)
+        assertEquals(ServerEvent.TripLocation("t1", LatLng(7.8, 6.74), Instant.parse("2026-12-25T10:00:00.123456789Z")), e)
+    }
+
+    @Test
+    fun parsesTripLocation_fromAnOlderServer_withoutATime() {
+        val e = parseServerEvent("""{"type":"trip.location","data":{"trip_id":"t1","lat":7.8,"lng":6.74}}""", json)
+        assertEquals(ServerEvent.TripLocation("t1", LatLng(7.8, 6.74), null), e)
     }
 
     @Test
