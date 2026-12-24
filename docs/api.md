@@ -246,8 +246,10 @@ Server -> app events, all shaped `{type, data}`:
 | `withdrawal.sent` / `withdrawal.sent_back` | whoever withdrew | `{}`: read `/v1/me/transfers` |
 | `trip.started` / `trip.completed` | confirmed passengers (completed: boarded ones; the driver too when the system completed it) | `{trip_id}` |
 | `trip.cancelled` | passengers with bookings; the driver too when support or the system cancelled | `{trip_id, reason}`. Also sent to a paid passenger who wasn't picked up when the trip completes (reason `not picked up`) |
-| `trip.location` | confirmed passengers | `{trip_id, lat, lng}` |
+| `trip.location` | confirmed passengers | `{trip_id, lat, lng, at}`: `at` is when the server got the position (RFC 3339). `GET /v1/trips/{id}` gives the latest one as `location` with the same fields |
 
 App -> server (drivers only): `{"type": "location", "lat": 7.80, "lng": 6.74}` every ~5 seconds while a trip is in progress.
 
 If the socket drops, reconnect and re-fetch the trip over REST. Events are not replayed.
+A 401 on the handshake means the access token ran out: refresh it and connect again.
+No `trip.location` for a while means the driver's phone went quiet: show the position as old, not live.

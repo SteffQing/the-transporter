@@ -107,7 +107,9 @@ func (s *Service) DriverLocation(ctx context.Context, driverID string, lat, lng 
 	lt.lastLoc = loc
 	riders := lt.riders
 	t.mu.Unlock()
+	// "at" says when the server had this position, so apps can tell a live
+	// position from one that stopped updating.
 	for _, r := range riders {
-		s.notify.Send(r, "trip.location", map[string]any{"trip_id": lt.tripID, "lat": lat, "lng": lng})
+		s.notify.Send(r, "trip.location", map[string]any{"trip_id": lt.tripID, "lat": lat, "lng": lng, "at": loc.At.UTC()})
 	}
 }
