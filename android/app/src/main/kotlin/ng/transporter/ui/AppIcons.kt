@@ -19,7 +19,7 @@ enum class AppIcon(@DrawableRes val res: Int) {
     Profile(R.drawable.ic_smiley), ProfileFill(R.drawable.ic_smiley_fill),
     Search(R.drawable.ic_search), Swap(R.drawable.ic_swap), Megaphone(R.drawable.ic_megaphone),
     ChevronLeft(R.drawable.ic_caret_left), ChevronRight(R.drawable.ic_caret_right), Back(R.drawable.ic_arrow_left),
-    Car(R.drawable.ic_car), Clock(R.drawable.ic_clock), Pin(R.drawable.ic_map_pin),
+    Car(R.drawable.ic_car), Clock(R.drawable.ic_clock), Info(R.drawable.ic_info), Pin(R.drawable.ic_map_pin),
     Plus(R.drawable.ic_plus), Minus(R.drawable.ic_minus), Close(R.drawable.ic_close), Check(R.drawable.ic_check),
     CheckCircle(R.drawable.ic_check_circle), Star(R.drawable.ic_star), Lightning(R.drawable.ic_lightning),
     Verified(R.drawable.ic_seal_check), SteeringWheel(R.drawable.ic_steering_wheel),

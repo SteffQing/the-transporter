@@ -274,6 +274,8 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 		return Trip{}, httpx.BadRequest("you can publish trips up to 30 days ahead")
 	case len(in.Notes) > 300:
 		return Trip{}, httpx.BadRequest("notes can be at most 300 characters")
+	case !inDepartureHours(in.DepartureAt):
+		return Trip{}, httpx.BadRequest(departureHoursMessage)
 	case approval != ApprovalManual && approval != ApprovalAuto:
 		return Trip{}, httpx.BadRequest("approval must be manual or auto")
 	case in.ContributionKobo <= 0:
@@ -299,6 +301,9 @@ func (s *Service) Publish(ctx context.Context, driverID string, in PublishInput)
 	}
 	route, minutes, err := s.planRoute(ctx, []LatLng{{from.Lat, from.Lng}, {to.Lat, to.Lng}}, in.RouteIndex, in.RouteID)
 	if err != nil {
+		return Trip{}, err
+	}
+	if err := lateDepartureFits(in.DepartureAt, minutes); err != nil {
 		return Trip{}, err
 	}
 	total := int(math.Round(route.total))
@@ -1116,4 +1121,33 @@ func (s *Service) isAdmin(ctx context.Context, userID string) bool {
 		return false
 	}
 	return yes
+}
+
+// Trips leave in daylight: from 6 AM to 6 PM Lagos time. 6 PM itself is only
+// for a drive of at most 2 hours, so nobody is on the road long after dark.
+const (
+	firstDepartureMin = 6 * 60
+	lastDepartureMin  = 18 * 60
+	lateDriveMaxMin   = 120
+)
+
+const departureHoursMessage = "trips leave between 6 AM and 6 PM"
+
+func departureMinute(t time.Time) int {
+	l := t.In(lagos)
+	return l.Hour()*60 + l.Minute()
+}
+
+// inDepartureHours: 6:00 to 18:00 Lagos time, inclusive.
+func inDepartureHours(t time.Time) bool {
+	m := departureMinute(t)
+	return m >= firstDepartureMin && m <= lastDepartureMin && t.In(lagos).Second() == 0
+}
+
+// lateDepartureFits refuses a 6 PM departure for a drive longer than 2 hours.
+func lateDepartureFits(t time.Time, driveMinutes int) error {
+	if departureMinute(t) == lastDepartureMin && driveMinutes > lateDriveMaxMin {
+		return httpx.BadRequest("6 PM is only for drives of up to 2 hours; leave by 5:59 PM")
+	}
+	return nil
 }

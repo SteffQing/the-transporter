@@ -186,4 +186,75 @@ class DriverPublishViewModelTest {
 
         assertEquals("No connection. Check your internet and try again.", vm.state.value.error)
     }
+
+    @Test
+    fun theDayAndSeats_comeFromHome_andCantBeChanged() = runTest(dispatcher) {
+        val vm = DriverPublishViewModel(
+            SavedStateHandle(
+                mapOf(
+                    "from" to "Jabi Park", "fromLat" to "9.07", "fromLng" to "7.42",
+                    "to" to "Lokoja", "toLat" to "7.8", "toLng" to "6.74",
+                    "date" to "2027-01-04", "seats" to 3,
+                ),
+            ),
+            api,
+        ).also { runCurrent() }
+        assertEquals("2027-01-04", vm.state.value.date)
+        assertEquals("3", vm.state.value.seats)
+    }
+
+    @Test
+    fun setTime_keepsAValidClockTime_only() = runTest(dispatcher) {
+        val vm = vm()
+        vm.setTime(14, 5)
+        assertEquals("14:05", vm.state.value.time)
+        vm.setTime(25, 0)
+        assertEquals("14:05", vm.state.value.time)
+    }
+
+    @Test
+    fun aNightTime_cantBePublished_andSaysWhy() = runTest(dispatcher) {
+        val vm = vm()
+        vm.updateContribution("5000")
+        vm.setTime(20, 0)
+        assertEquals("Trips leave between 6 AM and 6 PM.", vm.state.value.timeProblem)
+        assertFalse(vm.state.value.canPublish)
+        vm.publish()
+        runCurrent()
+        assertNull(published)
+        assertEquals("Trips leave between 6 AM and 6 PM.", vm.state.value.error)
+        vm.setTime(9, 30)
+        assertTrue(vm.state.value.canPublish)
+    }
+
+    @Test
+    fun sixPm_isOnlyForADriveOfUpToTwoHours() = runTest(dispatcher) {
+        val vm = vm()
+        vm.updateContribution("5000")
+        vm.setTime(18, 0)
+        assertNull(vm.state.value.timeProblem) // route 1 is 1h 40m
+        vm.selectRoute(1) // 2h exactly
+        assertNull(vm.state.value.timeProblem)
+        api.onRouteAlternatives = { _, _, _, _ -> RouteAlternativesResponse(listOf(RouteResponse(id = "long", provider = "google", distanceM = 300_000, durationS = 7_201))) }
+        val longVm = vm()
+        longVm.setTime(18, 0)
+        assertEquals("6 PM is only for drives of up to 2 hours. Leave by 5:59 PM.", longVm.state.value.timeProblem)
+        longVm.setTime(17, 59)
+        assertNull(longVm.state.value.timeProblem)
+    }
+
+    @Test
+    fun departureTimeProblem_rules() {
+        val now = java.time.ZonedDateTime.of(2027, 1, 4, 10, 0, 0, 0, LAGOS)
+        fun problem(date: String, time: String, drive: Int? = 3_600) = departureTimeProblem(date, time, drive, now)
+        assertEquals("Trips leave between 6 AM and 6 PM.", problem("2027-01-05", "05:59"))
+        assertNull(problem("2027-01-05", "06:00"))
+        assertNull(problem("2027-01-05", "18:00"))
+        assertEquals("Trips leave between 6 AM and 6 PM.", problem("2027-01-05", "18:01"))
+        assertNotNull(problem("2027-01-05", "18:00", drive = 3 * 3_600))
+        assertNull(problem("2027-01-05", "18:00", drive = null)) // no route yet: the server still checks
+        assertEquals("Leave at least 30 minutes from now.", problem("2027-01-04", "10:15"))
+        assertNull(problem("2027-01-04", "10:30"))
+        assertEquals("Pick a departure time.", problem("2027-01-05", "nine"))
+    }
 }

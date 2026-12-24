@@ -498,7 +498,7 @@ func TestPublishPlansTheRouteAndBooksAlongIt(t *testing.T) {
 	from := Place{Name: "Kabba", City: "Kabba", Lat: 7.8287, Lng: 6.0731}
 	to := Place{Name: "Minna", City: "Minna", Lat: 9.6139, Lng: 6.5569}
 	midLat, midLng := (from.Lat+to.Lat)/2+0.005, (from.Lng+to.Lng)/2
-	dep := time.Now().Add(3 * time.Hour).Truncate(time.Second)
+	dep := daytime()
 	trip, err := s.Publish(ctx, driver, PublishInput{
 		From: from, To: to, DepartureAt: dep, Seats: 4, ContributionKobo: 800000, Approval: ApprovalAuto,
 	})

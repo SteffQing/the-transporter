@@ -75,7 +75,7 @@ func validPublish() PublishInput {
 	return PublishInput{
 		From:             Place{Name: "Jabi Park", Area: "Jabi", City: "Abuja", Lat: 9.0765, Lng: 7.3986},
 		To:               Place{Name: "Lokoja Main Market", Area: "Old Market", City: "Lokoja", Lat: 7.8023, Lng: 6.7429},
-		DepartureAt:      time.Now().Add(2 * time.Hour),
+		DepartureAt:      daytime(),
 		Seats:            2,
 		ContributionKobo: 100000,
 	}
@@ -191,4 +191,56 @@ func TestHaversineM(t *testing.T) {
 	if d := haversineM(7.8, 6.7, 7.8, 6.7); d != 0 {
 		t.Fatalf("same point distance = %v, want 0", d)
 	}
+}
+
+// daytime is tomorrow at 9 AM in Lagos: always a time a trip may leave.
+func daytime() time.Time {
+	d := time.Now().In(lagos).AddDate(0, 0, 1)
+	return time.Date(d.Year(), d.Month(), d.Day(), 9, 0, 0, 0, lagos)
+}
+
+func TestTripsLeaveBetween6AMAnd6PM(t *testing.T) {
+	at := func(h, m int) time.Time {
+		d := daytime()
+		return time.Date(d.Year(), d.Month(), d.Day(), h, m, 0, 0, lagos)
+	}
+	for _, c := range []struct {
+		h, m int
+		ok   bool
+	}{{5, 59, false}, {6, 0, true}, {12, 30, true}, {17, 59, true}, {18, 0, true}, {18, 1, false}, {23, 0, false}, {0, 0, false}} {
+		if got := inDepartureHours(at(c.h, c.m)); got != c.ok {
+			t.Errorf("%02d:%02d allowed = %v, want %v", c.h, c.m, got, c.ok)
+		}
+	}
+	// The same 6 AM written in UTC is still 6 AM in Lagos.
+	if !inDepartureHours(at(6, 0).UTC()) {
+		t.Error("6 AM Lagos given in UTC should be allowed")
+	}
+	if lateDepartureFits(at(18, 0), 120) != nil {
+		t.Error("6 PM with a 2 hour drive should be allowed")
+	}
+	if httpStatus(lateDepartureFits(at(18, 0), 121)) != http.StatusBadRequest {
+		t.Error("6 PM with a drive over 2 hours should be refused")
+	}
+	if lateDepartureFits(at(17, 59), 600) != nil {
+		t.Error("5:59 PM with a long drive should be allowed")
+	}
+}
+
+func TestPublishKeepsToDaylightHours(t *testing.T) {
+	ctx := context.Background()
+	d := daytime()
+	at := func(h int) time.Time { return time.Date(d.Year(), d.Month(), d.Day(), h, 0, 0, 0, lagos) }
+
+	in := validPublish()
+	in.DepartureAt = at(21)
+	_, err := validationService().Publish(ctx, "driver-1", in)
+	wantBadRequest(t, err, "a 9 PM departure")
+
+	// 6 PM with a 3 hour drive is refused (allowed 6 PM drives are in TestTripsLeaveBetween6AMAnd6PM).
+	in.DepartureAt = at(18)
+	long := NewService(Config{Rates: pricing.Rates{MaxKoboPerKm: 15000}}, nil, nil, nil, openGate{},
+		stubRouter{distanceM: 10000, durationS: 3 * 3600})
+	_, err = long.Publish(ctx, "driver-1", in)
+	wantBadRequest(t, err, "6 PM with a 3 hour drive")
 }

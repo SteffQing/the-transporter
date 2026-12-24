@@ -29,8 +29,10 @@ data class DriverPublishState(
     val loadingRoutes: Boolean = true,
     val publishing: Boolean = false,
     val maxSeats: Int = 0,
-    val date: String = LocalDate.now().plusDays(1).toString(),
+    /** Picked on Home; fixed here. */
+    val date: String = LocalDate.now(LAGOS).plusDays(1).toString(),
     val time: String = "08:00",
+    /** Picked on Home; fixed here. */
     val seats: String = "1",
     val contributionNaira: String = "",
     val notes: String = "",
@@ -39,11 +41,13 @@ data class DriverPublishState(
     val publishedTrip: DriverPublishedTrip? = null,
 ) {
     val selectedRoute: RouteResponse? get() = routes.getOrNull(selectedRouteIndex)
+    /** Why the departure time can't be used, or null. The server checks the same. */
+    val timeProblem: String? get() = departureTimeProblem(date, time, selectedRoute?.durationS)
     val canPublish: Boolean get() {
         val count = seats.toIntOrNull()
         val contribution = contributionNaira.toLongOrNull()
         return selectedRoute != null && maxSeats > 0 && count != null &&
-            count in 1..maxSeats && contribution != null && contribution > 0
+            count in 1..maxSeats && contribution != null && contribution > 0 && timeProblem == null
     }
 }
 
@@ -97,9 +101,10 @@ class DriverPublishViewModel @Inject constructor(
         _state.update { it.copy(selectedRouteIndex = index, error = null) }
     }
 
-    fun updateDate(value: String) = _state.update { it.copy(date = value) }
-    fun updateTime(value: String) = _state.update { it.copy(time = value) }
-    fun updateSeats(value: String) = _state.update { it.copy(seats = value.filter { it.isDigit() }.take(2)) }
+    fun setTime(hour: Int, minute: Int) {
+        if (hour !in 0..23 || minute !in 0..59) return
+        _state.update { it.copy(time = "%02d:%02d".format(hour, minute), error = null) }
+    }
     fun updateContribution(value: String) = _state.update { it.copy(contributionNaira = value.filter { it.isDigit() }.take(8)) }
     fun updateNotes(value: String) = _state.update { it.copy(notes = value.take(300)) }
     fun updateApproval(value: String) = _state.update { it.copy(approval = value) }
@@ -113,11 +118,12 @@ class DriverPublishViewModel @Inject constructor(
         val route = s.selectedRoute ?: return@launch
         val departure = runCatching {
             LocalDate.parse(s.date).atTime(LocalTime.parse(s.time))
-                .atZone(ZoneId.systemDefault()).toOffsetDateTime().toString()
+                .atZone(LAGOS).toOffsetDateTime().toString()
         }.getOrElse {
             _state.update { it.copy(error = "Enter a valid departure date (YYYY-MM-DD) and time (HH:MM).") }
             return@launch
         }
+        s.timeProblem?.let { problem -> _state.update { it.copy(error = problem) }; return@launch }
         val seats = s.seats.toIntOrNull()
         val contribution = s.contributionNaira.toLongOrNull()
         if (seats == null || seats !in 1..s.maxSeats || contribution == null || contribution <= 0) {
@@ -156,3 +162,34 @@ class DriverPublishViewModel @Inject constructor(
 
 /** The error code the server answers a publish with when the road was drawn by another map service. */
 private const val ROUTE_PROVIDER_CHANGED = "route_provider_changed"
+
+/** Trips run on Lagos time, as the server does. */
+internal val LAGOS: ZoneId = ZoneId.of("Africa/Lagos")
+
+internal val FIRST_DEPARTURE: LocalTime = LocalTime.of(6, 0)
+internal val LAST_DEPARTURE: LocalTime = LocalTime.of(18, 0)
+/** 6 PM is only for a drive of up to two hours. */
+internal const val LATE_DRIVE_MAX_S = 2 * 60 * 60
+/** The server wants a departure at least this far ahead. */
+internal const val MIN_LEAD_MINUTES = 30L
+
+/**
+ * Why [date] at [time] can't be a departure, in words for the driver, or null.
+ * Trips leave from 6 AM to 6 PM; 6 PM only when the drive is two hours or
+ * less; and at least 30 minutes from now.
+ */
+internal fun departureTimeProblem(
+    date: String,
+    time: String,
+    driveS: Int?,
+    now: java.time.ZonedDateTime = java.time.ZonedDateTime.now(LAGOS),
+): String? {
+    val t = runCatching { LocalTime.parse(time) }.getOrNull() ?: return "Pick a departure time."
+    val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return "Pick the day on Home first."
+    return when {
+        t.isBefore(FIRST_DEPARTURE) || t.isAfter(LAST_DEPARTURE) -> "Trips leave between 6 AM and 6 PM."
+        t == LAST_DEPARTURE && driveS != null && driveS > LATE_DRIVE_MAX_S -> "6 PM is only for drives of up to 2 hours. Leave by 5:59 PM."
+        d.atTime(t).atZone(LAGOS).isBefore(now.plusMinutes(MIN_LEAD_MINUTES)) -> "Leave at least 30 minutes from now."
+        else -> null
+    }
+}

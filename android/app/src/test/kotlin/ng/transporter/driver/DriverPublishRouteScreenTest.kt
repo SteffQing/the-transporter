@@ -1,6 +1,8 @@
 package ng.transporter.driver
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -170,5 +172,56 @@ class DriverPublishRouteScreenTest {
         vm.updateContribution("5000")
         tap("Publish journey")
         waitForText("Pick a later time.")
+    }
+
+    @Test
+    fun theDayAndSeats_areShownButNotEditable_andTheTimeOpensAClock() {
+        render()
+        waitForText("1h 40m · Route 1")
+        compose.onNodeWithText("Leaving").performScrollTo().assertExists()
+        compose.onNodeWithText(dayLabel(vm.state.value.date)).assertExists()
+        compose.onNodeWithText("Seats").assertExists()
+        compose.onNodeWithText("Departure date").assertDoesNotExist()
+        compose.onNodeWithText("8:00 AM").performScrollTo().assertExists()
+        compose.onNodeWithText("Between 6 AM and 6 PM").assertExists()
+
+        tap("8:00 AM")
+        waitForText("Set time")
+        // Typing the time is there when the clock is awkward.
+        compose.onNodeWithText("Type the time").performClick()
+        waitForText("Use the clock")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Set time").assertDoesNotExist()
+    }
+
+    @Test
+    fun aTimeOutsideTheHours_isFlagged_andPublishIsOff() {
+        render()
+        waitForText("1h 40m · Route 1")
+        compose.runOnIdle { vm.updateContribution("5000"); vm.setTime(19, 30) }
+        waitForText("Trips leave between 6 AM and 6 PM.")
+        compose.onNodeWithText("7:30 PM").performScrollTo().assertExists()
+        compose.onNodeWithText("Publish journey").performScrollTo().assertIsNotEnabled()
+        compose.runOnIdle { vm.setTime(7, 15) }
+        compose.onNodeWithText("Publish journey").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun passengerRequests_areTwoLines_withAnExplanation() {
+        render()
+        waitForText("1h 40m · Route 1")
+        tap("Auto-approve")
+        assertEquals("auto", vm.state.value.approval)
+        tap("Approve each request")
+        assertEquals("manual", vm.state.value.approval)
+        compose.onNodeWithContentDescription("What these mean").performScrollTo().performClick()
+        waitForText(APPROVAL_HELP)
+    }
+
+    @Test
+    fun theWordsForTheDayAndTime() {
+        assertEquals("Monday 4 January", dayLabel("2027-01-04"))
+        assertEquals("8:00 AM", timeLabel("08:00"))
+        assertEquals("6:00 PM", timeLabel("18:00"))
     }
 }
