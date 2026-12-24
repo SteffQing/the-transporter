@@ -191,8 +191,8 @@ func TestPeopleAndMoneyGoAllTheWayBack(t *testing.T) {
 	ada := s.person("Ada Admin", "admin")
 	s.exec(`INSERT INTO users (email, full_name, created_at) SELECT 'p' || n || '@example.com', 'Person ' || n, now() - (n / 50) * interval '1 day' FROM generate_series(1, 120) n`)
 	s.exec(`INSERT INTO drivers (user_id, vehicle_make, vehicle_model, vehicle_color, plate_number, seats, created_at)
-		SELECT id, 'Toyota', 'Corolla', 'Red', 'ABC ' || right(full_name, 2), 4, created_at FROM users WHERE role = 'rider'`)
-	s.exec(`INSERT INTO transfers (kind, user_id, amount_kobo, reference, status, created_at) SELECT 'refund', id, 500, 'r' || id, 'ready', created_at FROM users WHERE role = 'rider'`)
+		SELECT id, 'Toyota', 'Corolla', 'Red', 'ABC ' || right(full_name, 2), 4, created_at FROM users WHERE role = 'rider' AND admin_role IS NULL`)
+	s.exec(`INSERT INTO transfers (kind, user_id, amount_kobo, reference, status, created_at) SELECT 'refund', id, 500, 'r' || id, 'ready', created_at FROM users WHERE role = 'rider' AND admin_role IS NULL`)
 
 	type page struct {
 		Users, Movements []struct{ ID string }
