@@ -62,25 +62,40 @@ func TestDecodePolyline(t *testing.T) {
 	}
 }
 
-func TestDownsampleKeepsEnds(t *testing.T) {
-	pts := make([]Point, 1000)
-	for i := range pts {
-		pts[i] = Point{Lat: float64(i), Lng: float64(i)}
+// A long road is kept by its shape: every bend stays, straight stretches
+// lose their middle points, and the line never strays more than the
+// tolerance from the road.
+func TestDownsampleKeepsTheBends(t *testing.T) {
+	// 300 km north with a 2 km kink every 10 km, one point every 50 m.
+	var road []Point
+	for i := 0; i <= 6000; i++ {
+		lat := 7.6 + float64(i)*0.00045
+		lng := 6.2
+		if (i/100)%2 == 1 {
+			lng += 0.018 * math.Sin(float64(i%100)/100*math.Pi)
+		}
+		road = append(road, Point{lat, lng})
 	}
-	got := downsample(pts, 250)
-	if len(got) != 250 {
-		t.Fatalf("len = %d, want 250", len(got))
+	got := downsample(road, maxGeometryPoints)
+	if got[0] != road[0] || got[len(got)-1] != road[len(road)-1] {
+		t.Fatal("ends changed")
 	}
-	if got[0] != pts[0] || got[len(got)-1] != pts[len(pts)-1] {
-		t.Fatalf("ends changed: %v .. %v", got[0], got[len(got)-1])
+	if len(got) >= len(road)/2 || len(got) > maxGeometryPoints {
+		t.Fatalf("kept %d of %d points", len(got), len(road))
 	}
-	for i := 1; i < len(got); i++ {
-		if got[i].Lat <= got[i-1].Lat {
-			t.Fatalf("points out of order at %d: %v then %v", i, got[i-1], got[i])
+	for _, p := range road {
+		if d := distanceToLineM(p, got); d > simplifyToleranceM+0.5 {
+			t.Fatalf("the line strays %.1f m from the road at %+v", d, p)
 		}
 	}
-	if short := downsample(pts[:10], 250); len(short) != 10 {
-		t.Fatalf("short route len = %d, want unchanged 10", len(short))
+	// A straight stretch keeps only its ends.
+	straight := []Point{{7.0, 6.0}, {7.1, 6.0}, {7.2, 6.0}, {7.3, 6.0}}
+	if s := downsample(straight, maxGeometryPoints); len(s) != 2 {
+		t.Fatalf("straight road kept %d points", len(s))
+	}
+	// Still capped when the road is too twisty for the tolerance alone.
+	if capped := downsample(road, 50); len(capped) != 50 || capped[49] != road[len(road)-1] {
+		t.Fatalf("capped to %d", len(capped))
 	}
 }
 

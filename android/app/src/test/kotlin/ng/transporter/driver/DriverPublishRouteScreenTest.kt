@@ -209,15 +209,15 @@ class DriverPublishRouteScreenTest {
     }
 
     @Test
-    fun passengerRequests_areTwoLines_withAnExplanation() {
+    fun passengerRequests_areTwoChoices_eachSayingWhatItMeans() {
         render()
         waitForText("1h 40m · Route 1")
         tap("Auto-approve")
         assertEquals("auto", vm.state.value.approval)
         tap("Approve each request")
         assertEquals("manual", vm.state.value.approval)
-        compose.onNodeWithContentDescription("What these mean").performScrollTo().performClick()
-        waitForText(APPROVAL_HELP)
+        compose.onNodeWithText("You see who asked, then accept or decline.").performScrollTo().assertExists()
+        compose.onNodeWithText("Anyone who books gets a seat straight away.").assertExists()
     }
 
     @Test

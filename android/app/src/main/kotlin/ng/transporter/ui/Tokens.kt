@@ -104,6 +104,9 @@ object TSpace {
 object TSize {
     val introIllustrationHeight = 300.dp
     val hairline = 1.dp
+    val routeLine = 6.dp
+    val routeCasing = 10.dp
+    val routeAlternative = 5.dp
     val outline = 2.dp
     val homeSheetOverlap = 34.dp
     val sceneBottom = 26.dp

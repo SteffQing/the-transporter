@@ -223,11 +223,16 @@ private fun MapLibreTransporterMap(
                         style.addSource(GeoJsonSource("me"))
                         style.addSource(GeoJsonSource("places"))
                         style.addLayer(LineLayer("alternative-routes-layer", "alternative-routes").withProperties(
-                            lineColor(TColor.textMuted.toArgb()), lineWidth(4f), lineOpacity(0.75f),
+                            lineColor(TColor.textMuted.toArgb()), lineWidth(TSize.routeAlternative.value), lineOpacity(0.6f),
+                            lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+                        ))
+                        // A light outline under the chosen route so it stands out from the roads.
+                        style.addLayer(LineLayer("route-casing-layer", "route").withProperties(
+                            lineColor(TColor.onPrimary.toArgb()), lineWidth(TSize.routeCasing.value), lineOpacity(0.95f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                         ))
                         style.addLayer(LineLayer("route-layer", "route").withProperties(
-                            lineColor((if (look.night) TColor.routeNight else TColor.primary).toArgb()), lineWidth(5f), lineOpacity(0.95f),
+                            lineColor((if (look.night) TColor.routeNight else TColor.primary).toArgb()), lineWidth(TSize.routeLine.value), lineOpacity(1f),
                             lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                         ))
                         if (!look.living) style.addLayer(CircleLayer("route-origin-layer", "route-origin").withProperties(

@@ -12,7 +12,13 @@ import (
 	"sync"
 )
 
-const maxGeometryPoints = 300
+// maxGeometryPoints caps a route line; simplifyToleranceM is how far the
+// simplified line may stray from the road (it keeps the bends, drops points
+// on straight stretches).
+const (
+	maxGeometryPoints  = 2000
+	simplifyToleranceM = 8.0
+)
 
 // ORS calls the OpenRouteService directions API (driving-car).
 type ORS struct {
@@ -154,18 +160,6 @@ func decodePolyline(s string, precision int) ([]Point, error) {
 }
 
 // downsample keeps at most max points, preserving order and the last point.
-func downsample(pts []Point, max int) []Point {
-	if max <= 1 || len(pts) <= max {
-		return pts
-	}
-	step := float64(len(pts)-1) / float64(max-1)
-	out := make([]Point, 0, max)
-	for i := 0; i < max-1; i++ {
-		out = append(out, pts[int(float64(i)*step+0.5)])
-	}
-	out = append(out, pts[len(pts)-1])
-	return out
-}
 func (o *ORS) Route(ctx context.Context, fromLat, fromLng, toLat, toLng float64) (Route, error) {
 	return o.through(ctx, []Point{{fromLat, fromLng}, {toLat, toLng}})
 }
@@ -355,4 +349,58 @@ func distanceToLineM(p Point, line []Point) float64 {
 		}
 	}
 	return best
+}
+
+// downsample keeps a route's shape: Douglas–Peucker within
+// simplifyToleranceM, then, only if that is still over max points, even
+// thinning. (It used to thin evenly to 300 points, which cut every bend on a
+// long trip.)
+func downsample(pts []Point, max int) []Point {
+	out := simplify(pts, simplifyToleranceM)
+	if max <= 1 || len(out) <= max {
+		return out
+	}
+	step := float64(len(out)-1) / float64(max-1)
+	thin := make([]Point, 0, max)
+	for i := 0; i < max-1; i++ {
+		thin = append(thin, out[int(float64(i)*step+0.5)])
+	}
+	return append(thin, out[len(out)-1])
+}
+
+// simplify drops points that lie within tolM of the line between the points
+// kept either side of them (Douglas–Peucker, without recursion).
+func simplify(pts []Point, tolM float64) []Point {
+	if len(pts) < 3 {
+		return pts
+	}
+	keep := make([]bool, len(pts))
+	keep[0], keep[len(pts)-1] = true, true
+	stack := [][2]int{{0, len(pts) - 1}}
+	for len(stack) > 0 {
+		span := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		a, b := span[0], span[1]
+		if b-a < 2 {
+			continue
+		}
+		far, farD := -1, tolM
+		seg := []Point{pts[a], pts[b]}
+		for i := a + 1; i < b; i++ {
+			if d := distanceToLineM(pts[i], seg); d > farD {
+				far, farD = i, d
+			}
+		}
+		if far >= 0 {
+			keep[far] = true
+			stack = append(stack, [2]int{a, far}, [2]int{far, b})
+		}
+	}
+	out := make([]Point, 0, len(pts)/4)
+	for i, k := range keep {
+		if k {
+			out = append(out, pts[i])
+		}
+	}
+	return out
 }

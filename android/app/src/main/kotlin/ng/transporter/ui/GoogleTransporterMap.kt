@@ -1,6 +1,5 @@
 package ng.transporter.ui
 
-import android.graphics.Color
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -12,6 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
@@ -211,27 +211,38 @@ internal fun GoogleTransporterMap(
             map.addPolyline(
                 PolylineOptions()
                     .addAll(alternative)
-                    .color(Color.argb(110, 120, 120, 120))
-                    .width(4f),
+                    .color(TColor.textMuted.copy(alpha = 0.6f).toArgb())
+                    .width(with(density) { TSize.routeAlternative.toPx() })
+                    .zIndex(0f),
             )
             alternative.forEach { bounds.include(it); hasBounds = true }
         }
 
         val routePoints = route.map { GoogleLatLng(it.lat, it.lng) }
         if (routePoints.size >= 2) {
+            // A light outline under the chosen route so it stands out from the roads.
             map.addPolyline(
                 PolylineOptions()
                     .addAll(routePoints)
-                    .color(Color.argb(150, 37, 99, 235))
-                    .width(5f),
+                    .color(TColor.onPrimary.toArgb())
+                    .width(with(density) { TSize.routeCasing.toPx() })
+                    .zIndex(1f),
+            )
+            map.addPolyline(
+                PolylineOptions()
+                    .addAll(routePoints)
+                    .color((if (look.night) TColor.routeNight else TColor.primary).toArgb())
+                    .width(with(density) { TSize.routeLine.toPx() })
+                    .zIndex(2f),
             )
             routePoints.forEach { bounds.include(it); hasBounds = true }
         } else if (routeOrigin != null && routeDestination != null) {
             map.addPolyline(
                 PolylineOptions()
                     .add(GoogleLatLng(routeOrigin.lat, routeOrigin.lng), GoogleLatLng(routeDestination.lat, routeDestination.lng))
-                    .color(Color.argb(150, 37, 99, 235))
-                    .width(5f),
+                    .color((if (look.night) TColor.routeNight else TColor.primary).toArgb())
+                    .width(with(density) { TSize.routeLine.toPx() })
+                    .zIndex(2f),
             )
         }
 

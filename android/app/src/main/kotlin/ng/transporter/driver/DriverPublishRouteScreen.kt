@@ -19,34 +19,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTimePickerState
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
 import ng.transporter.model.LatLng
 import ng.transporter.model.formatDistance
 import ng.transporter.model.formatDuration
@@ -76,10 +67,6 @@ data class PublishMapScene(
     val selectedIndex: Int,
 )
 
-/** What "Auto-approve" and "Approve each request" mean, for the tooltip. */
-internal const val APPROVAL_HELP =
-    "Approve each request: you see who asked and accept or decline each one. " +
-        "Auto-approve: anyone who books gets a seat straight away, until your seats are full."
 
 @Composable
 fun DriverPublishRouteScreen(
@@ -263,36 +250,33 @@ private fun TimeDialog(time: String, onDismiss: () -> Unit, onPick: (Int, Int) -
     )
 }
 
-/** The two ways to take passengers, one per line so neither runs off the screen, with a tooltip. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The two ways to take passengers, each with what it means right under it. */
+internal val APPROVAL_CHOICES = listOf(
+    Triple("manual", "Approve each request", "You see who asked, then accept or decline."),
+    Triple("auto", "Auto-approve", "Anyone who books gets a seat straight away."),
+)
+
 @Composable
 private fun ApprovalChoice(approval: String, onChoose: (String) -> Unit) {
-    val tooltip = rememberTooltipState(isPersistent = true)
-    val scope = rememberCoroutineScope()
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Passenger requests", style = TText.caption)
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(APPROVAL_HELP) } },
-                state = tooltip,
-            ) {
-                IconButton(
-                    onClick = { scope.launch { tooltip.show() } },
-                    modifier = Modifier.semantics { contentDescription = "What these mean" },
-                ) {
-                    AppIcon(AppIcon.Info, tint = TColor.textMuted, modifier = Modifier.size(TSize.iconSmall))
-                }
-            }
-        }
-        listOf("manual" to "Approve each request", "auto" to "Auto-approve").forEach { (value, label) ->
+    Column(verticalArrangement = Arrangement.spacedBy(TSpace.xs)) {
+        Text("Passenger requests", style = TText.caption)
+        APPROVAL_CHOICES.forEach { (value, label, meaning) ->
+            val chosen = approval == value
             Row(
                 Modifier.fillMaxWidth()
-                    .selectable(selected = approval == value, role = Role.RadioButton, onClick = { onChoose(value) }),
+                    .clip(RoundedCornerShape(TRadius.card))
+                    .background(if (chosen) TColor.primaryTint else TColor.surface)
+                    .border(TSize.hairline, if (chosen) TColor.primary else TColor.border, RoundedCornerShape(TRadius.card))
+                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onChoose(value) })
+                    .padding(horizontal = TSpace.sm, vertical = TSpace.xs),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(TSpace.xs),
             ) {
-                RadioButton(selected = approval == value, onClick = null, modifier = Modifier.padding(TSpace.xs))
-                Text(label, style = TText.body)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TSpace.hair)) {
+                    Text(label, style = TText.bodyStrong)
+                    Text(meaning, style = TText.caption)
+                }
+                RadioButton(selected = chosen, onClick = null)
             }
         }
     }
