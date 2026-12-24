@@ -128,6 +128,9 @@ func (s *Service) Request(ctx context.Context, passengerID, tripID string, in Re
 	case t.DriverID == passengerID:
 		return Booking{}, httpx.BadRequest("you can't book your own trip")
 	}
+	if err := notTheirVehicle(ctx, s.pool, passengerID, t.DriverID); err != nil {
+		return Booking{}, err
+	}
 	if err := driverOpen(ctx, s.pool, t.DriverID); err != nil {
 		return Booking{}, err
 	}
@@ -822,4 +825,23 @@ func (s *Service) requestViews(ctx context.Context, t Trip) ([]RequestView, erro
 func boardingCode() string {
 	n, _ := rand.Int(rand.Reader, big.NewInt(10_000))
 	return fmt.Sprintf("%04d", n.Int64())
+}
+
+// notTheirVehicle refuses a seat in a car that is on the passenger's own
+// vehicle list, even when someone else drives it: a driver can ride, but not
+// in their own vehicle.
+func notTheirVehicle(ctx context.Context, q db.DBTX, passengerID, driverID string) error {
+	var theirs bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM vehicles v JOIN drivers d ON d.user_id = $2
+		WHERE v.driver_id = $1 AND d.plate_number <> ''
+			AND regexp_replace(v.plate_number, '[^A-Z0-9]', '', 'g') = regexp_replace(upper(d.plate_number), '[^A-Z0-9]', '', 'g'))`,
+		passengerID, driverID).Scan(&theirs)
+	if err != nil {
+		return err
+	}
+	if theirs {
+		return httpx.BadRequest("you can't book a seat in your own vehicle")
+	}
+	return nil
 }

@@ -107,7 +107,8 @@ class AccountTest {
         compose.runOnIdle { vm.setPhone("08039999999"); vm.setPhoto(Uri.parse("content://photos/1")) }
         // The sheet closes once the photo is ready, and nothing is sent yet.
         waitForNoText("Choose a photo")
-        waitForText("Tap Save to keep this photo.")
+        compose.waitUntil(4_000) { vm.state.value.pendingPhoto != null }
+        compose.onNodeWithText("Tap Save to keep this photo.").assertDoesNotExist()
         assertEquals(0, api.photoUploads)
         assertEquals(null, vm.state.value.saved?.photo)
         assertTrue(vm.state.value.hasPhoto)

@@ -241,6 +241,8 @@ class DashboardViewModel @Inject constructor(
             realtime.events.collect { e ->
                 // A new request, a rider who paid, or someone who cancelled.
                 if (e is ServerEvent.PlannedTripChanged && _state.value.isDriver) refreshDriver()
+                // A finished trip changes what they saved.
+                if (e is ServerEvent.PlannedTripChanged || e is ServerEvent.NotificationArrived) refreshImpact()
                 if (e is ServerEvent.NotificationArrived) refreshUnread()
             }
         }
@@ -269,7 +271,7 @@ class DashboardViewModel @Inject constructor(
             }
             loadMoney()
             refreshUnread()
-            quietly { api.impact().let { i -> _state.update { it.copy(impact = i) } } }
+            refreshImpact()
             if (me.role == "driver") {
                 loadDriver()
                 refreshDriver()
@@ -279,6 +281,11 @@ class DashboardViewModel @Inject constructor(
         }.onFailure { e ->
             _state.update { it.copy(loading = false, error = e.userMessage()) }
         }
+    }
+
+    /** The CO₂ saved, worked out by the server from completed rides. A failure keeps the last number. */
+    fun refreshImpact() {
+        quietly { api.impact().let { i -> _state.update { it.copy(impact = i) } } }
     }
 
     /** The dot on the bell. */

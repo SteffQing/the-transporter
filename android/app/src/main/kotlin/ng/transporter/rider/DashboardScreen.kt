@@ -169,6 +169,7 @@ fun DashboardScreen(
             onSelect = {
                 // Payment windows and answers move on while the app sits open.
                 if (it == DashboardTab.TRIPS && it != tab) vm.load()
+                if (it == DashboardTab.PROFILE && it != tab) vm.refreshImpact()
                 tabName = it.name
             },
             modifier = Modifier.align(Alignment.BottomCenter),

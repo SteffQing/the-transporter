@@ -64,7 +64,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) error {
 	results, err := h.svc.Search(r.Context(), SearchQuery{
 		FromCity: q.Get("from_city"), ToCity: q.Get("to_city"),
 		Date: q.Get("date"), Seats: int(num("seats")), SearchRadiusKm: int(num("search_radius_km")),
-		FromLat: fromLat, FromLng: fromLng, ToLat: toLat, ToLng: toLng,
+		FromLat: fromLat, FromLng: fromLng, ToLat: toLat, ToLng: toLng, PassengerID: caller(r).UserID,
 	})
 	if err != nil {
 		return err

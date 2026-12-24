@@ -21,6 +21,7 @@ import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.TripPlace
 import ng.transporter.model.User
+import ng.transporter.network.Impact
 import ng.transporter.network.VerificationStatus
 import ng.transporter.onboarding.Routes
 import ng.transporter.testing.FakeRealtime
@@ -216,6 +217,29 @@ class DashboardViewModelTest {
         assertEquals(PaperStatus.DONE, vm.state.value.idStatus)
         assertEquals(Routes.DRIVER_SETUP_CAR, Routes.becomeDriver(vm.state.value.idStatus == PaperStatus.DONE))
         assertEquals(Routes.DRIVER_SETUP_ID, Routes.becomeDriver(idVerified = false))
+    }
+
+    @Test
+    fun theCo2Saved_comesFromTheServer_andRefreshesWhenATripChanges() = runTest(dispatcher) {
+        api.onMe = { User("u1", "t@example.com", null, "Tunde A", "rider") }
+        var grams = 0L
+        api.onImpact = { Impact(sharedRides = if (grams > 0) 1 else 0, co2SavedGrams = grams) }
+        val vm = vm()
+        runCurrent()
+        assertEquals(0L, vm.state.value.impact?.co2SavedGrams)
+        grams = 1_650
+        realtime.emit(ServerEvent.NotificationArrived)
+        runCurrent()
+        assertEquals(1_650L, vm.state.value.impact?.co2SavedGrams)
+        grams = 3_300
+        vm.refreshImpact()
+        runCurrent()
+        assertEquals(3_300L, vm.state.value.impact?.co2SavedGrams)
+        // A failure keeps the last number.
+        api.onImpact = { throw IOException("offline") }
+        vm.refreshImpact()
+        runCurrent()
+        assertEquals(3_300L, vm.state.value.impact?.co2SavedGrams)
     }
 
     @Test

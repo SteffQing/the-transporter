@@ -80,7 +80,7 @@ fun AccountDetailsScreen(onBack: () -> Unit, vm: AccountDetailsViewModel = hiltV
                             preview = (pending as? PhotoChange.New)?.preview,
                         )
                         Text(
-                            if (s.pendingPhoto != null) "Tap Save to keep this photo." else "Tap your picture to add or change your photo. When you drive, riders see it so they know who is picking them up.",
+                            "Tap your picture to add or change your photo. When you drive, riders see it so they know who is picking them up.",
                             style = TText.caption, modifier = Modifier.weight(1f),
                         )
                     }

@@ -335,6 +335,9 @@ type SearchQuery struct {
 	// along it, in order, and the result boards/alights at those points.
 	FromLat, FromLng *float64 `json:"-"`
 	ToLat, ToLng     *float64 `json:"-"`
+	// Who is searching. Their own trips are left out: a driver can ride, but
+	// not on a trip they drive.
+	PassengerID string `json:"-"`
 }
 
 // Result is one trip card in search results.
@@ -392,6 +395,9 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) ([]Result, error) {
 	cards := map[string]DriverCard{}
 	for i := range trips {
 		t := &trips[i]
+		if t.DriverID == q.PassengerID {
+			continue
+		}
 		if err := s.ensureRoute(ctx, t); err != nil {
 			slog.Warn("search: could not plan legacy trip route", "trip", t.ID, "err", err)
 		}

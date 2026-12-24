@@ -15,7 +15,7 @@ export const checkText: Record<CheckKind, string> = { nin: "Identity (NIN)", lic
 // another site can't fill them in; copy and paste is the fastest honest route.)
 type Step = { text: string; link?: { href: string; label: string }; copy?: { label: string; value?: string }[] };
 
-const FRSC_LICENCE = "https://nigeriadriverslicence.frsc.gov.ng/dlApplication/trackStatus";
+const FRSC_LICENCE = "https://ndlverification.frsc.gov.ng/verify";
 const FRSC_PLATE = "https://nvis.frsc.gov.ng/VehicleManagement/VerifyPlateNo";
 const NIID = "https://askniid.org/VerifyPolicy.aspx";
 
@@ -37,8 +37,8 @@ function stepsFor(c: Check): Step[] {
     case "licence":
       return [
         {
-          text: "Open FRSC's licence status page and search with the licence number and date of birth.",
-          link: { href: FRSC_LICENCE, label: "Open FRSC licence status" },
+          text: "Open FRSC's licence verification portal (sign in with the team account) and check the licence. It asks for the RID number printed on the licence, so read it off the photo.",
+          link: { href: FRSC_LICENCE, label: "Open FRSC licence check" },
           copy: [{ label: "Licence number", value: d.licence_number }, { label: "Date of birth", value: d.date_of_birth }],
         },
         { text: "The name must match the account and the licence photo, and the licence must not be expired." },
