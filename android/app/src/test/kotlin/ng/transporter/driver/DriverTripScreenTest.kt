@@ -2,6 +2,7 @@ package ng.transporter.driver
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +14,7 @@ import ng.transporter.model.DriverBookingRequestsResponse
 import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.LatLng
+import ng.transporter.model.LiveFix
 import ng.transporter.model.PlannedStop
 import ng.transporter.rider.LocationAccess
 import ng.transporter.rider.LocationStatus
@@ -31,6 +33,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.io.IOException
+
+private const val NOW_MS = 1_766_570_000_000L
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -52,14 +56,18 @@ class DriverTripScreenTest {
     private var done = 0
     private var resolved = 0
 
+    private val realtime = FakeRealtime(InMemorySessionStore())
+    private var fix: LiveFix? = LiveFix(LatLng(9.0, 7.0), NOW_MS - 20_000)
+
     private fun render(status: LocationStatus = LocationStatus.READY, hour: Int = 9) {
-        val vm = DriverTripViewModel(SavedStateHandle(mapOf("id" to "t1")), api, FakeRealtime(InMemorySessionStore()))
+        val vm = DriverTripViewModel(SavedStateHandle(mapOf("id" to "t1")), api, realtime)
         compose.setContent {
             TransporterTheme {
                 DriverTripScreen(
                     onDone = { done++ }, vm = vm, hour = hour,
                     locationAccess = { LocationAccess(status) { resolved++ } },
-                    driverAt = { LatLng(9.0, 7.0) },
+                    driverAt = { fix },
+                    now = { NOW_MS },
                     map = { s, modifier -> scene = s; Box(modifier) },
                     onShareLocation = { _, on -> sharing += on },
                     onDirections = { _, stop -> directions = stop },
@@ -224,5 +232,55 @@ class DriverTripScreenTest {
         waitForText("This trip was cancelled")
         tap("Back to Home")
         assertEquals(1, done)
+    }
+
+    private fun waitForPart(text: String) = compose.waitUntil(timeoutMillis = 4_000) {
+        compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun freshGps_saysHowOld_andThePinLooksLive() {
+        render()
+        waitForText("Updated 20 s ago")
+        compose.onNodeWithContentDescription("Live location").assertExists()
+        assertFalse(scene!!.look.driverDimmed)
+    }
+
+    @Test
+    fun gpsOverAMinuteOld_dimsThePin_andSaysSinceWhen() {
+        fix = LiveFix(LatLng(9.0, 7.0), NOW_MS - 90_000)
+        render()
+        waitForPart("Location hasn't updated since")
+        compose.onNodeWithContentDescription("Old location").assertExists()
+        assertTrue(scene!!.look.driverDimmed)
+        assertEquals("an old position is still drawn, faintly", LatLng(9.0, 7.0), scene?.driver)
+    }
+
+    @Test
+    fun gpsOverFiveMinutesOld_isLost() {
+        fix = LiveFix(LatLng(9.0, 7.0), NOW_MS - 6 * 60_000L)
+        render()
+        waitForPart("Location lost. Last seen at")
+        assertTrue(scene!!.look.driverDimmed)
+    }
+
+    @Test
+    fun noGpsYet_noPin_andSaysSo() {
+        fix = null
+        render()
+        waitForText("Looking for your location.")
+        assertEquals(null, scene?.driver)
+        assertTrue(compose.onAllNodesWithContentDescription("Live location").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aDroppedConnection_tellsTheDriverRidersCantSeeThem() {
+        realtime.setConnected(false)
+        render()
+        waitForText("Riders can't see where you are right now. Reconnecting.")
+        realtime.setConnected(true)
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithText("Riders can't see where you are right now. Reconnecting.").fetchSemanticsNodes().isEmpty()
+        }
     }
 }

@@ -197,6 +197,7 @@ object TSize {
     val roleArtHeight = 74.dp
     val dotWidth = 24.dp
     val dot = 8.dp
+    val liveMapHeight = 200.dp
     val typeArtHeight = 56.dp
     val mapVehicleWidth = 56.dp
     val mapTopInset = 72.dp
@@ -232,6 +233,8 @@ object TArt {
     const val nightBrightness = 0.6f
     const val nightSaturation = 0.8f
     const val restingAlpha = 0.35f
+    const val staleAlpha = 0.45f
+    const val pulseScale = 2.4f
     const val pastAlpha = 0.7f
     const val pastSaturation = 0.15f
     const val stampTilt = -12f
@@ -265,6 +268,8 @@ object TMotion {
         const val float = 1800
         /** The vehicle's loop along the route on the living map. Off with reduced motion */
         const val journey = 9000
+        /** One breath of the live dot while a driver's position is fresh. Off with reduced motion */
+        const val pulse = 1400
         /** Calendar travel time per day moved, on top of base */
         const val dayStep = 190
         /** Skeleton shimmer loop (the one allowed linear animation) */

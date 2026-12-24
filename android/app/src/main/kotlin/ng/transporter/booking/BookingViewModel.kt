@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ng.transporter.model.FixClock
+import ng.transporter.model.LiveFix
 import ng.transporter.model.PassengerBooking
 import ng.transporter.model.PayTo
 import ng.transporter.model.ServerEvent
@@ -17,6 +19,7 @@ import ng.transporter.network.CancelBody
 import ng.transporter.network.RateBody
 import ng.transporter.network.RealtimeClient
 import ng.transporter.network.TransporterApi
+import ng.transporter.network.WallClock
 import ng.transporter.network.userMessage
 import retrofit2.HttpException
 import javax.inject.Inject
@@ -39,6 +42,10 @@ data class BookingState(
     val cancelError: String? = null,
     val rating: Boolean = false,
     val rateError: String? = null,
+    /** Where the driver is while the trip is on, on this phone's clock. Null until a position comes. */
+    val driverFix: LiveFix? = null,
+    /** The live connection is up. While it is down no position arrives, so none is shown as live. */
+    val connected: Boolean = true,
 ) {
     val step: BookingStep
         get() = when (booking?.status) {
@@ -63,6 +70,10 @@ data class BookingState(
     val canCancel: Boolean
         get() = booking?.status in OPEN && booking?.tripStatus == "published"
     val payBy: String get() = payTo?.expiresAt?.ifBlank { null } ?: booking?.payBy.orEmpty()
+
+    /** Paid and the car is on the road: the driver's position is shown. */
+    val riding: Boolean
+        get() = booking?.status == "confirmed" && booking?.tripStatus == "in_progress"
 }
 
 /** One booking, from asking to the boarding code, kept true by events and by looking again. */
@@ -71,7 +82,12 @@ class BookingViewModel @Inject constructor(
     private val handle: SavedStateHandle,
     private val api: TransporterApi,
     realtime: RealtimeClient,
+    clock: WallClock,
 ) : ViewModel() {
+    constructor(handle: SavedStateHandle, api: TransporterApi, realtime: RealtimeClient) :
+        this(handle, api, realtime, WallClock.Device)
+
+    private val fixes = FixClock(clock::nowMs)
     private val id = handle.get<String>("id").orEmpty()
     private val _state = MutableStateFlow(BookingState(saidSent = handle.get<Boolean>(SAID_SENT) ?: false))
     val state: StateFlow<BookingState> = _state
@@ -81,14 +97,19 @@ class BookingViewModel @Inject constructor(
         refresh()
         viewModelScope.launch {
             realtime.events.collect { e ->
-                val ours = when (e) {
-                    is ServerEvent.BookingChanged -> e.bookingId == id
-                    is ServerEvent.PlannedTripChanged -> e.tripId == _state.value.booking?.tripId
-                    else -> false
+                val s = _state.value
+                when {
+                    e is ServerEvent.BookingChanged && e.bookingId == id -> refresh(force = true)
+                    e is ServerEvent.PlannedTripChanged && e.tripId == s.booking?.tripId -> refresh(force = true)
+                    // Events missed while the connection was down are not sent again.
+                    e is ServerEvent.Reconnected -> refresh(force = true)
+                    e is ServerEvent.TripLocation && s.riding && e.tripId == s.booking?.tripId ->
+                        _state.update { it.copy(driverFix = fixes.fromSocket(e)) }
+                    else -> Unit
                 }
-                if (ours) refresh(force = true)
             }
         }
+        viewModelScope.launch { realtime.connected.collect { up -> _state.update { it.copy(connected = up) } } }
     }
 
     /** Events aren't replayed after a lost connection, so the screen also asks when it returns and while waiting. */
@@ -103,12 +124,25 @@ class BookingViewModel @Inject constructor(
                 val booking = api.booking(id)
                 _state.update { it.copy(loading = false, booking = booking, cancelError = it.cancelError.takeIf { _ -> booking.status in OPEN }) }
                 if (booking.status == "approved") loadAccount()
+                if (_state.value.riding) loadDriverFix(booking.tripId) else _state.update { it.copy(driverFix = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // With something on screen a failed look is quiet; the next one is seconds away.
                 _state.update { it.copy(loading = false, loadError = if (it.booking == null) e.userMessage() else null) }
             }
+        }
+    }
+
+    /** The latest position the server has. Kept only if it is newer than what the socket brought. */
+    private suspend fun loadDriverFix(tripId: String) {
+        try {
+            val fix = api.liveTrip(tripId).location?.let(fixes::fromServer) ?: return
+            _state.update { s -> if (s.driverFix == null || fix.atMs > s.driverFix.atMs) s.copy(driverFix = fix) else s }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The pin just ages on screen: its words say how old it is.
         }
     }
 

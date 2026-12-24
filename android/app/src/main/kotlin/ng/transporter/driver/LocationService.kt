@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import ng.transporter.app.MainActivity
 import ng.transporter.model.LatLng
+import ng.transporter.model.LiveFix
 import javax.inject.Inject
 
 /**
@@ -50,7 +51,9 @@ class LocationService : LifecycleService() {
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val at = result.lastLocation ?: return
-            _position.value = LatLng(at.latitude, at.longitude)
+            // How old the fix is, from the steady clock: right even when the phone's clock is set wrong.
+            val ageMs = (SystemClock.elapsedRealtimeNanos() - at.elapsedRealtimeNanos).coerceAtLeast(0) / NANOS_PER_MS
+            _position.value = LiveFix(LatLng(at.latitude, at.longitude), System.currentTimeMillis() - ageMs)
             // Moving: report it. Parked: still say so twice a minute, because the server
             // ignores a position older than two minutes when a driver reports a no-show.
             val moved = lastSent?.distanceTo(at)?.let { it >= MIN_MOVE_M } ?: true
@@ -105,11 +108,12 @@ class LocationService : LifecycleService() {
 
         private const val MIN_MOVE_M = 10f
         private const val PARKED_INTERVAL_MS = 30_000L
+        private const val NANOS_PER_MS = 1_000_000L
 
-        private val _position = MutableStateFlow<LatLng?>(null)
+        private val _position = MutableStateFlow<LiveFix?>(null)
 
-        /** Where the driver is while the service runs; null otherwise. */
-        val position: StateFlow<LatLng?> = _position
+        /** Where the driver is, and since when, while the service runs; null otherwise. */
+        val position: StateFlow<LiveFix?> = _position
 
         /** True while online; the activity keeps the socket open if so. */
         @Volatile var running = false

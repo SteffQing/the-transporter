@@ -50,6 +50,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.backgroundColor
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
@@ -58,6 +59,7 @@ import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -323,6 +325,12 @@ private fun MapLibreTransporterMap(
         holder.alternativeRoutes = alternativeRoutes
         holder.selectedRouteIndex = selectedRouteIndex
         holder.render()
+        // An old position is drawn faint, never as if live.
+        val driverAlpha = if (look.driverDimmed) TArt.staleAlpha else 1f
+        holder.map?.style?.let { style ->
+            style.getLayer("driver-art")?.setProperties(iconOpacity(driverAlpha))
+            style.getLayer("driver-layer")?.setProperties(circleOpacity(driverAlpha))
+        }
         holder.showVehicle(null)
         if (look.vehicle) driveAlong(route, reduced, holder::showVehicle)
     }

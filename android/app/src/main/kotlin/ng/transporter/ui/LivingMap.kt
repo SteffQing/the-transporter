@@ -35,6 +35,8 @@ data class MapLook(
     /** Parts of the map covered by a back button or a sheet: kept clear of the route and the credits. */
     val topInset: Dp = 0.dp,
     val bottomInset: Dp = 0.dp,
+    /** The driver's position is old or the connection is down: the driver's pin is drawn faint, never as if live. */
+    val driverDimmed: Boolean = false,
 )
 
 /** Everything a redesigned screen puts on its map. Screens take a slot of this, so tests never load a map. */

@@ -17,6 +17,8 @@ data class TripDetail(
     val stops: List<PlannedStop> = emptyList(),
     val driver: PlannedDriverCard = PlannedDriverCard(),
     val segment: TripSegment? = null,
+    /** Where the driver is, only while the trip is in progress and only for people on it. */
+    val location: LiveLocation? = null,
 ) {
     val origin: PlannedStop? get() = stops.minByOrNull { it.seq }
     val destination: PlannedStop? get() = stops.maxByOrNull { it.seq }

@@ -136,25 +136,27 @@ internal fun GoogleTransporterMap(
             with(density) { map.setPadding(0, look.topInset.roundToPx(), 0, look.bottomInset.roundToPx()) }
         }
         val bounds = LatLngBounds.Builder()
+        val driverAlpha = if (look.driverDimmed) TArt.staleAlpha else 1f
         var hasBounds = false
 
         fun artIcon(art: Art, width: Dp) = BitmapDescriptorFactory.fromBitmap(mapArt(context, art, with(density) { width.roundToPx() }))
 
-        fun addArt(point: LatLng?, title: String, art: Art, width: Dp) {
+        fun addArt(point: LatLng?, title: String, art: Art, width: Dp, alpha: Float = 1f) {
             if (point == null) return
             val at = GoogleLatLng(point.lat, point.lng)
-            map.addMarker(MarkerOptions().position(at).title(title).icon(artIcon(art, width)))
+            map.addMarker(MarkerOptions().position(at).title(title).icon(artIcon(art, width)).alpha(alpha))
             bounds.include(at)
             hasBounds = true
         }
 
-        fun addMarker(point: GoogleLatLng?, title: String, hue: Float) {
+        fun addMarker(point: GoogleLatLng?, title: String, hue: Float, alpha: Float = 1f) {
             if (point == null) return
             map.addMarker(
                 MarkerOptions()
                     .position(point)
                     .title(title)
-                    .icon(BitmapDescriptorFactory.defaultMarker(hue)),
+                    .icon(BitmapDescriptorFactory.defaultMarker(hue))
+                    .alpha(alpha),
             )
             bounds.include(point)
             hasBounds = true
@@ -208,9 +210,9 @@ internal fun GoogleTransporterMap(
         if (look.living) {
             addArt(routeDestination, "Drop-off", Art.PinGo, TSize.mapPinWidth)
             addArt(routeOrigin, "Pick-up", Art.Pin, TSize.mapPinWidth)
-            addArt(driver, "Driver", Art.Away, TSize.mapVehicleWidth)
+            addArt(driver, "Driver", Art.Away, TSize.mapVehicleWidth, driverAlpha)
         } else {
-            addMarker(driver?.let { GoogleLatLng(it.lat, it.lng) }, "Driver", BitmapDescriptorFactory.HUE_AZURE)
+            addMarker(driver?.let { GoogleLatLng(it.lat, it.lng) }, "Driver", BitmapDescriptorFactory.HUE_AZURE, driverAlpha)
             addMarker(routeOrigin?.let { GoogleLatLng(it.lat, it.lng) }, "Route origin", BitmapDescriptorFactory.HUE_GREEN)
             addMarker(routeDestination?.let { GoogleLatLng(it.lat, it.lng) }, "Route destination", BitmapDescriptorFactory.HUE_RED)
         }

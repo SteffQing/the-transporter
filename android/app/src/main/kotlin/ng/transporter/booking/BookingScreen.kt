@@ -45,6 +45,8 @@ import ng.transporter.ui.Art
 import ng.transporter.ui.ArtImage
 import ng.transporter.ui.BackButton
 import ng.transporter.ui.ErrorText
+import ng.transporter.ui.LivingMap
+import ng.transporter.ui.MapScene
 import ng.transporter.ui.RaisedButton
 import ng.transporter.ui.ScreenColumn
 import ng.transporter.ui.SkeletonBlock
@@ -81,14 +83,17 @@ fun BookingScreen(
     onOpenMoney: () -> Unit,
     onAskAgain: (PassengerBooking) -> Unit,
     vm: BookingViewModel = hiltViewModel(),
+    // A slot, so tests never load a real map.
+    map: @Composable (MapScene, Modifier) -> Unit = { scene, modifier -> LivingMap(scene, modifier) },
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // Looks again on every return to the app, and keeps looking while an answer is due.
-    LaunchedEffect(lifecycle, s.step) {
+    // Looks again on every return to the app, and keeps looking while an answer is due or the
+    // car is on the road (a position the socket missed still turns up).
+    LaunchedEffect(lifecycle, s.step, s.riding) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             vm.refresh()
-            while (s.step.isLive) {
+            while (s.step.isLive || s.riding) {
                 delay(if (s.step == BookingStep.CHECKING) LOOK_FOR_MONEY_MS else LOOK_AGAIN_MS)
                 vm.refresh()
             }
@@ -105,9 +110,17 @@ fun BookingScreen(
         }
         vm.refresh()
     }
+    // "Updated 20 s ago" moves on by itself while the car is on the road.
+    LaunchedEffect(s.riding) {
+        while (s.riding) {
+            now = System.currentTimeMillis()
+            delay(SECOND_MS)
+        }
+    }
     BookingContent(
         s, Instant.ofEpochMilli(now),
         BookingActions(onBack, onHome, onOpenMoney, onAskAgain, { vm.refresh() }, vm::sent, vm::showAccountAgain, vm::cancel, vm::rate),
+        map,
     )
 }
 
@@ -117,7 +130,12 @@ private val BookingStep.isLive: Boolean get() = this == BookingStep.WAITING || i
 
 /** The whole screen from its state alone, so every step can be drawn and tested. */
 @Composable
-fun BookingContent(s: BookingState, now: Instant, actions: BookingActions) {
+fun BookingContent(
+    s: BookingState,
+    now: Instant,
+    actions: BookingActions,
+    map: @Composable (MapScene, Modifier) -> Unit = { scene, modifier -> LivingMap(scene, modifier) },
+) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val b = s.booking
     // After the deadline the account must not be shown: money sent now would only come back.
@@ -136,7 +154,7 @@ fun BookingContent(s: BookingState, now: Instant, actions: BookingActions) {
                     SkeletonBlock(Modifier.fillMaxWidth().height(TSize.rowMinHeight), RoundedCornerShape(TRadius.tile))
                 }
                 b == null -> SoftPanel(Art.Quiet, "We couldn't open your booking", s.loadError.orEmpty(), "Try again", actions.onRetry)
-                else -> Step(s, b, secondsLeft, outOfTime, actions)
+                else -> Step(s, b, secondsLeft, outOfTime, actions, now.toEpochMilli(), map)
             }
         }
         if (b != null) {
@@ -153,7 +171,15 @@ fun BookingContent(s: BookingState, now: Instant, actions: BookingActions) {
 }
 
 @Composable
-private fun Step(s: BookingState, b: PassengerBooking, secondsLeft: Long?, outOfTime: Boolean, actions: BookingActions) {
+private fun Step(
+    s: BookingState,
+    b: PassengerBooking,
+    secondsLeft: Long?,
+    outOfTime: Boolean,
+    actions: BookingActions,
+    nowMs: Long,
+    map: @Composable (MapScene, Modifier) -> Unit,
+) {
     val driver = b.driver.name.substringBefore(' ').ifBlank { "Your driver" }
     val seats = if (b.seats == 1) "Your seat" else "Your seats"
     val open = if (b.seats == 1) "Your seat is open" else "Your seats are open"
@@ -180,6 +206,7 @@ private fun Step(s: BookingState, b: PassengerBooking, secondsLeft: Long?, outOf
         }
         BookingStep.PAID -> {
             Title("You're going to ${b.alight.place}", "$seats ${if (b.seats == 1) "is" else "are"} confirmed.")
+            if (s.riding) LiveDriver(s, b, nowMs, map)
             Ticket(b, stamped = true) { CodeStub(b) }
             MeetAt(b)
         }

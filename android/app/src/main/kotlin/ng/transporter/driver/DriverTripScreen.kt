@@ -61,6 +61,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.model.DriverBookingRequest
 import ng.transporter.model.LatLng
+import ng.transporter.model.FixState
+import ng.transporter.model.LiveFix
+import ng.transporter.model.fixState
+import ng.transporter.model.fixWords
 import ng.transporter.model.PlannedStop
 import ng.transporter.model.formatDeparture
 import ng.transporter.model.formatStopTime
@@ -72,6 +76,7 @@ import ng.transporter.rider.rememberLocationAccess
 import ng.transporter.rider.seatLabel
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
+import ng.transporter.ui.FixLine
 import ng.transporter.ui.ArtImage
 import ng.transporter.ui.BackButton
 import ng.transporter.ui.LivingMap
@@ -89,6 +94,7 @@ import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
 import ng.transporter.ui.TTouch
+import ng.transporter.ui.rememberNow
 import ng.transporter.ui.TType
 import java.time.Instant
 import java.time.LocalTime
@@ -105,7 +111,8 @@ fun DriverTripScreen(
     hour: Int = LocalTime.now().hour,
     // Slots, so tests need no phone location, map, maps app or running service.
     locationAccess: @Composable () -> LocationAccess = { rememberLocationAccess() },
-    driverAt: @Composable () -> LatLng? = { LocationService.position.collectAsStateWithLifecycle().value },
+    driverAt: @Composable () -> LiveFix? = { LocationService.position.collectAsStateWithLifecycle().value },
+    now: @Composable () -> Long = { rememberNow() },
     map: @Composable (MapScene, Modifier) -> Unit = { scene, modifier -> LivingMap(scene, modifier) },
     onShareLocation: (Context, Boolean) -> Unit = ::shareLocation,
     onDirections: (Context, PlannedStop) -> Unit = ::openDirections,
@@ -113,7 +120,9 @@ fun DriverTripScreen(
     val s by vm.state.collectAsStateWithLifecycle()
     val access = locationAccess()
     val context = LocalContext.current
-    val at = driverAt() ?: access.fix
+    val fix = driverAt()
+    // The phone's last known place only centres the map: the pin is for a fresh GPS fix.
+    val at = fix?.position ?: access.fix
     val trip = s.trip
 
     // Events are not replayed after a dropped connection, so look again on every return.
@@ -139,7 +148,7 @@ fun DriverTripScreen(
                 "Start trip", { if (access.isOff) access.resolve() else vm.start() }, "Back to Home", onDone, busy = s.busy,
             )
             access.isOff -> LocationOff(s, access, onDone)
-            else -> Driving(s, vm, at, isNight(hour), map, onBack = onDone, onDirections = { onDirections(context, it) })
+            else -> Driving(s, vm, at, fix, now(), isNight(hour), map, onBack = onDone, onDirections = { onDirections(context, it) })
         }
     }
 }
@@ -160,6 +169,8 @@ private fun Driving(
     s: DriverTripState,
     vm: DriverTripViewModel,
     at: LatLng?,
+    fix: LiveFix?,
+    nowMs: Long,
     night: Boolean,
     map: @Composable (MapScene, Modifier) -> Unit,
     onBack: () -> Unit,
@@ -169,6 +180,8 @@ private fun Driving(
     val stop = s.nextStop ?: return
     val rider = s.next
     StatusBarIcons(light = night)
+    val gps = fixState(fix, nowMs)
+    val gpsWords = fixWords(fix, nowMs, none = "Looking for your location.")
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val panelMax = maxHeight * PANEL_MAX_SHARE
         map(
@@ -176,9 +189,12 @@ private fun Driving(
                 route = s.leg,
                 pickup = if (rider != null) stop.point() else null,
                 dropoff = if (rider == null) stop.point() else null,
-                driver = at,
+                driver = fix?.position,
                 center = at ?: stop.point(),
-                look = MapLook(living = true, night = night, topInset = TSize.livingMapHeight / 2, bottomInset = maxHeight * MAP_COVER),
+                look = MapLook(
+                    living = true, night = night, topInset = TSize.livingMapHeight / 2, bottomInset = maxHeight * MAP_COVER,
+                    driverDimmed = gps != FixState.LIVE,
+                ),
             ),
             Modifier.fillMaxSize(),
         )
@@ -186,7 +202,7 @@ private fun Driving(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(TSpace.md),
             verticalArrangement = Arrangement.spacedBy(TSpace.sm),
         ) {
-            NextCard(s, stop, rider)
+            NextCard(s, stop, rider) { FixLine(gps, gpsWords, onDark = true) }
             BackButton(onBack, Modifier.shadow(TSize.shadowSmall, CircleShape))
         }
         val shape = RoundedCornerShape(topStart = TRadius.sheet, topEnd = TRadius.sheet)
@@ -200,6 +216,13 @@ private fun Driving(
                 .padding(TSpace.md),
             verticalArrangement = Arrangement.spacedBy(TSpace.sm),
         ) {
+            if (!s.connected) {
+                Text(
+                    "Riders can't see where you are right now. Reconnecting.",
+                    style = TText.bodyStrong.copy(color = TColor.danger),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             if (s.notice != null) {
                 Text(s.notice, style = TText.bodyStrong, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
@@ -261,7 +284,7 @@ private fun names(riders: List<DriverBookingRequest>): String {
 }
 
 @Composable
-private fun NextCard(s: DriverTripState, stop: PlannedStop, rider: DriverBookingRequest?) {
+private fun NextCard(s: DriverTripState, stop: PlannedStop, rider: DriverBookingRequest?, status: @Composable () -> Unit) {
     val shape = RoundedCornerShape(TRadius.panel)
     Column(
         Modifier.fillMaxWidth().shadow(TSize.shadowSmall, shape).background(TColor.text, shape)
@@ -276,6 +299,7 @@ private fun NextCard(s: DriverTripState, stop: PlannedStop, rider: DriverBooking
         Text(what, style = TText.body.copy(color = TColor.roadMuted))
         val time = formatStopTime(stop.at)
         if (time.isNotBlank()) Text("Planned for $time", style = TText.body.copy(color = TColor.roadMuted))
+        status()
     }
 }
 
