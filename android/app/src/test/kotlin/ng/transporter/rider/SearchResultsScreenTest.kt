@@ -52,7 +52,7 @@ class SearchResultsScreenTest {
 
     private fun render(vm: SearchResultsViewModel, onBack: () -> Unit = {}) {
         compose.setContent {
-            TransporterTheme { SearchResultsScreen(onBack = onBack, onChoose = { ride, seats -> chosen = ride.tripId to seats }, vm = vm, map = { s, modifier -> scene = s; Box(modifier) }) }
+            TransporterTheme { SearchResultsScreen(onBack = onBack, onChoose = { ride, seats, _ -> chosen = ride.tripId to seats }, vm = vm, map = { s, modifier -> scene = s; Box(modifier) }) }
         }
     }
 

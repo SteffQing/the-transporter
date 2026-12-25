@@ -459,11 +459,12 @@ private fun AppNavHost(
         ) {
             SearchResultsScreen(
                 onBack = { nav.popBackStack() },
-                onChoose = { ride, seats ->
+                onChoose = { ride, seats, walk ->
                     nav.navigate(
                         Routes.ride(
                             ride.tripId, ride.board.distanceFromStartM, ride.alight.distanceFromStartM,
                             ride.board.name.ifBlank { ride.board.city }, ride.alight.name.ifBlank { ride.alight.city }, seats,
+                            walk.toPickupM, walk.fromDropoffM,
                         ),
                     )
                 },
@@ -479,6 +480,8 @@ private fun AppNavHost(
                 navArgument("board") { type = NavType.StringType; defaultValue = "" },
                 navArgument("alight") { type = NavType.StringType; defaultValue = "" },
                 navArgument("seats") { type = NavType.IntType; defaultValue = 1 },
+                navArgument("walkTo") { type = NavType.IntType; defaultValue = -1 },
+                navArgument("walkFrom") { type = NavType.IntType; defaultValue = -1 },
             ),
         ) {
             RideDetailsScreen(

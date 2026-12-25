@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
 import ng.transporter.model.BookingsResponse
@@ -28,9 +29,12 @@ class RideDetailsTest {
     private val api = FakeTransporterApi().apply { onTripDetail = { _, _, _ -> trip() } }
     private val booked = mutableListOf<String>()
 
-    private fun render(seats: Int = 2): RideDetailsViewModel {
+    private fun render(seats: Int = 2, walkTo: Int = -1, walkFrom: Int = -1): RideDetailsViewModel {
         val handle = SavedStateHandle(
-            mapOf("id" to "t1", "boardM" to 50_000, "alightM" to 200_000, "board" to "Jabi Park", "alight" to "Lokoja Market", "seats" to seats),
+            mapOf(
+                "id" to "t1", "boardM" to 50_000, "alightM" to 200_000, "board" to "Jabi Park", "alight" to "Lokoja Market", "seats" to seats,
+                "walkTo" to walkTo, "walkFrom" to walkFrom,
+            ),
         )
         val vm = RideDetailsViewModel(handle, api, InMemorySessionStore(testSession(userId = "u1")))
         compose.setContent { TransporterTheme { RideDetailsScreen({}, { booked += it }, vm) } }
@@ -122,5 +126,23 @@ class RideDetailsTest {
     fun timesFollowTheDistance() {
         // An eighth of the way through an eight-hour trip.
         assertEquals("2026-12-24T08:00+01:00", trip().timeAt(50_000))
+    }
+
+    @Test
+    fun theWalkToThePickupAndFromTheDropOff_isSaid() {
+        api.onTripDetail = { _, _, _ -> trip().copy(notes = "I wait by the Total filling station.") }
+        render(walkTo = 600, walkFrom = 4_000)
+        waitForText("Ask for 2 seats")
+        compose.onNodeWithText("600 m from your start, about 9 min on foot", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("4 km from where you're going, too far to walk", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Note from Adebayo").performScrollTo().assertExists()
+        compose.onNodeWithText("\u201CI wait by the Total filling station.\u201D").assertExists()
+    }
+
+    @Test
+    fun withoutKnownPlaces_noWalkIsGuessed() {
+        render()
+        waitForText("Ask for 2 seats")
+        compose.onNodeWithText("on foot", substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
 }

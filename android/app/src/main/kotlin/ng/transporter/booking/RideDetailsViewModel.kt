@@ -16,6 +16,7 @@ import ng.transporter.network.BookBody
 import ng.transporter.network.SessionStore
 import ng.transporter.network.TransporterApi
 import ng.transporter.network.userMessage
+import ng.transporter.model.RideWalk
 import javax.inject.Inject
 
 data class RideDetailsState(
@@ -24,6 +25,8 @@ data class RideDetailsState(
     val board: String = "",
     val alight: String = "",
     val seats: Int = 1,
+    /** Straight-line metres from the places they chose to the pick-up and drop-off; null when not known. */
+    val walk: RideWalk = RideWalk(),
     val loading: Boolean = true,
     val trip: TripDetail? = null,
     val loadError: String? = null,
@@ -63,6 +66,10 @@ class RideDetailsViewModel @Inject constructor(
             board = handle.get<String>("board").orEmpty(),
             alight = handle.get<String>("alight").orEmpty(),
             seats = handle.get<Int>("seats") ?: 1,
+            walk = RideWalk(
+                toPickupM = handle.get<Int>("walkTo")?.takeIf { it >= 0 },
+                fromDropoffM = handle.get<Int>("walkFrom")?.takeIf { it >= 0 },
+            ),
         ),
     )
     val state: StateFlow<RideDetailsState> = _state

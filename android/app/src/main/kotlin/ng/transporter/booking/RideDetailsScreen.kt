@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ng.transporter.model.walkWords
 import ng.transporter.model.PlannedDriverCard
 import ng.transporter.model.TripDetail
 import ng.transporter.model.formatNaira
@@ -113,11 +114,17 @@ private fun Ride(s: RideDetailsState, trip: TripDetail) {
         val from = trip.origin?.place.orEmpty()
         val to = trip.destination?.place.orEmpty()
         if (s.boardM > 0 && from.isNotBlank()) Stop(from, trip.timeAt(0), "The car leaves from here")
-        Stop(s.board, trip.timeAt(s.boardM), "Get in", mine = true)
-        Stop(s.alight, trip.timeAt(s.alightM), "Get out", mine = true)
+        Stop(s.board, trip.timeAt(s.boardM), "Get in", mine = true, walk = s.walk.toPickupM?.let { walkWords(it, "your start") })
+        Stop(s.alight, trip.timeAt(s.alightM), "Get out", mine = true, walk = s.walk.fromDropoffM?.let { walkWords(it, "where you're going") })
         if (s.alightM < trip.totalDistanceM && to.isNotBlank()) Stop(to, trip.timeAt(trip.totalDistanceM), "The car goes on to here")
     }
-    if (trip.notes.isNotBlank()) Text("\u201C${trip.notes}\u201D", style = TText.body.copy(color = TColor.textMuted))
+    if (trip.notes.isNotBlank()) {
+        // Where exactly to stand, what to look for: the driver's own words.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TSpace.xxs)) {
+            Text("Note from ${trip.driver.name.substringBefore(' ').ifBlank { "the driver" }}", style = TText.caption)
+            Text("\u201C${trip.notes}\u201D", style = TText.body)
+        }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(seatLabel(s.seats), style = TText.bodyStrong)
@@ -156,7 +163,7 @@ private fun Driver(d: PlannedDriverCard) {
 }
 
 @Composable
-private fun Stop(place: String, at: String, note: String, mine: Boolean = false) {
+private fun Stop(place: String, at: String, note: String, mine: Boolean = false, walk: String? = null) {
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TSpace.sm),
@@ -165,6 +172,7 @@ private fun Stop(place: String, at: String, note: String, mine: Boolean = false)
         Column(Modifier.weight(1f)) {
             Text(place, style = if (mine) TText.bodyStrong else TText.body)
             Text(if (mine) "Your stop: ${note.lowercase()} here" else note, style = TText.caption)
+            if (walk != null) Text(walk, style = TText.caption)
         }
         Text(formatStopTime(at), style = TText.bodyStrong)
     }

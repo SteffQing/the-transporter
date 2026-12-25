@@ -67,6 +67,8 @@ import ng.transporter.ui.BackButton
 import ng.transporter.ui.ErrorText
 import ng.transporter.ui.LivingMap
 import ng.transporter.ui.LocalReducedMotion
+import ng.transporter.model.RideWalk
+import ng.transporter.model.walkWords
 import ng.transporter.ui.MapLook
 import ng.transporter.ui.MapOverlay
 import ng.transporter.ui.MapReach
@@ -96,7 +98,7 @@ private enum class ResultsMode { Loading, Error, Empty, Results }
 @Composable
 fun SearchResultsScreen(
     onBack: () -> Unit,
-    onChoose: (SearchResult, Int) -> Unit,
+    onChoose: (SearchResult, Int, RideWalk) -> Unit,
     vm: SearchResultsViewModel = hiltViewModel(),
     // A slot, so tests never load a real map.
     map: @Composable (MapScene, Modifier) -> Unit = { scene, modifier -> LivingMap(scene, modifier) },
@@ -167,7 +169,7 @@ fun SearchResultsScreen(
                 }
             }
             val chosen = s.selectedTrip
-            if (mode == ResultsMode.Results && chosen != null) ChosenRideBar(chosen, s.seats) { onChoose(chosen, s.seats) }
+            if (mode == ResultsMode.Results && chosen != null) ChosenRideBar(chosen, s.seats) { onChoose(chosen, s.seats, s.walks()) }
         }
         BackButton(
             onClick = onBack,
@@ -295,10 +297,10 @@ private fun MeetingPoints(s: SearchResultsState) {
     val pickup = s.origin?.let { from -> pickupOf(s)?.let { distanceBetween(from, it) } }
     val dropoff = s.destination?.let { to -> dropoffOf(s)?.let { distanceBetween(to, it) } }
     val ride = s.selectedTrip ?: return
-    MeetingRow(Art.Pin, "Get in", ride.board.name.ifBlank { ride.board.city }, pickup?.let { "${formatDistance(it)} from your start" })
+    MeetingRow(Art.Pin, "Get in", ride.board.name.ifBlank { ride.board.city }, pickup?.let { walkWords(it, "your start") })
     MeetingRow(
         Art.PinGo, "Get out", ride.alight.name.ifBlank { ride.alight.city },
-        dropoff?.let { "${formatDistance(it)} from where you're going" },
+        dropoff?.let { walkWords(it, "where you're going") },
     )
 }
 
@@ -386,3 +388,9 @@ private fun TextAction(text: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) { Text(text, style = TText.bodyStrong.copy(color = TColor.primary)) }
 }
+
+/** How far the chosen ride's pick-up and drop-off are from the places they chose, to carry to the next screen. */
+private fun SearchResultsState.walks(): RideWalk = RideWalk(
+    toPickupM = origin?.let { from -> pickupOf(this)?.let { distanceBetween(from, it) } },
+    fromDropoffM = destination?.let { to -> dropoffOf(this)?.let { distanceBetween(to, it) } },
+)

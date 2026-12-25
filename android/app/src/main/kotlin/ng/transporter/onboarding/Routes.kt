@@ -57,9 +57,11 @@ object Routes {
         "rider/search?from=${enc(from)}&to=${enc(to)}&date=$date&seats=$seats" +
             "&fromLat=${fromLat ?: ""}&fromLng=${fromLng ?: ""}&toLat=${toLat ?: ""}&toLng=${toLng ?: ""}"
     // One ride before asking for it, then the booking it becomes.
-    const val RIDE_PATTERN = "rider/ride/{id}?boardM={boardM}&alightM={alightM}&board={board}&alight={alight}&seats={seats}"
-    fun ride(id: String, boardM: Int, alightM: Int, board: String, alight: String, seats: Int) =
-        "rider/ride/${enc(id)}?boardM=$boardM&alightM=$alightM&board=${enc(board)}&alight=${enc(alight)}&seats=$seats"
+    const val RIDE_PATTERN = "rider/ride/{id}?boardM={boardM}&alightM={alightM}&board={board}&alight={alight}&seats={seats}&walkTo={walkTo}&walkFrom={walkFrom}"
+    // walkTo / walkFrom: straight-line metres from the chosen places to the pick-up and drop-off, -1 when unknown.
+    fun ride(id: String, boardM: Int, alightM: Int, board: String, alight: String, seats: Int, walkTo: Int? = null, walkFrom: Int? = null) =
+        "rider/ride/${enc(id)}?boardM=$boardM&alightM=$alightM&board=${enc(board)}&alight=${enc(alight)}&seats=$seats" +
+            "&walkTo=${walkTo ?: -1}&walkFrom=${walkFrom ?: -1}"
     const val BOOKING_PATTERN = "rider/booking/{id}"
     fun booking(id: String) = "rider/booking/${enc(id)}"
     const val DRIVER_PUBLISH_ROUTE_PATTERN =
