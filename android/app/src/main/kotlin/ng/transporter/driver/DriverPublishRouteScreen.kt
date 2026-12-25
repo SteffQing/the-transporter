@@ -164,11 +164,13 @@ fun DriverPublishRouteScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            earningsWords(s.contributionNaira.toLongOrNull(), s.seats.toIntOrNull(), s.commissionPct)?.let { Text(it, style = TText.caption) }
             ApprovalChoice(s.approval, vm::updateApproval)
             OutlinedTextField(
                 value = s.notes,
                 onValueChange = vm::updateNotes,
-                label = { Text("Notes (optional)") },
+                label = { Text("Meeting note (optional)") },
+                placeholder = { Text("Where to wait and what to look for, like \"by the Total filling station\"") },
                 modifier = Modifier.fillMaxWidth(),
             )
             if (s.maxSeats == 0) {

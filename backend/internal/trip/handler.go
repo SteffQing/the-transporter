@@ -30,6 +30,7 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	// Drivers
 	mux.Handle("POST /v1/trips", g.Driver(httpx.Handler(h.publish)))
 	mux.Handle("GET /v1/driver/trips", g.Driver(httpx.Handler(h.driverTrips)))
+	mux.Handle("GET /v1/driver/fees", g.Driver(httpx.Handler(h.fees)))
 	mux.Handle("GET /v1/trips/{id}/bookings", g.Driver(httpx.Handler(h.requests)))
 	mux.Handle("POST /v1/bookings/{id}/approve", g.Driver(httpx.Handler(h.approve)))
 	mux.Handle("POST /v1/bookings/{id}/decline", g.Driver(httpx.Handler(h.decline)))

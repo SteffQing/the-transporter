@@ -19,6 +19,7 @@ import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.DriverBookingRequestsResponse
 import ng.transporter.model.RouteAlternativesResponse
+import ng.transporter.model.DriverFees
 import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
@@ -339,6 +340,7 @@ class FakeTransporterApi : TransporterApi {
     var onReportNoShow: suspend (String) -> Unit = {}
     var onApplyAsDriver: suspend (ApplyBody) -> Unit = {}
     var onDriverMe: suspend () -> DriverMe = { testDriverMe() }
+    var onDriverFees: suspend () -> DriverFees = { DriverFees(15) }
     var onGoOnline: suspend (LatLngBody) -> Unit = {}
     var onGoOffline: suspend () -> Unit = {}
     var onSubmitNin: suspend (List<MultipartBody.Part>) -> VerificationCheck = { testCheck(kind = "nin") }
@@ -441,6 +443,7 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun completeTrip(id: String): DriverPublishedTrip = onCompleteTrip(id)
     override suspend fun applyAsDriver(body: ApplyBody) = onApplyAsDriver(body)
     override suspend fun driverMe(): DriverMe = onDriverMe()
+    override suspend fun driverFees(): DriverFees = onDriverFees()
     var onDeleteVehicle: suspend () -> Unit = {}
     override suspend fun deleteVehicle(): Response<Unit> { onDeleteVehicle(); return Response.success(Unit) }
     override suspend fun goOnline(body: LatLngBody) = onGoOnline(body)

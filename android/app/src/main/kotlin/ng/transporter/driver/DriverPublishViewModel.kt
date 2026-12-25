@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ng.transporter.model.formatNaira
 import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.PlaceResult
 import ng.transporter.model.RouteResponse
@@ -29,6 +30,8 @@ data class DriverPublishState(
     val loadingRoutes: Boolean = true,
     val publishing: Boolean = false,
     val maxSeats: Int = 0,
+    /** The platform's share of each seat, in percent; null until the server says. */
+    val commissionPct: Int? = null,
     /** Picked on Home; fixed here. */
     val date: String = LocalDate.now(LAGOS).plusDays(1).toString(),
     val time: String = "08:00",
@@ -88,9 +91,10 @@ class DriverPublishViewModel @Inject constructor(
         runCatching {
             val routes = api.routeAlternatives(from.lat, from.lng, to.lat, to.lng).routes
             val seats = runCatching { api.driverMe().driver.seats }.getOrDefault(0)
-            routes to seats
-        }.onSuccess { (routes, seats) ->
-            _state.update { it.copy(routes = routes, maxSeats = seats, loadingRoutes = false) }
+            val fee = runCatching { api.driverFees().commissionPct }.getOrNull()
+            Triple(routes, seats, fee)
+        }.onSuccess { (routes, seats, fee) ->
+            _state.update { it.copy(routes = routes, maxSeats = seats, commissionPct = fee ?: it.commissionPct, loadingRoutes = false) }
         }.onFailure { e ->
             _state.update { it.copy(loadingRoutes = false, error = e.userMessage()) }
         }
@@ -201,4 +205,20 @@ internal fun departureTimeProblem(
         d.atTime(t).atZone(LAGOS).isBefore(now.plusMinutes(MIN_LEAD_MINUTES)) -> "Leave at least 30 minutes from now."
         else -> null
     }
+}
+
+/**
+ * What the driver takes home at this price, said before they publish. The split is the
+ * server's (the fee is taken off each seat, rounded down in kobo). Riders going part of the
+ * way pay a share by distance, so the total is for every seat filled the whole way. Null
+ * until there's a price.
+ */
+internal fun earningsWords(perSeatNaira: Long?, seats: Int?, commissionPct: Int?): String? {
+    if (perSeatNaira == null || perSeatNaira <= 0 || seats == null || seats <= 0) return null
+    val seatKobo = perSeatNaira * 100
+    if (commissionPct == null) return "Riders going part of the way pay less than ${formatNaira(seatKobo)}."
+    val keepKobo = seatKobo - seatKobo * commissionPct / 100
+    val each = "You get ${formatNaira(keepKobo)} a seat after our $commissionPct% fee."
+    val all = if (seats == 1) "" else " ${formatNaira(keepKobo * seats)} if all $seats seats go the whole way."
+    return each + all + " Riders going part of the way pay less."
 }

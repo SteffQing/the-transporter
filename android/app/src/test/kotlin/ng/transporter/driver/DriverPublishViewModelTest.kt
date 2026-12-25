@@ -259,4 +259,15 @@ class DriverPublishViewModelTest {
         assertNull(problem("2027-01-04", "10:30"))
         assertEquals("Pick a departure time.", problem("2027-01-05", "nine"))
     }
+
+    @Test
+    fun earnings_areTheServersSplit_perSeatAndForAFullCar() {
+        assertEquals(
+            "You get ₦4,250 a seat after our 15% fee. ₦12,750 if all 3 seats go the whole way. Riders going part of the way pay less.",
+            earningsWords(5_000, 3, 15),
+        )
+        assertEquals("You get ₦5,000 a seat after our 0% fee. Riders going part of the way pay less.", earningsWords(5_000, 1, 0))
+        assertNull(earningsWords(null, 3, 15))
+        assertNull(earningsWords(0, 3, 15))
+    }
 }

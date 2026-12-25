@@ -121,6 +121,10 @@ data class DriverProfile(
 @Serializable
 data class DriverMe(val driver: DriverProfile, val online: Boolean = false) // the API no longer sends online
 
+/** The share the platform keeps of each seat, for the price preview before publishing. */
+@Serializable
+data class DriverFees(@SerialName("commission_pct") val commissionPct: Int)
+
 @Serializable
 data class TripOffer(
     val trip: Trip,

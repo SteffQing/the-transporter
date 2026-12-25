@@ -246,4 +246,24 @@ class DriverPublishRouteScreenTest {
         compose.onNodeWithText("2h · 140 km · Clear roads").assertExists()
         compose.onNodeWithText(NO_TRAFFIC_NOTE).assertDoesNotExist()
     }
+
+    @Test
+    fun thePrice_saysWhatTheDriverTakesHome_beforePublishing() {
+        render()
+        waitForText("Via A2")
+        compose.runOnIdle { vm.updateContribution("5000") }
+        compose.onNodeWithText("You get ₦4,250 a seat after our 15% fee. Riders going part of the way pay less.")
+            .performScrollTo().assertExists()
+        compose.onNodeWithText("Meeting note (optional)").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun withoutTheFee_thePriceStillSaysPartOfTheWayCostsLess() {
+        api.onDriverFees = { throw java.io.IOException("offline") }
+        render()
+        waitForText("Via A2")
+        compose.runOnIdle { vm.updateContribution("5000") }
+        compose.onNodeWithText("Riders going part of the way pay less than ₦5,000.").performScrollTo().assertExists()
+        compose.onNodeWithText("Publish journey").performScrollTo().assertIsEnabled()
+    }
 }

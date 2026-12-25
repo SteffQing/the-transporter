@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import ng.transporter.model.BankAccountResponse
 import ng.transporter.model.BanksResponse
 import ng.transporter.model.BookingsResponse
+import ng.transporter.model.DriverFees
 import ng.transporter.model.DriverMe
 import ng.transporter.model.DriverPublishedTrip
 import ng.transporter.model.DriverBookingRequestsResponse
@@ -177,6 +178,7 @@ interface TransporterApi {
     // ---- driver ----
     @POST("v1/driver/apply") suspend fun applyAsDriver(@Body body: ApplyBody)
     @GET("v1/driver/me") suspend fun driverMe(): DriverMe
+    @GET("v1/driver/fees") suspend fun driverFees(): DriverFees
     @DELETE("v1/driver/vehicle") suspend fun deleteVehicle(): Response<Unit>
     @POST("v1/driver/online") suspend fun goOnline(@Body body: LatLngBody)
     @POST("v1/driver/offline") suspend fun goOffline()

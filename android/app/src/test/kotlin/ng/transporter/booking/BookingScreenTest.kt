@@ -145,7 +145,7 @@ class BookingScreenTest {
         show(BookingState(loading = false, booking = booking("confirmed").copy(cancelRefundKobo = 750_000, lateCancel = rules)))
         compose.onNodeWithText("Cancel booking").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("you get ₦7,500 of your ₦15,000 back", substring = true).assertExists()
+        compose.onNodeWithText("Pickup is close, so you get ₦7,500 of your ₦15,000 back", substring = true).assertExists()
     }
 
     @Test
