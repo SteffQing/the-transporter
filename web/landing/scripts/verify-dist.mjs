@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "../dist");
-const required = ["index.html", "privacy/index.html", "delete-account/index.html", "404.html", "favicon.svg", ".well-known/assetlinks.json"];
+const required = ["index.html", "privacy/index.html", "delete-account/index.html", "share/index.html", "404.html", "favicon.svg", ".well-known/assetlinks.json"];
 
 let ok = true;
 for (const file of required) {

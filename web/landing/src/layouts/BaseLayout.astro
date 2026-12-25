@@ -8,9 +8,11 @@ import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL } from "../lib/site";
 interface Props {
   title?: string;
   description?: string;
+  /** Keeps a page out of search results (a private link, for example). */
+  noindex?: boolean;
 }
 
-const { title = `${SITE_NAME} — Share the Journey`, description = DEFAULT_DESCRIPTION } = Astro.props;
+const { title = `${SITE_NAME} — Share the Journey`, description = DEFAULT_DESCRIPTION, noindex = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, SITE_URL).href;
 ---
 
@@ -22,6 +24,7 @@ const canonical = new URL(Astro.url.pathname, SITE_URL).href;
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="theme-color" content={tokens.color.primary} />
     <meta property="og:type" content="website" />

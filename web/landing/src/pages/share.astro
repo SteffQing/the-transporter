@@ -1,0 +1,444 @@
+---
+// The page a "Share my trip" link opens: /share#<token>. The token stays after
+// "#", so it never reaches a server or a log. Everything here comes from
+// GET /v1/share/{token}, asked again every 15 seconds while the page is open.
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Logo from "../components/Logo.astro";
+---
+
+<BaseLayout title="Follow a trip — The Transporter" description="Someone shared their trip with you." noindex>
+  <main class="share wrap" id="main">
+    <a class="brand" href="/"><Logo class="brand-mark" /> The Transporter</a>
+
+    <section class="state" data-state="loading" aria-live="polite">
+      <h1 id="headline">Finding the car…</h1>
+      <p id="detail" class="detail"></p>
+    </section>
+
+    <div class="trip" id="trip" hidden>
+      <div class="map" id="map" role="img" aria-label="Map of where the car is">
+        <div class="tiles" id="tiles"></div>
+        <span class="pin pin-pickup" id="pin-pickup" hidden></span>
+        <span class="pin pin-dropoff" id="pin-dropoff" hidden></span>
+        <span class="pin pin-car" id="pin-car" hidden></span>
+        <a class="credit" href="https://www.openstreetmap.org/copyright" rel="noopener">© OpenStreetMap contributors</a>
+      </div>
+      <p class="fresh" id="fresh"></p>
+
+      <section class="car" aria-label="The car">
+        <p class="plate" id="plate"></p>
+        <div>
+          <p class="car-name" id="vehicle"></p>
+          <p class="muted" id="driver"></p>
+        </div>
+      </section>
+
+      <ol class="stops">
+        <li><span class="dot dot-pickup"></span><div><p class="muted">Pickup</p><p class="stop-name" id="pickup"></p></div><p class="time" id="pickup-at"></p></li>
+        <li><span class="dot dot-dropoff"></span><div><p class="muted">Drop-off</p><p class="stop-name" id="dropoff"></p></div><p class="time" id="dropoff-at"></p></li>
+      </ol>
+
+      <p class="muted note">This link only shows this trip, and stops working when the trip ends.</p>
+    </div>
+  </main>
+</BaseLayout>
+
+<script>
+  type Stop = { name: string; lat: number; lng: number; at: string };
+  type Fix = { lat: number; lng: number; at: string };
+  type Shared = {
+    status: "not_left" | "to_pickup" | "on_board";
+    driver_name: string;
+    vehicle: string;
+    plate: string;
+    pickup: Stop;
+    dropoff: Stop;
+    location: Fix | null;
+    now: string;
+  };
+
+  const API = (import.meta.env.PUBLIC_API_URL ?? "http://localhost:8080").replace(/\/$/, "");
+  const ASK_EVERY_MS = 15_000;
+  const LIVE_S = 60; // the same thresholds as the app
+  const LOST_S = 5 * 60;
+  const TILE = 256;
+  const MAX_ZOOM = 16;
+  const MIN_ZOOM = 6;
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const token = decodeURIComponent(location.hash.slice(1)).trim();
+  const clock = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+
+  let last: Shared | null = null;
+  // The server's clock minus this phone's, so "updated 20 s ago" is right even if the phone's clock isn't.
+  let skewMs = 0;
+  let timer: number | undefined;
+
+  function say(state: string, headline: string, detail = "") {
+    const box = document.querySelector<HTMLElement>(".state")!;
+    box.dataset.state = state;
+    $("headline").textContent = headline;
+    $("detail").textContent = detail;
+  }
+
+  function headline(s: Shared): [string, string] {
+    const driver = s.driver_name || "The driver";
+    switch (s.status) {
+      case "not_left":
+        return [`${driver} hasn't set off yet`, `Pickup at ${s.pickup.name}, around ${clock.format(new Date(s.pickup.at))}.`];
+      case "to_pickup":
+        return [`${driver} is on the way to ${s.pickup.name}`, `Planned pickup around ${clock.format(new Date(s.pickup.at))}.`];
+      default:
+        return [`On board, heading to ${s.dropoff.name}`, `Expected around ${clock.format(new Date(s.dropoff.at))}.`];
+    }
+  }
+
+  function ago(s: number): string {
+    if (s < 60) return `${Math.max(1, Math.round(s))} s ago`;
+    const m = Math.round(s / 60);
+    return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+  }
+
+  /** How old the car's position is, said plainly; it never claims "live" for an old one. */
+  function freshness() {
+    const fresh = $("fresh");
+    if (!last) return;
+    if (!last.location) {
+      fresh.dataset.tone = "quiet";
+      fresh.textContent = last.status === "not_left" ? "The car shows here once the trip starts." : "Waiting for the car's first position.";
+      return;
+    }
+    const age = (Date.now() + skewMs - Date.parse(last.location.at)) / 1000;
+    if (age <= LIVE_S) {
+      fresh.dataset.tone = "live";
+      fresh.textContent = `Live · updated ${ago(age)}`;
+    } else if (age <= LOST_S) {
+      fresh.dataset.tone = "stale";
+      fresh.textContent = `Last seen ${ago(age)}. The driver's phone may have lost signal.`;
+    } else {
+      fresh.dataset.tone = "lost";
+      fresh.textContent = `No position for ${ago(age).replace(" ago", "")}. This is where the car was last seen.`;
+    }
+  }
+
+  // ---- a small map: OpenStreetMap tiles placed by hand, no library ----
+
+  function world(lat: number, lng: number, z: number): [number, number] {
+    const size = TILE * 2 ** z;
+    const sin = Math.sin((lat * Math.PI) / 180);
+    return [((lng + 180) / 360) * size, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size];
+  }
+
+  /** The closest zoom that keeps every point in view, with room around the edges. */
+  function zoomFor(points: [number, number][], w: number, h: number): number {
+    for (let z = MAX_ZOOM; z > MIN_ZOOM; z--) {
+      const px = points.map(([la, ln]) => world(la, ln, z));
+      const xs = px.map((p) => p[0]);
+      const ys = px.map((p) => p[1]);
+      if (Math.max(...xs) - Math.min(...xs) < w * 0.7 && Math.max(...ys) - Math.min(...ys) < h * 0.7) return z;
+    }
+    return MIN_ZOOM;
+  }
+
+  function drawMap(s: Shared) {
+    const map = $("map");
+    const w = map.clientWidth;
+    const h = map.clientHeight;
+    // What matters now: the car and where it's heading next.
+    const next = s.status === "on_board" ? s.dropoff : s.pickup;
+    const focus: [number, number][] = s.location ? [[s.location.lat, s.location.lng], [next.lat, next.lng]] : [[s.pickup.lat, s.pickup.lng], [s.dropoff.lat, s.dropoff.lng]];
+    const z = zoomFor(focus, w, h);
+    const pts = focus.map(([la, ln]) => world(la, ln, z));
+    const cx = (Math.min(...pts.map((p) => p[0])) + Math.max(...pts.map((p) => p[0]))) / 2;
+    const cy = (Math.min(...pts.map((p) => p[1])) + Math.max(...pts.map((p) => p[1]))) / 2;
+    const left = cx - w / 2;
+    const top = cy - h / 2;
+    const count = 2 ** z;
+
+    const tiles = $("tiles");
+    tiles.replaceChildren();
+    for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + h) / TILE); ty++) {
+      if (ty < 0 || ty >= count) continue;
+      for (let tx = Math.floor(left / TILE); tx <= Math.floor((left + w) / TILE); tx++) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.src = `https://tile.openstreetmap.org/${z}/${((tx % count) + count) % count}/${ty}.png`;
+        img.style.transform = `translate(${tx * TILE - left}px, ${ty * TILE - top}px)`;
+        tiles.append(img);
+      }
+    }
+
+    const place = (id: string, at: { lat: number; lng: number } | null) => {
+      const pin = $(id);
+      if (!at) return void (pin.hidden = true);
+      const [x, y] = world(at.lat, at.lng, z);
+      const inside = x >= left && x <= left + w && y >= top && y <= top + h;
+      pin.hidden = !inside;
+      pin.style.transform = `translate(${x - left}px, ${y - top}px)`;
+    };
+    place("pin-pickup", s.status === "on_board" ? null : s.pickup);
+    place("pin-dropoff", s.dropoff);
+    place("pin-car", s.location);
+  }
+
+  function show(s: Shared) {
+    last = s;
+    skewMs = Date.parse(s.now) - Date.now();
+    const [title, detail] = headline(s);
+    say("ok", title, detail);
+    $("trip").hidden = false;
+    $("plate").textContent = s.plate || "No plate";
+    $("vehicle").textContent = s.vehicle || "Car";
+    $("driver").textContent = `Driven by ${s.driver_name}`;
+    $("pickup").textContent = s.pickup.name;
+    $("pickup-at").textContent = clock.format(new Date(s.pickup.at));
+    $("dropoff").textContent = s.dropoff.name;
+    $("dropoff-at").textContent = clock.format(new Date(s.dropoff.at));
+    document.querySelector<HTMLElement>(".trip")!.dataset.status = s.status;
+    drawMap(s);
+    freshness();
+  }
+
+  function end(headlineText: string, detail: string) {
+    window.clearTimeout(timer);
+    timer = undefined;
+    last = null;
+    $("trip").hidden = true;
+    say("ended", headlineText, detail);
+  }
+
+  async function ask() {
+    window.clearTimeout(timer);
+    try {
+      const res = await fetch(`${API}/v1/share/${encodeURIComponent(token)}`, { cache: "no-store", referrerPolicy: "no-referrer" });
+      if (res.status === 410) return end("This trip is no longer shared", "The trip has ended, or the person who shared it stopped sharing.");
+      if (res.status === 404) return end("This link isn't right", "Ask the person who sent it to share their trip again.");
+      if (!res.ok) throw new Error(String(res.status));
+      show((await res.json()) as Shared);
+    } catch {
+      // Keep what's on screen; its age keeps counting, so an old position never looks live.
+      if (!last) say("error", "We can't reach the trip right now", "Check your connection. We'll keep trying.");
+    }
+    if (!document.hidden) timer = window.setTimeout(ask, ASK_EVERY_MS);
+  }
+
+  if (!token) {
+    end("This link isn't complete", "Ask the person who sent it to share their trip again.");
+  } else {
+    ask();
+    window.setInterval(freshness, 1_000);
+    // No asking while nobody is looking; ask straight away on return.
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && (last || !timer)) ask();
+      else window.clearTimeout(timer);
+    });
+    window.addEventListener("resize", () => last && drawMap(last));
+  }
+</script>
+
+<style>
+  .share {
+    max-width: 34rem;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    padding-block: var(--space-lg) var(--space-xl);
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-xs);
+    color: var(--color-text);
+    font-weight: var(--type-body-strong-weight);
+    text-decoration: none;
+  }
+
+  .brand :global(.brand-mark) {
+    width: var(--size-icon-medium);
+    height: var(--size-icon-medium);
+    color: var(--color-primary);
+  }
+
+  h1 {
+    font-size: var(--type-heading-size);
+    font-weight: var(--type-heading-weight);
+    line-height: var(--type-heading-line);
+  }
+
+  .detail,
+  .muted {
+    color: var(--color-text-muted);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+  }
+
+  .detail {
+    font-size: var(--type-body-size);
+    line-height: var(--type-body-line);
+    margin-top: var(--space-xxs);
+  }
+
+  .state[data-state="ended"] h1,
+  .state[data-state="error"] h1 {
+    color: var(--color-text-muted);
+  }
+
+  .trip {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+  }
+
+  .trip[hidden] {
+    display: none;
+  }
+
+  .map {
+    position: relative;
+    overflow: hidden;
+    height: calc(var(--size-live-map-height) * 1.5);
+    border-radius: var(--radius-panel);
+    background: var(--color-map-ground);
+  }
+
+  .tiles img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 256px;
+    height: 256px;
+    user-select: none;
+  }
+
+  .pin {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--space-md);
+    height: var(--space-md);
+    margin: calc(var(--space-md) / -2) 0 0 calc(var(--space-md) / -2);
+    border-radius: var(--radius-pill);
+    border: var(--space-hair) solid var(--color-on-primary);
+  }
+
+  .pin[hidden] {
+    display: none;
+  }
+
+  .pin-pickup,
+  .dot-pickup {
+    background: var(--color-primary);
+  }
+
+  .pin-dropoff,
+  .dot-dropoff {
+    background: var(--color-leaf-ink);
+  }
+
+  .pin-car {
+    width: var(--space-lg);
+    height: var(--space-lg);
+    margin: calc(var(--space-lg) / -2) 0 0 calc(var(--space-lg) / -2);
+    background: var(--color-map-driver);
+    box-shadow: 0 0 0 var(--space-xs) color-mix(in srgb, var(--color-map-driver) 25%, transparent);
+  }
+
+  .credit {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: var(--space-hair) var(--space-xs);
+    background: color-mix(in srgb, var(--color-background) 85%, transparent);
+    color: var(--color-text-muted);
+    font-size: var(--type-caption-size);
+    text-decoration: none;
+  }
+
+  .fresh {
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line);
+    font-weight: var(--type-body-strong-weight);
+  }
+
+  .fresh[data-tone="live"] {
+    color: var(--color-leaf-ink);
+  }
+
+  .fresh[data-tone="stale"] {
+    color: var(--color-note-title);
+  }
+
+  .fresh[data-tone="lost"] {
+    color: var(--color-danger);
+  }
+
+  .fresh[data-tone="quiet"] {
+    color: var(--color-text-muted);
+    font-weight: var(--type-body-weight);
+  }
+
+  .car {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    padding: var(--space-md);
+    border-radius: var(--radius-tile);
+    background: var(--color-surface);
+  }
+
+  /* The thing to look for at the roadside, so it reads like the plate itself. */
+  .plate {
+    flex: none;
+    padding: var(--space-xs) var(--space-sm);
+    border: var(--space-hair) solid var(--color-text);
+    border-radius: var(--radius-button);
+    background: var(--color-background);
+    font-size: var(--type-lead-size);
+    font-weight: var(--type-title-weight);
+    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .car-name,
+  .stop-name {
+    font-weight: var(--type-body-strong-weight);
+  }
+
+  .stops {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    padding: var(--space-md);
+    border-radius: var(--radius-tile);
+    background: var(--color-surface);
+  }
+
+  .stops li {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
+  .dot {
+    width: var(--space-sm);
+    height: var(--space-sm);
+    border-radius: var(--radius-pill);
+  }
+
+  .time {
+    font-weight: var(--type-body-strong-weight);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .trip[data-status="on_board"] .stops li:first-child {
+    opacity: 0.5;
+  }
+
+  .note {
+    text-align: center;
+  }
+</style>
