@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ng.transporter.model.DriverProfile
 import ng.transporter.rider.SoftPanel
+import ng.transporter.rider.VEHICLE_AND_LICENCE
 import ng.transporter.rider.words
 import ng.transporter.ui.AppIcon
 import ng.transporter.ui.Art
@@ -55,6 +56,7 @@ fun VehicleScreen(
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onPapers: () -> Unit = {},
+    onLicence: () -> Unit = {},
     vm: VehicleViewModel = hiltViewModel(),
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
@@ -66,21 +68,29 @@ fun VehicleScreen(
     ScreenColumn {
         BackButton(onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(TSpace.sm)) {
-            Title("Your vehicle")
+            Title(VEHICLE_AND_LICENCE)
+            // The licence is the driver's, not the car's: it stays when the vehicle is deleted.
+            val licenceRow: @Composable () -> Unit = {
+                GroupRow(AppIcon.SteeringWheel, "Driver's licence", line = s.licence?.words("A clear photo") ?: "A clear photo", onClick = onLicence)
+            }
             when {
                 vehicle != null -> {
                     VehicleCard(vehicle, busy = s.deleting) { asking = true }
-                    s.papers?.let { p ->
-                        ListGroup {
+                    ListGroup {
+                        s.papers?.let { p ->
                             GroupRow(AppIcon.Document, "Vehicle papers", line = p.words("Photos, insurance and ownership"), onClick = onPapers)
                         }
+                        licenceRow()
                     }
-                    Text("To change it, delete it and add the new one.", style = TText.caption)
+                    Text("To change the vehicle, delete it and add the new one.", style = TText.caption)
                 }
-                s.loaded -> Text(
-                    "You have no vehicle. Add the one you drive before you publish a trip.",
-                    style = TText.body.copy(color = TColor.textMuted),
-                )
+                s.loaded -> {
+                    Text(
+                        "You have no vehicle. Add the one you drive before you publish a trip.",
+                        style = TText.body.copy(color = TColor.textMuted),
+                    )
+                    ListGroup { licenceRow() }
+                }
                 s.loadError != null -> SoftPanel(Art.Quiet, "We couldn't open your vehicle", s.loadError.orEmpty(), "Try again", vm::load)
                 else -> SkeletonBlock(Modifier.fillMaxWidth().height(TSize.stepButton), RoundedCornerShape(TRadius.tile))
             }

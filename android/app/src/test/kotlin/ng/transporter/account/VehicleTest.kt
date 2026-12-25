@@ -56,7 +56,7 @@ class VehicleTest {
         show()
         waitForText("Silver Toyota Corolla")
         compose.onNodeWithText("ABC123, 4 seats").assertExists()
-        compose.onNodeWithText("To change it, delete it and add the new one.").assertExists()
+        compose.onNodeWithText("To change the vehicle, delete it and add the new one.").assertExists()
         compose.onNodeWithText("Edit").assertDoesNotExist()
         compose.onNodeWithText("Save").assertDoesNotExist()
         compose.onNodeWithText("Add your vehicle").assertDoesNotExist()
@@ -133,7 +133,7 @@ class VehicleTest {
         var papersOpened = 0
         compose.setContent { TransporterTheme { VehicleScreen({}, {}, onPapers = { papersOpened++ }, vm = VehicleViewModel(api)) } }
         waitForText("Vehicle papers")
-        compose.onNodeWithText("Approved").assertExists()
+        assertTrue(compose.onAllNodesWithText("Approved").fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithText("Vehicle papers").performClick()
         assertEquals(1, papersOpened)
     }
@@ -172,6 +172,8 @@ class VehicleTest {
         compose.waitUntil(4_000) { vm.state.value.vehicle == null }
         assertNull(vm.state.value.papers)
         compose.onNodeWithText("Vehicle papers").assertDoesNotExist()
+        // The licence is the driver's: it stays.
+        compose.onNodeWithText("Driver's licence").assertExists()
     }
 
     @Test
@@ -207,5 +209,18 @@ class VehicleTest {
         compose.waitUntil(4_000) { vm.state.value.vehicle == null }
         val saved = kotlinx.coroutines.runBlocking { cache.get(Saved.DRIVER, DriverMe.serializer()) }
         assertFalse(hasVehicle(saved!!.driver))
+    }
+
+    @Test
+    fun theLicence_isOnTheSamePage_andOpensFromThere() {
+        var licenceOpened = 0
+        api.onDriverMe = { testDriverMe(verified = false) }
+        api.onVerification = { VerificationStatus(listOf(testCheck(kind = "licence", status = "rejected"))) }
+        compose.setContent { TransporterTheme { VehicleScreen({}, {}, onLicence = { licenceOpened++ }, vm = VehicleViewModel(api)) } }
+        waitForText("Driver's licence")
+        compose.onNodeWithText("Vehicle and licence").assertExists()
+        compose.onNodeWithText("Needs fixing").assertExists()
+        compose.onNodeWithText("Driver's licence").performClick()
+        assertEquals(1, licenceOpened)
     }
 }

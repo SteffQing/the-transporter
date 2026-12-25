@@ -570,7 +570,6 @@ private fun AppNavHost(
                     }
                 },
                 onPrivacy = { nav.navigate(Routes.PRIVACY) },
-                onSignOut = { dashboardVm.signOut() },
                 onDeleted = { dashboardVm.signOut() },
             )
         }
@@ -591,7 +590,7 @@ private fun AppNavHost(
                 nav.popBackStack()
             }
             BackHandler(onBack = back)
-            VehicleScreen(onBack = back, onAdd = { nav.navigate(Routes.ACCOUNT_VEHICLE_ADD) }, onPapers = { nav.navigate(Routes.DRIVER_VEHICLE_PAPERS) })
+            VehicleScreen(onBack = back, onAdd = { nav.navigate(Routes.ACCOUNT_VEHICLE_ADD) }, onPapers = { nav.navigate(Routes.DRIVER_VEHICLE_PAPERS) }, onLicence = { nav.navigate(Routes.DRIVER_LICENCE) })
         }
         composable(Routes.ACCOUNT_VEHICLE_ADD) {
             val vehicleVm: VehicleViewModel = hiltViewModel(nav.getBackStackEntry(Routes.ACCOUNT_VEHICLE))

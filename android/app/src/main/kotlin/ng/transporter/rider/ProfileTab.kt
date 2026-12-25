@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import ng.transporter.app.BuildConfig
 import ng.transporter.ui.Avatar
 import ng.transporter.ui.initialsOf
 import ng.transporter.model.formatNaira
@@ -51,6 +53,7 @@ import ng.transporter.ui.TRadius
 import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
+import ng.transporter.ui.TTouch
 import ng.transporter.ui.TType
 import java.util.Locale
 
@@ -64,6 +67,9 @@ internal fun ProfileTab(
     s: DashboardState,
     onBecomeDriver: () -> Unit,
     onOpenRoute: (String) -> Unit,
+    onSignOut: () -> Unit = {},
+    // "0.1.0 (1)", from the build; a parameter so tests can fix it.
+    version: String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
 ) {
     var co2Sheet by remember { mutableStateOf(false) }
     Column(
@@ -95,6 +101,7 @@ internal fun ProfileTab(
                 }
             }
         }
+        SignOut(version, onSignOut)
     }
     val impact = s.impact
     if (co2Sheet && impact != null) Co2Sheet(impact) { co2Sheet = false }
@@ -103,7 +110,6 @@ internal fun ProfileTab(
 /** A driver's own things: a problem with their account, the vehicle (its papers are on its page) and the licence. */
 @Composable
 private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
-    fun status(kind: Paper.Kind, otherwise: String) = s.papers?.firstOrNull { it.kind == kind }?.words(otherwise) ?: otherwise
     ListGroup {
         when (s.driverStatus) {
             "pending" -> GroupRow(
@@ -117,12 +123,12 @@ private fun DrivingGroup(s: DashboardState, onOpenRoute: (String) -> Unit) {
             )
         }
         GroupRow(
-            AppIcon.Car, "Your vehicle", line = s.vehicleLine.ifBlank { "Add the vehicle you drive" },
+            AppIcon.Car, VEHICLE_AND_LICENCE,
+            // The car, unless the licence needs something: then that, so it isn't missed.
+            line = s.papers?.firstOrNull { it.kind == Paper.Kind.LICENCE }?.takeIf { it.status != PaperStatus.DONE }
+                ?.let { "Licence: " + it.words("add a photo").replaceFirstChar { c -> c.lowercase() } }
+                ?: s.vehicleLine.ifBlank { "Add the vehicle you drive" },
             onClick = { onOpenRoute(Routes.ACCOUNT_VEHICLE) },
-        )
-        GroupRow(
-            AppIcon.SteeringWheel, "Driver's licence", line = status(Paper.Kind.LICENCE, "A clear photo"),
-            onClick = { onOpenRoute(Routes.DRIVER_LICENCE) },
         )
     }
 }
@@ -270,5 +276,25 @@ private fun SectionBreak() {
         Box(Modifier.fillMaxWidth().height(curve).background(TColor.background, RoundedCornerShape(bottomStart = curve, bottomEnd = curve)))
         Box(Modifier.fillMaxWidth().height(TSpace.sm))
         Box(Modifier.fillMaxWidth().height(curve).background(TColor.background, RoundedCornerShape(topStart = curve, topEnd = curve)))
+    }
+}
+
+const val VEHICLE_AND_LICENCE = "Vehicle and licence"
+
+/** The very bottom of Profile: which build this is, then Sign out in red. */
+@Composable
+private fun SignOut(version: String, onSignOut: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = TSpace.lg, bottom = TSpace.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Version $version", style = TText.caption)
+        Box(
+            Modifier.clip(RoundedCornerShape(TRadius.button)).clickable(role = Role.Button, onClick = onSignOut)
+                .heightIn(min = TTouch.min).padding(horizontal = TSpace.md),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Sign out", style = TText.bodyStrong.copy(color = TColor.danger))
+        }
     }
 }

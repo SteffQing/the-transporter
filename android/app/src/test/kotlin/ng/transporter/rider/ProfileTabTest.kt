@@ -26,6 +26,7 @@ class ProfileTabTest {
 
     private val opened = mutableListOf<String>()
     private var becameDriver = 0
+    private var signedOut = 0
     private var removed = 0
     private var sheetClosed = 0
 
@@ -45,7 +46,7 @@ class ProfileTabTest {
             driverStatus = driverStatus, vehicleLine = vehicleLine, photo = photo,
         )
         compose.setContent {
-            TransporterTheme { ProfileTab(state, onBecomeDriver = { becameDriver++ }, onOpenRoute = { opened += it }) }
+            TransporterTheme { ProfileTab(state, onBecomeDriver = { becameDriver++ }, onOpenRoute = { opened += it }, onSignOut = { signedOut++ }, version = "1.2.3 (45)") }
         }
     }
 
@@ -71,8 +72,7 @@ class ProfileTabTest {
             listOf(Routes.ACCOUNT_DETAILS, Routes.ACCOUNT_PAYMENT, Routes.ACCOUNT_SUPPORT, Routes.ACCOUNT_SAFETY, Routes.ACCOUNT_SETTINGS),
             opened,
         )
-        compose.onNodeWithText("Driver's licence").assertDoesNotExist()
-        compose.onNodeWithText("Your vehicle").assertDoesNotExist()
+        compose.onNodeWithText("Vehicle and licence").assertDoesNotExist()
         compose.onNodeWithText("Become a driver").performScrollTo().performClick()
         assertEquals(1, becameDriver)
     }
@@ -98,15 +98,14 @@ class ProfileTabTest {
         )
         compose.onNodeWithContentDescription("ID verified").assertExists()
         compose.onNodeWithText("Verify your ID").assertDoesNotExist()
-        compose.onNodeWithText("Being checked").performScrollTo().assertExists()
+        // One row for the car and the licence; while the licence needs something, it says that.
+        compose.onNodeWithText("Licence: being checked").performScrollTo().assertExists()
         compose.onNodeWithText("Vehicle papers").assertDoesNotExist()
-        // Only the car: the papers are on its own page, and Driving has no heading.
-        compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats").performScrollTo().assertExists()
+        compose.onNodeWithText("Driver's licence").assertDoesNotExist()
         compose.onNodeWithText("Needs fixing").assertDoesNotExist()
         compose.onNodeWithText("Driving").assertDoesNotExist()
-        compose.onNodeWithText("Driver's licence").performScrollTo().performClick()
-        compose.onNodeWithText("Your vehicle").performScrollTo().performClick()
-        assertEquals(listOf(Routes.DRIVER_LICENCE, Routes.ACCOUNT_VEHICLE), opened)
+        compose.onNodeWithText("Vehicle and licence").performScrollTo().performClick()
+        assertEquals(listOf(Routes.ACCOUNT_VEHICLE), opened)
         compose.onNodeWithText("Become a driver").assertDoesNotExist()
     }
 
@@ -114,7 +113,7 @@ class ProfileTabTest {
     fun aDriver_seesTheirFirstVehicle_andNoEarningsRow() {
         render("driver", vehicleLine = "Toyota Corolla, ABC123AA, 4 seats", ready = 1_250_000)
         compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats").performScrollTo().assertExists()
-        compose.onNodeWithText("Your vehicle").performScrollTo().performClick()
+        compose.onNodeWithText("Vehicle and licence").performScrollTo().performClick()
         assertEquals(listOf(Routes.ACCOUNT_VEHICLE), opened)
         compose.onNodeWithText("Earnings and payouts").assertDoesNotExist()
         // The money is on the Payment row only.
@@ -154,7 +153,7 @@ class ProfileTabTest {
         render("driver")
         compose.onNodeWithText("Driver pending").assertDoesNotExist()
         compose.onNodeWithText("Waiting for approval").assertDoesNotExist()
-        compose.onNodeWithText("Your vehicle").performScrollTo().assertExists()
+        compose.onNodeWithText("Vehicle and licence").performScrollTo().assertExists()
     }
 
     @Test
@@ -249,5 +248,20 @@ class ProfileTabTest {
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllReady(text: String, count: Int) {
         assertEquals(count, onAllNodesWithText(text).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun theBottom_showsTheVersion_thenSignOut() {
+        render("rider")
+        compose.onNodeWithText("Version 1.2.3 (45)").performScrollTo().assertExists()
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        assertEquals(1, signedOut)
+    }
+
+    @Test
+    fun anApprovedLicence_letsTheRowShowTheCar() {
+        render("driver", listOf(Paper(Paper.Kind.LICENCE, PaperStatus.DONE)), vehicleLine = "Toyota Corolla, ABC123AA, 4 seats")
+        compose.onNodeWithText("Toyota Corolla, ABC123AA, 4 seats").performScrollTo().assertExists()
+        compose.onNodeWithText("Licence:", substring = true).assertDoesNotExist()
     }
 }

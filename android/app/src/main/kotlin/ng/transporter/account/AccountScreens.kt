@@ -40,7 +40,6 @@ import ng.transporter.ui.GroupTitle
 import ng.transporter.ui.ListGroup
 import ng.transporter.ui.RaisedButton
 import ng.transporter.ui.ScreenColumn
-import ng.transporter.ui.SecondaryButton
 import ng.transporter.ui.SkeletonBlock
 import ng.transporter.ui.TColor
 import ng.transporter.ui.TRadius
@@ -142,7 +141,6 @@ fun SettingsScreen(
     onPasskeys: () -> Unit,
     onNotifications: () -> Unit,
     onPrivacy: () -> Unit,
-    onSignOut: () -> Unit,
     onDeleted: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
@@ -170,7 +168,6 @@ fun SettingsScreen(
             }
             ErrorText(s.error)
         }
-        SecondaryButton("Sign out", onSignOut)
     }
     if (deleting) {
         AlertDialog(

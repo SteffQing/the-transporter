@@ -26,6 +26,8 @@ data class VehicleState(
     val loaded: Boolean = false,
     /** Where its papers stand; null until loaded or when there is no vehicle. */
     val papers: Paper? = null,
+    /** Where the driver's licence stands; it belongs to the driver, so it shows with or without a vehicle. */
+    val licence: Paper? = null,
     /** Their one vehicle; null when they have none. */
     val vehicle: DriverProfile? = null,
     val loadError: String? = null,
@@ -71,9 +73,11 @@ class VehicleViewModel @Inject constructor(
     }
 
     private fun show(d: DriverProfile, checks: List<VerificationCheck>) {
-        val papers = papersFrom(d, checks).firstOrNull { it.kind == Paper.Kind.VEHICLE }
+        val all = papersFrom(d, checks)
+        val papers = all.firstOrNull { it.kind == Paper.Kind.VEHICLE }
+        val licence = all.firstOrNull { it.kind == Paper.Kind.LICENCE }
         val has = hasVehicle(d)
-        _state.update { it.copy(loaded = true, vehicle = d.takeIf { has }, papers = papers.takeIf { has }) }
+        _state.update { it.copy(loaded = true, vehicle = d.takeIf { has }, papers = papers.takeIf { has }, licence = licence) }
     }
 
     fun delete() {
