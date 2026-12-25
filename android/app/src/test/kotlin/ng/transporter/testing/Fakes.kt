@@ -25,6 +25,7 @@ import ng.transporter.model.DriverProfile
 import ng.transporter.model.LatLng
 import ng.transporter.model.NearbyTripsResponse
 import ng.transporter.model.PassengerBooking
+import ng.transporter.model.ShareLink
 import ng.transporter.model.PayResponse
 import ng.transporter.model.PayTo
 import ng.transporter.model.PickupPoint
@@ -314,6 +315,8 @@ class FakeTransporterApi : TransporterApi {
     var onBooking: suspend (String) -> PassengerBooking = { PassengerBooking(id = it, status = "pending", tripStatus = "published") }
     var onPayBooking: suspend (String) -> PayResponse = { PayResponse(PayTo("0123456789", "Transporter", "Kuda Bank", 1_500_000)) }
     var onCancelBooking: suspend (String) -> Unit = {}
+    var onShareTrip: suspend (String) -> ShareLink = { ShareLink("tok", "https://example.test/share#tok") }
+    var onStopSharing: suspend (String) -> Unit = {}
     var onBookings: suspend () -> BookingsResponse = { BookingsResponse() }
     var onSearchTrips: suspend (String, String, String, Int, Double?, Double?, Double?, Double?, Int) -> SearchResultsResponse = { _, _, _, _, _, _, _, _, _ ->
         SearchResultsResponse()
@@ -400,6 +403,8 @@ class FakeTransporterApi : TransporterApi {
     override suspend fun booking(id: String): PassengerBooking = onBooking(id)
     override suspend fun payBooking(id: String): PayResponse = onPayBooking(id)
     override suspend fun cancelBooking(id: String, body: CancelBody): JsonObject { onCancelBooking(id); return JsonObject(emptyMap()) }
+    override suspend fun shareTrip(id: String): ShareLink = onShareTrip(id)
+    override suspend fun stopSharing(id: String): JsonObject { onStopSharing(id); return JsonObject(emptyMap()) }
     val rated = mutableListOf<Pair<String, Int>>()
     var onRate: suspend (String, Int) -> Unit = { id, stars -> rated += id to stars }
     val devices = mutableListOf<String>()

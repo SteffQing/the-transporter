@@ -46,6 +46,8 @@ type Config struct {
 	// Rates holds the price guardrail, and the commission and refund rules for a
 	// booking that has no saved version (see ratesFor).
 	Rates pricing.Rates
+	// ShareURL is the page a shared trip link opens; the token goes after "#".
+	ShareURL string
 }
 
 type Service struct {

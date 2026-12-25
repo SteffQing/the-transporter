@@ -73,6 +73,8 @@ type Config struct {
 	// Comma-separated origins allowed to call the API from a browser
 	// (admin and web app). Empty means same-origin only.
 	CORSOrigins string
+	// The public page a shared trip link opens (the landing site).
+	ShareURL string
 
 	// Passkeys (WebAuthn)
 	PasskeyRPID    string
@@ -152,6 +154,7 @@ func Load() (Config, error) {
 		NinjaWebhookKey:  get("NINJA_WEBHOOK_SECRET", ""),
 		DataKey:          get("DATA_KEY", ""),
 		CORSOrigins:      get("CORS_ORIGINS", ""),
+		ShareURL:         get("SHARE_URL", "https://transporter.robin-syndicate.xyz/share"),
 		PasskeyRPID:      get("PASSKEY_RP_ID", "localhost"),
 		PasskeyRPName:    get("PASSKEY_RP_NAME", "Transporter"),
 		PasskeyOrigins:   get("PASSKEY_ORIGINS", "http://localhost:5173"),

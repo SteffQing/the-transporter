@@ -12,6 +12,7 @@ import ng.transporter.model.DriverBookingRequestsResponse
 import ng.transporter.model.DriverTripsResponse
 import ng.transporter.model.NearbyTripsResponse
 import ng.transporter.model.PassengerBooking
+import ng.transporter.model.ShareLink
 import ng.transporter.model.PayResponse
 import ng.transporter.model.PickupPoint
 import ng.transporter.model.PlaceSearchResponse
@@ -134,6 +135,8 @@ interface TransporterApi {
     @GET("v1/bookings/{id}") suspend fun booking(@Path("id") id: String): PassengerBooking
     @POST("v1/bookings/{id}/pay") suspend fun payBooking(@Path("id") id: String): PayResponse
     @POST("v1/bookings/{id}/cancel") suspend fun cancelBooking(@Path("id") id: String, @Body body: CancelBody): JsonObject
+    @POST("v1/bookings/{id}/share") suspend fun shareTrip(@Path("id") id: String): ShareLink
+    @POST("v1/bookings/{id}/share/stop") suspend fun stopSharing(@Path("id") id: String): JsonObject
     @POST("v1/trips") suspend fun publishTrip(@Body body: PublishTripBody): DriverPublishedTrip
     @GET("v1/driver/trips") suspend fun driverTrips(): DriverTripsResponse
     @GET("v1/trips/{id}/bookings") suspend fun driverTripBookings(@Path("id") id: String): DriverBookingRequestsResponse

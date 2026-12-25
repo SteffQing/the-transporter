@@ -228,7 +228,7 @@ func run() error {
 	moneySvc.SetAlerts(alerter)
 	checks.SetAlerts(alerter)
 	go alerter.Run(ctx)
-	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates},
+	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates, ShareURL: cfg.ShareURL},
 		pool, moneySvc, notifier, verification.NewGate(pool, consents), router)
 	moneySvc.SetBookings(tripSvc)
 	go tripSvc.RunWorker(ctx)

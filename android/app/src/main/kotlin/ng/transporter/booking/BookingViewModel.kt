@@ -46,6 +46,9 @@ data class BookingState(
     val driverFix: LiveFix? = null,
     /** The live connection is up. While it is down no position arrives, so none is shown as live. */
     val connected: Boolean = true,
+    /** Asking for, or stopping, the "Share my trip" link. */
+    val sharing: Boolean = false,
+    val shareError: String? = null,
 ) {
     val step: BookingStep
         get() = when (booking?.status) {
@@ -70,6 +73,10 @@ data class BookingState(
     val canCancel: Boolean
         get() = booking?.status in OPEN && booking?.tripStatus == "published"
     val payBy: String get() = payTo?.expiresAt?.ifBlank { null } ?: booking?.payBy.orEmpty()
+
+    /** Paid and the trip not over: someone they trust can follow it. */
+    val canShare: Boolean
+        get() = booking?.status == "confirmed" && booking.tripStatus in setOf("published", "in_progress")
 
     /** Paid and the car is on the road: the driver's position is shown. */
     val riding: Boolean
@@ -192,6 +199,42 @@ class BookingViewModel @Inject constructor(
             // Either way the server says how it ended, also when only the answer was lost.
             _state.update { it.copy(cancelling = false) }
             refresh(force = true)
+        }
+    }
+
+    /**
+     * Gets the trip's link (the same one each time until it's stopped) and hands it to
+     * [send], which opens the phone's share sheet.
+     */
+    fun share(send: (String) -> Unit) {
+        if (!_state.value.canShare || _state.value.sharing) return
+        _state.update { it.copy(sharing = true, shareError = null) }
+        viewModelScope.launch {
+            try {
+                val link = api.shareTrip(id)
+                _state.update { it.copy(sharing = false, booking = it.booking?.copy(shareUrl = link.url)) }
+                send(link.url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(sharing = false, shareError = e.userMessage()) }
+            }
+        }
+    }
+
+    /** The link stops working for everyone who has it. */
+    fun stopSharing() {
+        if (_state.value.booking?.shareUrl == null || _state.value.sharing) return
+        _state.update { it.copy(sharing = true, shareError = null) }
+        viewModelScope.launch {
+            try {
+                api.stopSharing(id)
+                _state.update { it.copy(sharing = false, booking = it.booking?.copy(shareUrl = null)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(sharing = false, shareError = e.userMessage()) }
+            }
         }
     }
 

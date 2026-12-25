@@ -146,4 +146,43 @@ class BookingViewModelTest {
         runCurrent()
         assertTrue(vm.state.value.cancelError == null)
     }
+
+    @Test
+    fun aPaidSeat_isShared_thenStopped() = runTest(dispatcher) {
+        status = "confirmed"
+        val sent = mutableListOf<String>()
+        val vm = vm()
+        runCurrent()
+        assertTrue(vm.state.value.canShare)
+        vm.share { sent += it }
+        runCurrent()
+        assertEquals(listOf("https://example.test/share#tok"), sent)
+        assertEquals("https://example.test/share#tok", vm.state.value.booking?.shareUrl)
+        vm.stopSharing()
+        runCurrent()
+        assertNull(vm.state.value.booking?.shareUrl)
+        assertFalse(vm.state.value.sharing)
+    }
+
+    @Test
+    fun anUnpaidSeat_isNotShared_andAFailedShareSaysWhy() = runTest(dispatcher) {
+        var asked = 0
+        api.onShareTrip = { asked++; throw IOException("offline") }
+        val vm = vm()
+        runCurrent()
+        assertFalse(vm.state.value.canShare)
+        vm.share { }
+        runCurrent()
+        assertEquals("nothing is asked before the seat is paid", 0, asked)
+        status = "confirmed"
+        vm.refresh(force = true)
+        runCurrent()
+        val sent = mutableListOf<String>()
+        vm.share { sent += it }
+        runCurrent()
+        assertEquals(1, asked)
+        assertTrue(sent.isEmpty())
+        assertTrue(vm.state.value.shareError != null)
+        assertFalse(vm.state.value.sharing)
+    }
 }

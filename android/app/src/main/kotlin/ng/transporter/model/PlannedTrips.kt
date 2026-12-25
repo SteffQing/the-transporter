@@ -94,6 +94,8 @@ data class PassengerBooking(
     @SerialName("late_cancel") val lateCancel: List<CancelRule> = emptyList(),
     /** Stars the rider gave the driver, if any. */
     @SerialName("my_rating") val myRating: Int? = null,
+    /** The live "Share my trip" link, on the booking's own page only. */
+    @SerialName("share_url") val shareUrl: String? = null,
 ) {
     /**
      * What came back to the rider, or null when the API doesn't say. It only does
@@ -123,6 +125,10 @@ data class PassengerBooking(
 
 @Serializable
 data class BookingsResponse(val bookings: List<PassengerBooking> = emptyList())
+
+/** A link to follow one paid booking, for someone the passenger trusts. */
+@Serializable
+data class ShareLink(val token: String, val url: String)
 
 /** A driver's own published journey plus request and confirmed-seat counts. */
 @Serializable

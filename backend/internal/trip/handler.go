@@ -26,6 +26,9 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("POST /v1/bookings/{id}/pay", g.User(httpx.Handler(h.pay)))
 	mux.Handle("POST /v1/bookings/{id}/cancel", g.User(httpx.Handler(h.cancelBooking)))
 	mux.Handle("POST /v1/bookings/{id}/rating", g.User(httpx.Handler(h.rate)))
+	mux.Handle("POST /v1/bookings/{id}/share", g.User(httpx.Handler(h.share)))
+	mux.Handle("POST /v1/bookings/{id}/share/stop", g.User(httpx.Handler(h.stopSharing)))
+	mux.Handle("GET /v1/share/{token}", httpx.Handler(h.sharedTrip)) // public: the token is the key
 
 	// Drivers
 	mux.Handle("POST /v1/trips", g.Driver(httpx.Handler(h.publish)))

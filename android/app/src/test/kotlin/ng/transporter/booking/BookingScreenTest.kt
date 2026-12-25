@@ -189,4 +189,42 @@ class BookingScreenTest {
         show(BookingState(loading = false, booking = full.copy(tripStatus = "published")))
         compose.onNodeWithText("Plans change?", substring = true).performScrollTo().assertExists()
     }
+
+    @Test
+    fun aPaidSeat_offersToShareTheTrip_andToStop() {
+        var shares = 0
+        var stops = 0
+        val paid = booking("confirmed").copy(tripStatus = "published")
+        compose.setContent {
+            TransporterTheme {
+                BookingContent(
+                    BookingState(loading = false, booking = paid), NOW,
+                    BookingActions(onShare = { shares++ }, onStopSharing = { stops++ }),
+                )
+            }
+        }
+        compose.onNodeWithText("Share my trip").performScrollTo().performClick()
+        assertEquals(1, shares)
+        compose.onNodeWithText("Stop sharing").assertDoesNotExist()
+        assertEquals(
+            "I'm riding with Adebayo in a ${paid.driver.vehicle}, ABC 123 XY. Follow the car live until I get to Lokoja: https://x.test/share#t",
+            shareText(paid, "https://x.test/share#t"),
+        )
+    }
+
+    @Test
+    fun aSharedTrip_canBeStopped() {
+        var stops = 0
+        compose.setContent {
+            TransporterTheme {
+                BookingContent(
+                    BookingState(loading = false, booking = booking("confirmed").copy(shareUrl = "https://x.test/share#t")), NOW,
+                    BookingActions(onStopSharing = { stops++ }),
+                )
+            }
+        }
+        compose.onNodeWithText("Your trip is shared").performScrollTo().assertExists()
+        compose.onNodeWithText("Stop sharing").performScrollTo().performClick()
+        assertEquals(1, stops)
+    }
 }

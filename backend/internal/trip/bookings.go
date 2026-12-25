@@ -630,6 +630,9 @@ type PassengerBooking struct {
 	LateCancel []CancelRule `json:"late_cancel"`
 	// The stars the caller gave on this booking, null until they rate.
 	MyRating *int `json:"my_rating"`
+	// The passenger's live "Share my trip" link; only on the booking's own page,
+	// for its passenger, and omitted when nothing is shared.
+	ShareURL *string `json:"share_url,omitempty"`
 }
 
 // CancelRule: cancel less than WithinMinutes before pickup, get RefundPct back.
@@ -669,6 +672,11 @@ func (s *Service) BookingDetail(ctx context.Context, caller httpx.Identity, id s
 	views, err := s.passengerViews(ctx, caller.UserID, []Booking{b})
 	if err != nil {
 		return PassengerBooking{}, err
+	}
+	if caller.UserID == b.PassengerID && sharable(b, t) {
+		if views[0].ShareURL, err = s.liveShare(ctx, b.ID); err != nil {
+			return PassengerBooking{}, err
+		}
 	}
 	if caller.UserID == t.DriverID {
 		views[0].BoardingCode = ""                            // the passenger shows it at pickup; the driver can't look it up

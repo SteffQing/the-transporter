@@ -110,6 +110,9 @@ Both endpoints return `{id, provider, distance_m, duration_s, geometry: [{lat, l
 | POST | `/v1/bookings/{id}/pay` | `{booking, pay_to}`: the booking's own account number, bank, amount, `received_kobo` so far and expiry. Same account on repeat calls. Tell the passenger to send exactly this amount in one transfer; the seat confirms when it arrives (`booking.confirmed` event). A short transfer that gets through is refunded when the window ends, any excess straight away |
 | POST | `/v1/bookings/{id}/cancel` | `{reason?, refund_kobo?}`. A paid booking is refunded: `cancel_refund_kobo` on the booking says how much, in full unless the late-cancel rules of that booking apply (`late_cancel` lists them; they are the rules the booking was made under). Send the amount you showed as `refund_kobo`: if it would now be less, you get a 409 `refund_changed` and nothing is cancelled |
 | POST | `/v1/bookings/{id}/rating` | `{stars, comment?}` after completion (drivers use it too) |
+| POST | `/v1/bookings/{id}/share` | "Share my trip": `{token, url}` for a paid booking whose trip hasn't ended (409 otherwise). Sharing again gives the same link. Passenger only (404 for anyone else). The booking's own page then carries `share_url` |
+| POST | `/v1/bookings/{id}/share/stop` | Ends the link. Harmless twice |
+| GET | `/v1/share/{token}` | **Public, no token.** What the shared page shows: `{status: not_left\|to_pickup\|on_board, driver_name (first name), vehicle, plate, pickup, dropoff ({name, lat, lng, at}), location ({lat, lng, at} or null), now}`. Nothing about the passenger. 410 `share_ended` once stopped, cancelled, or the trip is over; 404 for an unknown token. `Access-Control-Allow-Origin: *`, `Cache-Control: no-store` |
 
 ## Trips (drivers)
 

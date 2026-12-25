@@ -1,5 +1,7 @@
 package ng.transporter.booking
 
+import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -73,6 +76,8 @@ class BookingActions(
     val onShowAccount: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onRate: (Int) -> Unit = {},
+    val onShare: () -> Unit = {},
+    val onStopSharing: () -> Unit = {},
 )
 
 /** One booking from the request to the boarding code. */
@@ -87,6 +92,7 @@ fun BookingScreen(
     map: @Composable (MapScene, Modifier) -> Unit = { scene, modifier -> LivingMap(scene, modifier) },
 ) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Looks again on every return to the app, and keeps looking while an answer is due or the
     // car is on the road (a position the socket missed still turns up).
@@ -119,7 +125,11 @@ fun BookingScreen(
     }
     BookingContent(
         s, Instant.ofEpochMilli(now),
-        BookingActions(onBack, onHome, onOpenMoney, onAskAgain, { vm.refresh() }, vm::sent, vm::showAccountAgain, vm::cancel, vm::rate),
+        BookingActions(
+            onBack, onHome, onOpenMoney, onAskAgain, { vm.refresh() }, vm::sent, vm::showAccountAgain, vm::cancel, vm::rate,
+            onShare = { vm.share { url -> s.booking?.let { context.startActivity(shareIntent(shareText(it, url))) } } },
+            onStopSharing = vm::stopSharing,
+        ),
         map,
     )
 }
@@ -211,6 +221,7 @@ private fun Step(
             Ticket(b, stamped = true) { CodeStub(b) }
             MeetAt(b)
             if (s.canCancel) cancelNowWords(b)?.let { Text(it, style = TText.caption, textAlign = TextAlign.Center) }
+            ShareTrip(s, b, actions)
         }
         BookingStep.DECLINED -> Ended("$driver can't take you this time", "You haven't paid anything. There may be another car going your way.")
         BookingStep.EXPIRED -> Ended("$driver didn't answer in time", "You haven't paid anything. There may be another car going your way.")
@@ -350,3 +361,38 @@ internal fun cancelNowWords(b: PassengerBooking): String? {
     val later = if (back >= b.amountKobo) lateCancelWords(b.lateCancel) else null
     return listOfNotNull(now, later).joinToString(" ")
 }
+
+/** Someone they trust can follow the car on a web page, without the app. */
+@Composable
+private fun ShareTrip(s: BookingState, b: PassengerBooking, actions: BookingActions) {
+    if (!s.canShare) return
+    val shared = b.shareUrl != null
+    Column(
+        Modifier.fillMaxWidth().background(TColor.surface, RoundedCornerShape(TRadius.panel)).padding(TSpace.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(TSpace.xs),
+    ) {
+        Text(if (shared) "Your trip is shared" else "Let someone follow your trip", style = TText.bodyStrong, textAlign = TextAlign.Center)
+        Text(
+            if (shared) "Anyone with the link sees where the car is until the trip ends."
+            else "Send a link by WhatsApp or SMS. They see where the car is, without the app. It stops when the trip ends.",
+            style = TText.caption, textAlign = TextAlign.Center,
+        )
+        SoftButton(if (shared) "Send the link again" else "Share my trip", actions.onShare, loading = s.sharing)
+        if (shared) TextAction("Stop sharing", actions.onStopSharing, enabled = !s.sharing)
+        ErrorText(s.shareError)
+    }
+}
+
+/** What goes in the message: who they're with and how to spot the car, then the link. */
+internal fun shareText(b: PassengerBooking, url: String): String {
+    val driver = b.driver.name.substringBefore(' ').ifBlank { "my driver" }
+    val car = listOf(b.driver.vehicle, b.driver.plateNumber).filter { it.isNotBlank() }.joinToString(", ")
+    val with = if (car.isBlank()) "I'm riding with $driver." else "I'm riding with $driver in a $car."
+    return "$with Follow the car live until I get to ${b.alight.place}: $url"
+}
+
+private fun shareIntent(text: String): Intent = Intent.createChooser(
+    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+    "Share your trip",
+)

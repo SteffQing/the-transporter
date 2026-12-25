@@ -29,6 +29,7 @@ import (
 // on the mock bank, so nothing leaves the machine.
 type journey struct {
 	t      *testing.T
+	svc    *Service
 	pool   *pgxpool.Pool
 	mux    *http.ServeMux
 	tokens *auth.Tokens
@@ -62,7 +63,7 @@ func newJourney(t *testing.T, accountHolder string) *journey {
 	mux := http.NewServeMux()
 	NewHandler(s).Routes(mux, guards)
 	money.NewHandler(m).Routes(mux, guards)
-	return &journey{t: t, pool: pool, mux: mux, tokens: tokens, money: m, ev: ev}
+	return &journey{t: t, svc: s, pool: pool, mux: mux, tokens: tokens, money: m, ev: ev}
 }
 
 // call sends a request as userID with a token that says role ("" sends no
