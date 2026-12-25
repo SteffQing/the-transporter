@@ -84,7 +84,7 @@ internal fun ProfileTab(
                 )
                 GroupRow(AppIcon.Support, "Support", line = "Answers, and our WhatsApp", onClick = { onOpenRoute(Routes.ACCOUNT_SUPPORT) })
                 GroupRow(AppIcon.Shield, "Safety", line = "Emergency help and safe rides", onClick = { onOpenRoute(Routes.ACCOUNT_SAFETY) })
-                GroupRow(AppIcon.Settings, "Settings", line = "Email, passkeys, notifications and privacy", onClick = { onOpenRoute(Routes.ACCOUNT_SETTINGS) })
+                GroupRow(AppIcon.Settings, "Settings", line = "Email, passkeys and privacy", onClick = { onOpenRoute(Routes.ACCOUNT_SETTINGS) })
             }
         }
         SectionBreak()

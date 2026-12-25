@@ -427,7 +427,8 @@ class FakeTransporterApi : TransporterApi {
     var photoRemovals = 0
     override suspend fun setPhoto(photo: MultipartBody.Part): User { photoUploads++; return onMe().copy(photo = "p1") }
     override suspend fun removePhoto(): User { photoRemovals++; return onMe().copy(photo = null) }
-    override suspend fun photo(name: String): ResponseBody = throw java.io.IOException("no photos in tests")
+    var onPhoto: suspend (String) -> ResponseBody = { throw java.io.IOException("no photos in tests") }
+    override suspend fun photo(name: String): ResponseBody = onPhoto(name)
     override suspend fun bookings(): BookingsResponse = onBookings()
     override suspend fun searchTrips(
         fromCity: String, toCity: String, date: String, seats: Int,

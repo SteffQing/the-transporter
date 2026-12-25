@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,19 @@ class Photos @Inject constructor(private val api: TransporterApi) {
 /** Set once at the top of the app. Null in tests and previews: everyone shows initials. */
 val LocalPhotos = staticCompositionLocalOf<Photos?> { null }
 
-/** Someone's photo, or their initials until it loads or when there is none. */
+/** What an avatar shows. A photo that exists never shows initials while it loads. */
+private sealed interface Face {
+    data object Loading : Face
+    data class Photo(val image: ImageBitmap) : Face
+    data object Initials : Face
+}
+
+const val AVATAR_LOADING_TAG = "avatar_loading"
+
+/**
+ * Someone's photo. While it loads, a shimmering circle; initials only when there is no photo or it
+ * can't be loaded.
+ */
 @Composable
 fun Avatar(
     photo: String?,
@@ -65,15 +78,21 @@ fun Avatar(
     initialsStyle: TextStyle = TText.bodyStrong,
 ) {
     val photos = LocalPhotos.current
-    val image by produceState(photo?.let { photos?.ready(it) }, photo) {
-        value = photo?.let { photos?.load(it) }
+    fun saved(): Face = when {
+        photo == null || photos == null -> Face.Initials
+        else -> photos.ready(photo)?.let(Face::Photo) ?: Face.Loading
+    }
+    val face by produceState(saved(), photo, photos) {
+        value = saved()
+        if (value == Face.Loading && photo != null && photos != null) {
+            value = photos.load(photo)?.let(Face::Photo) ?: Face.Initials
+        }
     }
     Box(modifier.clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
-        val shown = image
-        if (shown != null) {
-            Image(shown, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        } else {
-            Text(initials.ifBlank { "?" }, style = initialsStyle.copy(color = ink), maxLines = 1)
+        when (val f = face) {
+            Face.Loading -> SkeletonBlock(Modifier.matchParentSize().testTag(AVATAR_LOADING_TAG), CircleShape)
+            is Face.Photo -> Image(f.image, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            Face.Initials -> Text(initials.ifBlank { "?" }, style = initialsStyle.copy(color = ink), maxLines = 1)
         }
     }
 }
