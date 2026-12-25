@@ -247,6 +247,8 @@ Server -> app events, all shaped `{type, data}`:
 | `booking.boarded` | passenger | `{trip_id, booking_id}` |
 | `booking.no_show` | passenger | `{trip_id, booking_id}`: the driver is at the stop and reported them missing. Show it loudly; they can still board |
 | `booking.cancelled` | the other side | `{booking_id, trip_id}` |
+| `check.<kind>_approved` / `check.<kind>_rejected` | whoever sent the check | `{}`: `kind` is `nin`, `licence` or `vehicle`. Read `/v1/verification` for the reason |
+| `driver.approved` | driver | `{}`: the last check passed and they can publish. Sent instead of that check's own event |
 | `withdrawal.sent` / `withdrawal.sent_back` | whoever withdrew | `{}`: read `/v1/me/transfers` |
 | `trip.started` / `trip.completed` | confirmed passengers (completed: boarded ones; the driver too when the system completed it) | `{trip_id}` |
 | `trip.cancelled` | passengers with bookings; the driver too when support or the system cancelled | `{trip_id, reason}`. Also sent to a paid passenger who wasn't picked up when the trip completes (reason `not picked up`) |

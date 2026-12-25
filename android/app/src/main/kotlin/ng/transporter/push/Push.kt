@@ -105,6 +105,10 @@ fun routeFor(type: String?, bookingId: String?, tripId: String?): String? = when
     // Only ever sent to the rider. Confirmed and cancelled go to drivers too, so those open Home.
     "booking.approved", "booking.pay_soon", "booking.declined", "booking.released", "booking.expired", "booking.no_show" ->
         bookingId?.ifBlank { null }?.let(Routes::booking)
+    // Licence and vehicle papers say why they were turned down. ID opens the page that picks upload or the hosted check.
+    "check.nin_approved", "check.nin_rejected" -> Routes.DRIVER_IDENTITY
+    "check.licence_approved", "check.licence_rejected" -> Routes.DRIVER_LICENCE
+    "check.vehicle_approved", "check.vehicle_rejected" -> Routes.DRIVER_VEHICLE_PAPERS
     "withdrawal.sent", "withdrawal.sent_back" -> Routes.MONEY_HISTORY
     else -> null
 }

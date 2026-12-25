@@ -46,20 +46,20 @@ import (
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+// run serves until ctx ends.
+func run(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	sentryMW, flushSentry := observe.Init(cfg.SentryDSN, cfg.Env, cfg.Release)
 	defer flushSentry()
 
@@ -227,6 +227,7 @@ func run() error {
 	alerter := alerts.New(pool, notifier, mailer, cfg.AdminURL)
 	moneySvc.SetAlerts(alerter)
 	checks.SetAlerts(alerter)
+	checks.SetNotifier(notifier)
 	go alerter.Run(ctx)
 	tripSvc := trip.NewService(trip.Config{PayWindow: cfg.PayWindow, Rates: rates, ShareURL: cfg.ShareURL},
 		pool, moneySvc, notifier, verification.NewGate(pool, consents), router)

@@ -89,12 +89,20 @@ type Service struct {
 	hosted   identity.Provider
 	prod     bool
 	alerts   Alerts
+	notify   Notifier
 }
 
 // Alerts tells admins that a check is waiting for them. Optional.
 type Alerts interface{ CheckWaiting() }
 
 func (s *Service) SetAlerts(a Alerts) { s.alerts = a }
+
+// Notifier tells a person how their check went. Optional.
+type Notifier interface {
+	Send(userID, eventType string, data any)
+}
+
+func (s *Service) SetNotifier(n Notifier) { s.notify = n }
 
 func (s *Service) waiting() {
 	if s.alerts != nil {
@@ -308,10 +316,11 @@ func (s *Service) File(ctx context.Context, id int64, name string) (io.ReadClose
 }
 
 // Decide approves or rejects a check, updates the person's verified status,
-// and deletes the uploads we no longer need. reviewerID "" means the
+// deletes the uploads we no longer need and tells the person. reviewerID "" means the
 // identity provider decided it.
 func (s *Service) Decide(ctx context.Context, reviewerID string, id int64, approve bool, note string) error {
 	var c Check
+	var canDrive bool
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT id, user_id, kind, files FROM checks WHERE id = $1 AND status = 'submitted' FOR UPDATE`, id).
 			Scan(&c.ID, &c.UserID, &c.Kind, &c.Files)
@@ -356,13 +365,36 @@ func (s *Service) Decide(ctx context.Context, reviewerID string, id int64, appro
 		_, err = tx.Exec(ctx, `UPDATE drivers d SET status = 'approved' FROM users u
 			WHERE d.user_id = $1 AND u.id = d.user_id AND d.status = 'pending'
 			  AND u.id_verified_at IS NOT NULL AND d.licence_verified_at IS NOT NULL AND d.vehicle_verified_at IS NOT NULL`, c.UserID)
-		return err
+		if err != nil {
+			return err
+		}
+		// Also true when an approved driver's new vehicle passes.
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drivers d JOIN users u ON u.id = d.user_id
+			WHERE d.user_id = $1 AND d.status = 'approved'
+			  AND u.id_verified_at IS NOT NULL AND d.licence_verified_at IS NOT NULL AND d.vehicle_verified_at IS NOT NULL)`, c.UserID).Scan(&canDrive)
 	})
 	if err != nil {
 		return err
 	}
 	s.deleteUploads(ctx, c)
+	s.tell(c, approve, canDrive)
 	return nil
+}
+
+// tell sends one event: the last check a driver needed says they can drive,
+// any other names the check, so the app can open its page.
+func (s *Service) tell(c Check, approved, canDrive bool) {
+	if s.notify == nil {
+		return
+	}
+	event := "check." + c.Kind + "_rejected"
+	switch {
+	case canDrive:
+		event = "driver.approved"
+	case approved:
+		event = "check." + c.Kind + "_approved"
+	}
+	s.notify.Send(c.UserID, event, map[string]string{})
 }
 
 func (s *Service) deleteUploads(ctx context.Context, c Check) {
