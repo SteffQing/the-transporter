@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import ng.transporter.model.formatNaira
 import ng.transporter.model.CancelRule
 import ng.transporter.ui.TransporterTheme
 import org.junit.Assert.assertEquals
@@ -167,5 +168,25 @@ class BookingScreenTest {
         show(BookingState(loading = false, booking = booking("completed", trip = "completed").copy(myRating = 5)))
         compose.onNodeWithText("Thanks for rating Adebayo.").assertExists()
         compose.onNodeWithContentDescription("5 stars").assertExists()
+    }
+
+    @Test
+    fun waiting_saysWhatHappensIfTheDriverNeverAnswers() {
+        show(BookingState(loading = false, booking = booking("pending")))
+        compose.onNodeWithText(answerWords("Adebayo")).performScrollTo().assertExists()
+    }
+
+    @Test
+    fun aPaidSeat_saysWhatCancellingCostsNow() {
+        val rules = listOf(CancelRule(120, 50))
+        val full = booking("confirmed").copy(cancelRefundKobo = booking("confirmed").amountKobo, lateCancel = rules)
+        assertEquals(
+            "Plans change? Cancel now and you get the full ${formatNaira(full.amountKobo)} back. Cancel less than 2 hours before pickup and you get 50% back.",
+            cancelNowWords(full),
+        )
+        assertEquals("It's now too close to pickup to get money back if you cancel.", cancelNowWords(full.copy(cancelRefundKobo = 0)))
+        assertNull(cancelNowWords(full.copy(cancelRefundKobo = null)))
+        show(BookingState(loading = false, booking = full.copy(tripStatus = "published")))
+        compose.onNodeWithText("Plans change?", substring = true).performScrollTo().assertExists()
     }
 }

@@ -88,7 +88,7 @@ private fun BookingRequestCard(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(booking.passengerName.ifBlank { "Passenger" }, style = TText.bodyStrong, modifier = Modifier.weight(1f))
-            Badge(booking.status.replaceFirstChar { it.uppercase() }, when (booking.status) {
+            Badge(requestLabel(booking.status), when (booking.status) {
                 "confirmed", "approved" -> Tone.Success
                 "pending" -> Tone.Primary
                 else -> Tone.Neutral
@@ -118,4 +118,18 @@ private fun BookingRequestCard(
             Stars(given ?: 0, if (given == null && !busy) onRate else null)
         }
     }
+}
+
+/** A passenger's request in the driver's words, not the server's. */
+internal fun requestLabel(status: String): String = when (status) {
+    "pending" -> "Wants a seat"
+    "approved" -> "Accepted, not paid yet"
+    "confirmed" -> "Paid"
+    "declined" -> "You said no"
+    "cancelled" -> "Cancelled"
+    "released" -> "Didn't pay in time"
+    "expired" -> "You didn't answer"
+    "completed" -> "Trip done"
+    "no_show" -> "Didn't show up"
+    else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }

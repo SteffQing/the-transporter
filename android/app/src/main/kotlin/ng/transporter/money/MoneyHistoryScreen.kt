@@ -155,8 +155,8 @@ private fun TransferRow(t: Transfer) {
 private data class StatusBadge(val text: String, val icon: AppIcon?, val background: Color, val ink: Color)
 
 private fun badgeFor(status: String): StatusBadge = when (status) {
-    "sent" -> StatusBadge("Sent", AppIcon.Check, TColor.leafTint, TColor.leafInk)
-    "requested" -> StatusBadge("Being checked", null, TColor.skyTint, TColor.primaryDeep)
+    "sent" -> StatusBadge("Sent to your bank", AppIcon.Check, TColor.leafTint, TColor.leafInk)
+    "requested" -> StatusBadge("Waiting for approval", null, TColor.skyTint, TColor.primaryDeep)
     "ready" -> StatusBadge("Ready to withdraw", null, TColor.sunTint, TColor.noteTitle)
     else -> StatusBadge("On its way", AppIcon.Clock, TColor.skyTint, TColor.primaryDeep)
 }

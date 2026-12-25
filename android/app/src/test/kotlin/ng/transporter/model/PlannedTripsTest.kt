@@ -127,8 +127,8 @@ class PlannedTripsTest {
     @Test
     fun booking_statusLabel_isSentenceCaseWords() {
         assertEquals("Confirmed", PassengerBooking(id = "b", status = "confirmed").statusLabel)
-        assertEquals("No-show", PassengerBooking(id = "b", status = "no_show").statusLabel)
-        assertEquals("Released", PassengerBooking(id = "b", status = "released").statusLabel)
+        assertEquals("Missed", PassengerBooking(id = "b", status = "no_show").statusLabel)
+        assertEquals("Not paid in time", PassengerBooking(id = "b", status = "released").statusLabel)
         assertEquals("Weird", PassengerBooking(id = "b", status = "weird").statusLabel)
     }
 }

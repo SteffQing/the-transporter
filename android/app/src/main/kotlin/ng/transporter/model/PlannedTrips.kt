@@ -109,14 +109,14 @@ data class PassengerBooking(
     val statusLabel: String
         get() = when (status) {
             "confirmed" -> "Confirmed"
-            "approved" -> "Approved"
-            "pending" -> "Pending"
+            "approved" -> "To pay"
+            "pending" -> "Waiting for driver"
             "completed" -> "Completed"
             "cancelled" -> "Cancelled"
-            "declined" -> "Declined"
-            "released" -> "Released"
-            "expired" -> "Expired"
-            "no_show" -> "No-show"
+            "declined" -> "Driver said no"
+            "released" -> "Not paid in time"
+            "expired" -> "No answer"
+            "no_show" -> "Missed"
             else -> status.replaceFirstChar { it.uppercase() }
         }
 }

@@ -72,7 +72,7 @@ class MoneyHistoryScreenTest {
         waitForText("No connection. Check your internet and try again.")
         api.onTransfers = { TransfersResponse(listOf(transfer(1, "sent", 120000))) }
         compose.onNodeWithText("Try again").performClick()
-        waitForText("Sent")
+        waitForText("Sent to your bank")
     }
 
     @Test
@@ -91,7 +91,7 @@ class MoneyHistoryScreenTest {
         waitForText("Trip payout")
         compose.onAllNodesWithText("Refund").assertCountEquals(2)
         compose.onAllNodesWithText("Trip payout").assertCountEquals(1)
-        compose.onNodeWithText("Sent").assertExists()
+        compose.onNodeWithText("Sent to your bank").assertExists()
         compose.onNodeWithText("On its way").assertExists()
         // On the row, and on the card with the button.
         compose.onAllNodesWithText("Ready to withdraw").assertCountEquals(2)
@@ -152,7 +152,7 @@ class MoneyHistoryScreenTest {
         assertEquals(0, asked)
         compose.onNodeWithText("Withdraw").performClick()
         waitForText("We're checking your ₦10,000 withdrawal. Once it's approved, we send it to your bank.")
-        compose.onAllNodesWithText("Being checked").assertCountEquals(2)
+        compose.onAllNodesWithText("Waiting for approval").assertCountEquals(2)
         compose.onNodeWithText("Withdraw").assertDoesNotExist()
         assertEquals(1, asked)
     }

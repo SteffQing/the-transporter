@@ -188,6 +188,7 @@ private fun Step(
             Title("$driver has your request", "We'll tell you as soon as there's an answer.")
             LittleRoad(at = 0)
             Text("You pay nothing until it's approved.", style = TText.bodyStrong.copy(color = TColor.leafInk), textAlign = TextAlign.Center)
+            Text(answerWords(driver), style = TText.caption, textAlign = TextAlign.Center)
             Ticket(b)
         }
         BookingStep.PAY, BookingStep.PART_PAID, BookingStep.CHECKING -> {
@@ -209,6 +210,7 @@ private fun Step(
             if (s.riding) LiveDriver(s, b, nowMs, map)
             Ticket(b, stamped = true) { CodeStub(b) }
             MeetAt(b)
+            if (s.canCancel) cancelNowWords(b)?.let { Text(it, style = TText.caption, textAlign = TextAlign.Center) }
         }
         BookingStep.DECLINED -> Ended("$driver can't take you this time", "You haven't paid anything. There may be another car going your way.")
         BookingStep.EXPIRED -> Ended("$driver didn't answer in time", "You haven't paid anything. There may be another car going your way.")
@@ -331,4 +333,20 @@ internal fun cancelWords(b: PassengerBooking, driver: String): String = when (b.
         }
     }
     else -> "$driver will be told. If you've sent any money, you get all of it back and can withdraw it from Refunds and payouts."
+}
+
+/** What happens if the driver never answers: said up front, so silence isn't a mystery. */
+internal fun answerWords(driver: String): String =
+    "If $driver doesn't answer before the trip starts, your request ends by itself."
+
+/** What cancelling a paid seat would cost right now, and when that changes. Null when the server didn't say. */
+internal fun cancelNowWords(b: PassengerBooking): String? {
+    val back = b.cancelRefundKobo ?: return null
+    val now = when {
+        back >= b.amountKobo -> "Plans change? Cancel now and you get the full ${formatNaira(b.amountKobo)} back."
+        back == 0L -> "It's now too close to pickup to get money back if you cancel."
+        else -> "Cancel now and you get ${nairaExact(back)} of your ${formatNaira(b.amountKobo)} back."
+    }
+    val later = if (back >= b.amountKobo) lateCancelWords(b.lateCancel) else null
+    return listOfNotNull(now, later).joinToString(" ")
 }
