@@ -570,6 +570,7 @@ private fun AppNavHost(
                     }
                 },
                 onPrivacy = { nav.navigate(Routes.PRIVACY) },
+                onSignOut = { dashboardVm.signOut() },
                 onDeleted = { dashboardVm.signOut() },
             )
         }

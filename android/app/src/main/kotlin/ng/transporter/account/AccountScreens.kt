@@ -141,6 +141,7 @@ fun SettingsScreen(
     onPasskeys: () -> Unit,
     onNotifications: () -> Unit,
     onPrivacy: () -> Unit,
+    onSignOut: () -> Unit,
     onDeleted: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
@@ -167,6 +168,9 @@ fun SettingsScreen(
                 )
             }
             ErrorText(s.error)
+        }
+        TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
+            Text("Sign out", style = TText.bodyStrong.copy(color = TColor.danger))
         }
     }
     if (deleting) {

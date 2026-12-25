@@ -196,9 +196,10 @@ class AccountTest {
         var passkeys = 0
         var notifications = 0
         var privacy = 0
+        var out = 0
         compose.setContent {
             TransporterTheme {
-                SettingsScreen({}, { email++ }, { passkeys++ }, { notifications++ }, { privacy++ }, {}, settingsVm())
+                SettingsScreen({}, { email++ }, { passkeys++ }, { notifications++ }, { privacy++ }, { out++ }, {}, settingsVm())
             }
         }
         waitForText("ada@example.com")
@@ -207,13 +208,14 @@ class AccountTest {
         compose.onNodeWithText("Notifications").performScrollTo().performClick()
         compose.onNodeWithText("Privacy").performScrollTo().performClick()
         assertEquals(listOf(1, 1, 1, 1), listOf(email, passkeys, notifications, privacy))
-        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        compose.onNodeWithText("Sign out").performClick()
+        assertEquals(1, out)
     }
 
     @Test
     fun settings_noLongerHoldsThePasskeysThemselves() {
         api.onPasskeys = { PasskeysResponse(listOf(PasskeyInfo(7, "Xiaomi 13"))) }
-        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, settingsVm()) } }
+        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, {}, settingsVm()) } }
         waitForText("ada@example.com")
         compose.onNodeWithText("Xiaomi 13").assertDoesNotExist()
         compose.onNodeWithText("Add a passkey").assertDoesNotExist()
@@ -272,7 +274,7 @@ class AccountTest {
 
     @Test
     fun settings_haveTheAccountRowsTogether_andYourDataLast() {
-        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, settingsVm()) } }
+        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, {}, settingsVm()) } }
         waitForText("ada@example.com")
         listOf("Signing in", "On this phone", "Send a test notification").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
         fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
@@ -296,7 +298,7 @@ class AccountTest {
         var gone = 0
         api.onDeleteAccount = { Response.error(409, """{"error":{"message":"withdraw it first"}}""".toResponseBody()) }
         val vm = settingsVm()
-        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, { gone++ }, vm) } }
+        compose.setContent { TransporterTheme { SettingsScreen({}, {}, {}, {}, {}, {}, { gone++ }, vm) } }
         waitForText("Delete my account")
         compose.onNodeWithText("Delete my account").performScrollTo().performClick()
         compose.onNodeWithText("Delete it").performClick()

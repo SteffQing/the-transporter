@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -34,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -53,7 +53,6 @@ import ng.transporter.ui.TRadius
 import ng.transporter.ui.TSize
 import ng.transporter.ui.TSpace
 import ng.transporter.ui.TText
-import ng.transporter.ui.TTouch
 import ng.transporter.ui.TType
 import java.util.Locale
 
@@ -67,7 +66,6 @@ internal fun ProfileTab(
     s: DashboardState,
     onBecomeDriver: () -> Unit,
     onOpenRoute: (String) -> Unit,
-    onSignOut: () -> Unit = {},
     // "0.1.0 (1)", from the build; a parameter so tests can fix it.
     version: String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
 ) {
@@ -101,7 +99,11 @@ internal fun ProfileTab(
                 }
             }
         }
-        SignOut(version, onSignOut)
+        Text(
+            "Version $version", style = TText.caption,
+            modifier = Modifier.fillMaxWidth().padding(top = TSpace.lg, bottom = TSpace.md),
+            textAlign = TextAlign.Center,
+        )
     }
     val impact = s.impact
     if (co2Sheet && impact != null) Co2Sheet(impact) { co2Sheet = false }
@@ -280,21 +282,3 @@ private fun SectionBreak() {
 }
 
 const val VEHICLE_AND_LICENCE = "Vehicle and licence"
-
-/** The very bottom of Profile: which build this is, then Sign out in red. */
-@Composable
-private fun SignOut(version: String, onSignOut: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = TSpace.lg, bottom = TSpace.md),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("Version $version", style = TText.caption)
-        Box(
-            Modifier.clip(RoundedCornerShape(TRadius.button)).clickable(role = Role.Button, onClick = onSignOut)
-                .heightIn(min = TTouch.min).padding(horizontal = TSpace.md),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("Sign out", style = TText.bodyStrong.copy(color = TColor.danger))
-        }
-    }
-}

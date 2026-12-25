@@ -160,7 +160,7 @@ fun DashboardScreen(
                     )
                 }
                 DashboardTab.PROFILE -> ProfileTab(
-                    s, onBecomeDriver = onDrive, onOpenRoute = onOpenRoute, onSignOut = { vm.signOut() },
+                    s, onBecomeDriver = onDrive, onOpenRoute = onOpenRoute,
                 )
             }
         }

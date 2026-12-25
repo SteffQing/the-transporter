@@ -26,7 +26,6 @@ class ProfileTabTest {
 
     private val opened = mutableListOf<String>()
     private var becameDriver = 0
-    private var signedOut = 0
     private var removed = 0
     private var sheetClosed = 0
 
@@ -46,7 +45,7 @@ class ProfileTabTest {
             driverStatus = driverStatus, vehicleLine = vehicleLine, photo = photo,
         )
         compose.setContent {
-            TransporterTheme { ProfileTab(state, onBecomeDriver = { becameDriver++ }, onOpenRoute = { opened += it }, onSignOut = { signedOut++ }, version = "1.2.3 (45)") }
+            TransporterTheme { ProfileTab(state, onBecomeDriver = { becameDriver++ }, onOpenRoute = { opened += it }, version = "1.2.3 (45)") }
         }
     }
 
@@ -251,11 +250,10 @@ class ProfileTabTest {
     }
 
     @Test
-    fun theBottom_showsTheVersion_thenSignOut() {
+    fun theBottom_showsTheVersion_andSignOutIsInSettings() {
         render("rider")
         compose.onNodeWithText("Version 1.2.3 (45)").performScrollTo().assertExists()
-        compose.onNodeWithText("Sign out").performScrollTo().performClick()
-        assertEquals(1, signedOut)
+        compose.onNodeWithText("Sign out").assertDoesNotExist()
     }
 
     @Test
