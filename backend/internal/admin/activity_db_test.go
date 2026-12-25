@@ -73,6 +73,7 @@ func TestEveryAdminActionIsLogged(t *testing.T) {
 		{"POST", "/withdrawals/" + pat + "/approve", approve, "withdrawal.approved", pat, "", 700},
 		{"POST", "/withdrawals/" + pat + "/send-back", back + `, "note":"Not yet"}`, "withdrawal.sent_back", pat, "Not yet", 700},
 		{"POST", "/transfers/" + stuck + "/retry", "", "withdrawal.retried", dele, "", 900},
+		{"PUT", "/withdrawals/approval", `{"auto":true}`, "payouts.approval", "", "", 0},
 		{"POST", "/admins", `{"email":"` + email + `","role":"admin"}`, "admin.added", ngozi, "", 0},
 		{"PUT", "/admins/" + ngozi, `{"role":"super_admin"}`, "admin.changed", ngozi, "", 0},
 		{"DELETE", "/admins/" + ngozi, "", "admin.removed", ngozi, "", 0},
@@ -106,7 +107,7 @@ func TestEveryAdminActionIsLogged(t *testing.T) {
 	}
 
 	page := read[logPage](t, s.as(sam, "super_admin", "GET", "/v1/admin/activity", ""))
-	if len(page.Activity) != 17 || page.Next != nil || page.Activity[0].Action != "money.downloaded" || page.Activity[0].AdminName != "Sam Super" {
+	if len(page.Activity) != 18 || page.Next != nil || page.Activity[0].Action != "money.downloaded" || page.Activity[0].AdminName != "Sam Super" {
 		t.Fatalf("log = %+v", page)
 	}
 	found := read[logPage](t, s.as(sam, "super_admin", "POST", "/v1/admin/activity", `{"q":"car trouble"}`))

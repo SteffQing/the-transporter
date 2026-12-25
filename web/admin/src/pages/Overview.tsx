@@ -251,6 +251,11 @@ function NeedsYou({ data }: { data: Data }) {
         {plural(data.money.transfers_stuck, "transfer")} ran out of retries and need a retry
       </a>
     ),
+    isSuper && data.money.transfers_unclear > 0 && (
+      <a key="unclear" href="#money">
+        The bank hasn't said how {plural(data.money.transfers_unclear, "transfer")} ended for over a day. Look in the Kuda dashboard
+      </a>
+    ),
     data.trips.on_the_road > 0 && (
       <Link key="road" href="/trips">
         {plural(data.trips.on_the_road, "trip")} on the road right now

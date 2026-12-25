@@ -109,7 +109,8 @@ private fun WithdrawCard(s: MoneyHistoryState, onWithdraw: () -> Unit, onChangeB
     ) {
         if (s.withdrawnKobo > 0) {
             Text(
-                "We're checking your ${formatNaira(s.withdrawnKobo)} withdrawal. Once it's approved, we send it to your bank.",
+                if (s.beingChecked) "We're checking your ${formatNaira(s.withdrawnKobo)} withdrawal. Once it's approved, we send it to your bank."
+                else "Your ${formatNaira(s.withdrawnKobo)} is on its way to your bank.",
                 style = TText.bodyStrong.copy(color = TColor.leafInk),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )

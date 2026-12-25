@@ -43,19 +43,19 @@ func (*Mock) CreateCollection(_ context.Context, ref, label string, amount int64
 	}, nil
 }
 
-func (*Mock) ParseWebhook(r *http.Request) ([]Deposit, error) {
+func (*Mock) ParseWebhook(r *http.Request) (Webhook, error) {
 	var in struct {
 		TxnID         string `json:"txn_id"`
 		AccountNumber string `json:"account_number"`
 		AmountKobo    int64  `json:"amount_kobo"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		return nil, err
+		return Webhook{}, err
 	}
 	if in.TxnID == "" || in.AccountNumber == "" || in.AmountKobo <= 0 {
-		return nil, fmt.Errorf("txn_id, account_number and positive amount_kobo are required")
+		return Webhook{}, fmt.Errorf("txn_id, account_number and positive amount_kobo are required")
 	}
-	return []Deposit{{TxnID: in.TxnID, AccountNumber: in.AccountNumber, AmountKobo: in.AmountKobo}}, nil
+	return Webhook{Deposits: []Deposit{{TxnID: in.TxnID, AccountNumber: in.AccountNumber, AmountKobo: in.AmountKobo}}}, nil
 }
 
 func (*Mock) Banks(context.Context) ([]Bank, error) {

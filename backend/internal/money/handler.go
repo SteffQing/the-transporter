@@ -20,6 +20,7 @@ func (h *Handler) Routes(mux *http.ServeMux, g httpx.Guards) {
 	mux.Handle("GET /v1/me/transfers", g.User(httpx.Handler(h.transfers)))
 	mux.Handle("POST /v1/me/transfers/withdraw", g.User(httpx.Handler(h.withdraw)))
 	mux.Handle("GET /v1/admin/withdrawals", g.Admin(httpx.Handler(h.withdrawals)))
+	mux.Handle("PUT /v1/admin/withdrawals/approval", g.SuperAdmin(httpx.Handler(h.setApproval)))
 	mux.Handle("POST /v1/admin/withdrawals/{user_id}/approve", g.SuperAdmin(httpx.Handler(h.approve)))
 	mux.Handle("POST /v1/admin/withdrawals/{user_id}/send-back", g.SuperAdmin(httpx.Handler(h.sendBack)))
 	mux.Handle("POST /v1/admin/transfers/{id}/retry", g.SuperAdmin(httpx.Handler(h.retry)))
@@ -67,7 +68,8 @@ func (h *Handler) transfers(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusOK, map[string]any{"transfers": ts})
 }
 
-// withdraw only asks: an admin approves it before anything is sent.
+// withdraw only asks: an admin approves it before anything is sent, or the
+// server does if automatic approval is on.
 func (h *Handler) withdraw(w http.ResponseWriter, r *http.Request) error {
 	id := httpx.Caller(r.Context()).UserID
 	total, err := h.svc.Withdraw(r.Context(), id)
@@ -78,6 +80,7 @@ func (h *Handler) withdraw(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	go h.svc.SendQueued(context.WithoutCancel(r.Context()))
 	return httpx.JSON(w, http.StatusOK, map[string]any{"withdrawn_kobo": total, "transfers": ts})
 }
 
@@ -91,7 +94,31 @@ func (h *Handler) withdrawals(w http.ResponseWriter, r *http.Request) error {
 			ws[i].AccountNumber = nil // last4 is enough to follow what is waiting
 		}
 	}
-	return httpx.JSON(w, http.StatusOK, map[string]any{"withdrawals": ws})
+	approval, err := h.svc.Approval(r.Context())
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"withdrawals": ws, "approval": approval})
+}
+
+func (h *Handler) setApproval(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Auto *bool `json:"auto"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if in.Auto == nil {
+		return httpx.BadRequest("say auto: true or false")
+	}
+	if err := h.svc.SetApproval(r.Context(), httpx.Caller(r.Context()).UserID, *in.Auto); err != nil {
+		return err
+	}
+	a, err := h.svc.Approval(r.Context())
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusOK, map[string]any{"approval": a})
 }
 
 func (h *Handler) approve(w http.ResponseWriter, r *http.Request) error {

@@ -27,6 +27,7 @@ export type Overview = {
     refunds_due_kobo: number;
     withdrawals_waiting: number; // people whose withdrawal needs approving
     transfers_stuck: number;
+    transfers_unclear: number; // no final answer from the bank for a day
   };
   people: { riders: number; new_riders_7d: number; verified: number; drivers_approved: number; drivers_pending: number; checks_waiting: number };
   trips: {
@@ -78,8 +79,16 @@ export type Withdrawal = {
     fare_kobo: number | null;
     booking_status: BookingStatus | null;
     reason: string | null;
+    planned_min: number | null; // a payout's trip: the drive as planned, and as it went
+    took_min: number | null;
+    too_fast: boolean; // done in under half the planned time
+    sent_back: boolean; // an admin sent it back before
   }[];
+  hold: "admin" | "restricted" | ""; // why automatic approval leaves them to a person
 };
+
+/** Who approves withdrawals: a super admin, or the server (auto). */
+export type Approval = { auto: boolean; changed_by: string; changed_at: string | null };
 
 export type Person = {
   id: string;

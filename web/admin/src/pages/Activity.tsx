@@ -26,6 +26,7 @@ const words: Record<string, (a: Entry) => string> = {
   "withdrawal.approved": () => "Approved withdrawal",
   "withdrawal.sent_back": () => "Sent withdrawal back",
   "withdrawal.retried": () => "Retried transfer",
+  "payouts.approval": (a) => (a.detail === "auto" ? "Turned on automatic approval of withdrawals" : "Turned off automatic approval of withdrawals"),
   "admin.added": (a) => `Added as ${role(a.detail)}`,
   "admin.changed": (a) => `Role changed to ${role(a.detail)}`,
   "admin.removed": () => "Removed as admin",

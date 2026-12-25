@@ -160,5 +160,5 @@ bucket. The first run on the server is the real test.
 
 ## Not verified yet
 
-- Kuda field names are read from their guides, not from a live run. First
-  sandbox run: set `KUDA_DEBUG=1` and compare the logs.
+- Kuda field names are read from their guides, not from a live run. The first
+  run with test keys is a checklist in `docs/kuda.md`.

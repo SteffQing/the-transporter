@@ -146,5 +146,4 @@ Do not put a server Places/Routes key in the Android app. The app does not requi
 
 Backend switches live in `backend/.env` and are independent: for example, Google Maps + Pelias + ORS is valid, as is OpenMap + Google Places + Google Routes.
 
-**First Kuda sandbox run: set `KUDA_DEBUG=1`.** It logs Kuda's raw replies
-so we can confirm their field names. Turn it off after.
+**Kuda:** going from the mock to test keys to live is a checklist in [docs/kuda.md](docs/kuda.md).

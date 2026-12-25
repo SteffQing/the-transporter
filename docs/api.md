@@ -172,8 +172,8 @@ A driver is approved automatically once their identity, licence and vehicle chec
 | GET | `/v1/photos/{photo}` | user | The JPEG. Drivers' `photo` is on their card |
 | GET | `/v1/me/impact` | user | `{shared_rides, shared_km, co2_saved_grams}`: an estimate, one average petrol car (165 g/km) per completed booking you rode or drove |
 | GET | `/v1/support` | anyone | `{email, whatsapp}` from `SUPPORT_EMAIL` and `SUPPORT_WHATSAPP`; blank when unset |
-| GET | `/v1/me/transfers` | user | Your refunds and payouts with status: `ready` (waiting for you to withdraw it), `requested` (an admin is checking it), `queued` (on its way) or `sent`. `note` says why a withdrawal was sent back |
-| POST | `/v1/me/transfers/withdraw` | user | Riders and drivers. Asks for everything `ready` to go to your saved bank account; an admin approves it first -> `{withdrawn_kobo, transfers}`. 409 `bank_account_required` or `nothing_to_withdraw`. Safe to repeat: money leaves `ready` once. Nothing is ever sent without this call |
+| GET | `/v1/me/transfers` | user | Your refunds and payouts with status: `ready` (waiting for you to withdraw it), `requested` (an admin is checking it), `queued` (approved, on its way) or `sent`. `note` says why a withdrawal was sent back |
+| POST | `/v1/me/transfers/withdraw` | user | Riders and drivers. Asks for everything `ready` to go to your saved bank account; an admin approves it first (`requested`), or the server does at once when automatic approval is on (`queued`) -> `{withdrawn_kobo, transfers}`. 409 `bank_account_required` or `nothing_to_withdraw`. Safe to repeat: money leaves `ready` once. Nothing is ever sent without this call |
 | POST | `/v1/webhooks/payments` | provider | Bank calls this when a transfer lands |
 
 ## Admin
@@ -210,7 +210,8 @@ with `{q, after, status or role}`: the text stays out of URLs that way.
 | GET, POST | `/v1/admin/money?after=` | Payments in and transfers out, latest first, with `user_id` -> `{movements, next}`. Search: name, email or phone |
 | GET | `/v1/admin/money.csv?from=2026-12-01&to=2026-12-21` | **Super.** The same as a file, oldest first, both days included, Lagos time, amounts in naira. Goes in the log |
 | GET, POST | `/v1/admin/activity?after=` | **Super.** What admins did: who, to whom, when, why -> `{activity, next}`. Search: admin, person or reason. `reason` is empty once the person closed their account |
-| GET | `/v1/admin/withdrawals` | Withdrawals waiting for approval, one entry per person: bank account, total, and what each refund or payout is for. `account_number` is null for an admin, who gets `last4` |
+| GET | `/v1/admin/withdrawals` | `{withdrawals, approval}`. Withdrawals waiting for approval, one entry per person: bank account, total, and what each refund or payout is for. `account_number` is null for an admin, who gets `last4`. A payout has `planned_min`, `took_min` and `too_fast` (the trip was done in under half its planned drive time). `hold` is `admin` or `restricted` when automatic approval never applies to the person. `approval` is `{auto, changed_by, changed_at}` |
+| PUT | `/v1/admin/withdrawals/approval` | **Super.** `{auto}`. Automatic approval on or off, for withdrawals asked for from then on. These always wait for a person: `too_fast`, sent back before, and people who are blocked, suspended or admins |
 | POST | `/v1/admin/withdrawals/{user_id}/approve` | **Super.** `{transfer_ids, account_updated_at}` as listed. Sends them. 409 `withdrawal_changed` if the money or the bank account is no longer what was listed |
 | POST | `/v1/admin/withdrawals/{user_id}/send-back` | **Super.** `{transfer_ids, note}`. Back to `ready`; the person sees the note and can ask again |
 | POST | `/v1/admin/transfers/{id}/retry` | **Super.** Send a failed transfer again now (failed transfers also retry on their own, see trip-lifecycle.md) |

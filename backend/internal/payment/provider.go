@@ -34,6 +34,12 @@ type Deposit struct {
 	ClientRef     string // our creation reference, when the bank echoes it back
 }
 
+// Webhook is what one notification from the bank says.
+type Webhook struct {
+	Deposits []Deposit
+	Reversed []string // provider references of our transfers that came back
+}
+
 type Bank struct {
 	Code string `json:"code"`
 	Name string `json:"name"`
@@ -52,8 +58,8 @@ type Provider interface {
 	Name() string
 	CreateCollection(ctx context.Context, reference, label string, amountKobo int64, expiresAt time.Time) (CollectionAccount, error)
 	// ParseWebhook verifies the request really came from the provider and
-	// returns the deposits it reports.
-	ParseWebhook(r *http.Request) ([]Deposit, error)
+	// returns the deposits and reversals it reports.
+	ParseWebhook(r *http.Request) (Webhook, error)
 	Banks(ctx context.Context) ([]Bank, error)
 	// ResolveAccount is the bank's name enquiry: whose account is this?
 	ResolveAccount(ctx context.Context, bankCode, accountNumber string) (string, error)
@@ -62,8 +68,10 @@ type Provider interface {
 	// whose webhook never arrived.
 	CollectionReceived(ctx context.Context, providerRef, accountNumber string) (int64, error)
 	// Transfer sends money out. It returns ErrTransferPending when the bank
-	// accepted it but the outcome isn't final; ask TransferStatus later and
-	// never resend with a new reference.
+	// may have accepted it but the outcome isn't final; ask TransferStatus later
+	// and never resend with a new reference. ErrTransferRefused is a final no:
+	// nothing moved, and another try needs a new reference. Any other error
+	// means it was never sent.
 	Transfer(ctx context.Context, t TransferRequest) (providerRef string, err error)
 	TransferStatus(ctx context.Context, reference string) (TransferState, error)
 }
@@ -74,11 +82,13 @@ const (
 	TransferPending TransferState = iota
 	TransferSent
 	TransferFailed
+	TransferNotFound // the bank has no record of it, which soon after sending can just mean "not yet"
 )
 
 var (
 	ErrNotConfigured   = errors.New("payment provider is not configured")
 	ErrAccountNotFound = errors.New("account not found at that bank")
 	ErrTransferPending = errors.New("transfer accepted, outcome not final yet")
+	ErrTransferRefused = errors.New("the bank refused the transfer")
 	ErrBadWebhook      = errors.New("webhook failed authentication")
 )

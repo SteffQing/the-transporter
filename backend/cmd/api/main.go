@@ -94,8 +94,11 @@ func run(ctx context.Context) error {
 		provider = &payment.PaystackNames{Provider: provider, SecretKey: cfg.PaystackKey}
 	}
 	if cfg.PaymentProvider == "kuda" {
-		if cfg.KudaEmail == "" || cfg.KudaAPIKey == "" || cfg.KudaHookUser == "" || cfg.KudaHookPass == "" {
-			return errors.New("PAYMENT_PROVIDER=kuda needs KUDA_EMAIL, KUDA_API_KEY, KUDA_WEBHOOK_USERNAME and KUDA_WEBHOOK_PASSWORD")
+		if cfg.KudaEmail == "" || cfg.KudaAPIKey == "" || cfg.KudaAccount == "" || cfg.KudaHookUser == "" || cfg.KudaHookPass == "" {
+			return errors.New("PAYMENT_PROVIDER=kuda needs KUDA_EMAIL, KUDA_API_KEY, KUDA_ACCOUNT_NUMBER, KUDA_WEBHOOK_USERNAME and KUDA_WEBHOOK_PASSWORD")
+		}
+		if cfg.Env == "prod" && strings.Contains(cfg.KudaBaseURL, "uat") {
+			return errors.New("KUDA_BASE_URL is Kuda's test server, which is not allowed in prod")
 		}
 		provider = &payment.Kuda{
 			BaseURL: cfg.KudaBaseURL, Email: cfg.KudaEmail, APIKey: cfg.KudaAPIKey, AccountNumber: cfg.KudaAccount,

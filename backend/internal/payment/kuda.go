@@ -3,7 +3,9 @@ package payment
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,10 +14,12 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Kuda implements Provider with the Kuda Business API (v2.1).
@@ -41,7 +45,14 @@ import (
 //     deposit to an open payment, not to an account number forever.
 //   - Transfers: NAME_ENQUIRY then SINGLE_FUND_TRANSFER. Response codes:
 //     00 done, 01/91/k91 pending (check with TRANSACTION_STATUS_QUERY, never
-//     resend under a new reference), k26 duplicate reference, 51 no funds.
+//     resend under a new reference), k25 not found (yet), k26 duplicate
+//     reference, 51 no funds. A code we don't know counts as pending: asking
+//     again costs nothing, sending twice does.
+//   - References must be short and not look like a UUID, so ours are hashed
+//     (shortRef).
+//
+// Checked against the guides on business-support.kuda.com on 25 December 2026.
+// `make kuda-check` tries the keys without moving money.
 //
 // Kuda's guides don't publish every response body, so responses are read
 // leniently: field names are matched case-insensitively wherever they sit
@@ -188,6 +199,8 @@ func (k *Kuda) CreateCollection(ctx context.Context, ref, label string, amount i
 		// anything over is refunded straight away.
 		"isFlexiblePayment": false,
 		"accountName":       label,
+		// All of it to our own account, the one refunds and payouts leave from.
+		"remittingAccounts": []map[string]any{{"splitPercentage": 100, "accountNumber": k.AccountNumber}},
 	})
 	if err != nil {
 		return CollectionAccount{}, err
@@ -235,35 +248,45 @@ func (k *Kuda) CollectionReceived(ctx context.Context, providerRef, acct string)
 }
 
 // ParseWebhook checks Kuda's username/password headers and returns inbound
-// credits. Debits and reversals are ignored here (our own transfers).
-func (k *Kuda) ParseWebhook(r *http.Request) ([]Deposit, error) {
+// credits and reversals of our transfers. Debits (our transfers leaving) are
+// ignored: the transfer's own answer and the status query cover those.
+func (k *Kuda) ParseWebhook(r *http.Request) (Webhook, error) {
+	var out Webhook
 	if k.WebhookUsername == "" || k.WebhookPassword == "" {
-		return nil, ErrNotConfigured
+		return out, ErrNotConfigured
 	}
 	pass, err := base64.StdEncoding.DecodeString(r.Header.Get("password"))
 	if err != nil ||
 		subtle.ConstantTimeCompare([]byte(r.Header.Get("username")), []byte(k.WebhookUsername)) != 1 ||
 		subtle.ConstantTimeCompare(pass, []byte(k.WebhookPassword)) != 1 {
-		return nil, ErrBadWebhook
+		return out, ErrBadWebhook
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	if k.Debug {
 		slog.Info("kuda webhook", "body", string(raw))
 	}
 	v := decodeAny(raw)
 	if v == nil {
-		return nil, errors.New("webhook body is not JSON")
+		return out, errors.New("webhook body is not JSON")
 	}
 	items, isList := v.([]any)
 	if !isList {
 		items = []any{v}
 	}
-	var out []Deposit
 	for _, it := range items {
 		typ, _ := find(it, "transactionType").(string)
+		clientRef, _ := find(it, "clientRequestRef").(string)
+		if strings.EqualFold(typ, "reversal") {
+			if clientRef == "" {
+				slog.Warn("kuda: a reversal without our reference; look for it in the Kuda dashboard")
+				continue
+			}
+			out.Reversed = append(out.Reversed, clientRef)
+			continue
+		}
 		if !strings.EqualFold(typ, "credit") {
 			continue
 		}
@@ -278,11 +301,10 @@ func (k *Kuda) ParseWebhook(r *http.Request) ([]Deposit, error) {
 			ref, _ = find(it, "sessionId").(string)
 		}
 		amount := payerAmount(toKobo(find(it, "amount")), find(it, "originalAmount"))
-		clientRef, _ := find(it, "clientRequestRef").(string)
 		if acct == "" || ref == "" || amount <= 0 {
 			continue
 		}
-		out = append(out, Deposit{TxnID: ref, AccountNumber: acct, AmountKobo: amount, ClientRef: clientRef})
+		out.Deposits = append(out.Deposits, Deposit{TxnID: ref, AccountNumber: acct, AmountKobo: amount, ClientRef: clientRef})
 	}
 	return out, nil
 }
@@ -351,6 +373,10 @@ func (k *Kuda) Transfer(ctx context.Context, t TransferRequest) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	if t.AccountName != "" && !sameName(e.name, t.AccountName) {
+		return "", fmt.Errorf("the account is now in the name %s, not %s; they need to add their bank account again", e.name, t.AccountName)
+	}
+	ref := shortRef(t.Reference)
 	data := map[string]any{
 		"beneficiaryAccount":  t.AccountNumber,
 		"beneficiaryBankCode": t.BankCode,
@@ -363,26 +389,47 @@ func (k *Kuda) Transfer(ctx context.Context, t TransferRequest) (string, error) 
 	if e.session != "" {
 		data["nameEnquirySessionID"] = e.session
 	}
-	res, err := k.call(ctx, "SINGLE_FUND_TRANSFER", shortRef(t.Reference), data)
+	res, err := k.call(ctx, "SINGLE_FUND_TRANSFER", ref, data)
 	if errors.Is(err, ErrNotConfigured) {
 		return "", err
 	}
 	if err != nil {
 		// Network trouble after sending: the money may have moved. Treat as
 		// pending and let the status query decide.
-		return "", ErrTransferPending
+		return ref, ErrTransferPending
 	}
-	code := strings.ToLower(fmt.Sprint(find(res, "responseCode")))
-	switch code {
-	case "00":
-		return shortRef(t.Reference), nil
-	case "01", "91", "k91", "k26":
-		return "", ErrTransferPending
+	code := responseCode(res)
+	switch {
+	case code == "00":
+		return ref, nil
+	case finalNo[code]:
+		return "", fmt.Errorf("%w (%s): %s", ErrTransferRefused, code, message(res))
 	}
-	if ok(res) && (code == "" || code == "<nil>") {
-		return shortRef(t.Reference), nil
+	slog.Info("kuda: transfer not final yet", "ref", ref, "code", code, "message", message(res))
+	return ref, ErrTransferPending
+}
+
+// finalNo are the codes that surely mean no money moved: 51 from Kuda's guides,
+// the rest from the interbank (NIP) list Kuda passes on. Anything else is
+// treated as unclear.
+var finalNo = map[string]bool{
+	"03": true, "05": true, "07": true, "08": true, "12": true, "13": true, "14": true,
+	"51": true, "57": true, "58": true, "61": true,
+}
+
+func responseCode(v any) string {
+	c, _ := find(v, "responseCode").(string)
+	return strings.ToLower(strings.TrimSpace(c))
+}
+
+// sameName ignores case, order and punctuation.
+func sameName(a, b string) bool {
+	words := func(s string) []string {
+		w := strings.FieldsFunc(strings.ToUpper(s), func(r rune) bool { return !unicode.IsLetter(r) })
+		slices.Sort(w)
+		return w
 	}
-	return "", fmt.Errorf("kuda transfer refused (%s): %s", code, message(res))
+	return slices.Equal(words(a), words(b))
 }
 
 func (k *Kuda) TransferStatus(ctx context.Context, ref string) (TransferState, error) {
@@ -395,38 +442,49 @@ func (k *Kuda) TransferStatus(ctx context.Context, ref string) (TransferState, e
 	}
 	// Look inside "data": the envelope's own "status" is just true/false.
 	inner := getCI(res, "data")
-	code := strings.ToLower(fmt.Sprint(find(inner, "responseCode")))
-	if code == "<nil>" {
-		code = strings.ToLower(fmt.Sprint(find(res, "responseCode")))
+	code := responseCode(inner)
+	if code == "" {
+		code = responseCode(res)
 	}
 	status := strings.ToLower(fmt.Sprint(find(inner, "transactionStatus", "status")))
 	switch {
+	// Before the code: 00 can mean that the question was answered.
+	case status == "reversed" || status == "failed" || status == "declined" || finalNo[code]:
+		return TransferFailed, nil
+	case status == "pending" || status == "processing":
+		return TransferPending, nil
 	case code == "00" || status == "successful" || status == "success":
 		return TransferSent, nil
-	case code == "01" || code == "91" || code == "k91" || status == "pending" || status == "processing":
-		return TransferPending, nil
-	case code != "" && code != "<nil>":
-		return TransferFailed, nil
+	case code == "k25":
+		return TransferNotFound, nil
+	}
+	if code != "01" && code != "91" && code != "k91" {
+		slog.Warn("kuda: a transfer status we don't know", "ref", shortRef(ref), "code", code, "status", status, "message", message(res))
 	}
 	return TransferPending, nil
 }
 
+// Balance is what our Kuda account can pay out now, in kobo.
+func (k *Kuda) Balance(ctx context.Context) (int64, error) {
+	res, err := k.call(ctx, "ADMIN_RETRIEVE_MAIN_ACCOUNT_BALANCE", shortRef("balance"+newSuffix(k)), map[string]any{})
+	if err != nil {
+		return 0, err
+	}
+	v := find(res, "withdrawableBalance", "availableBalance")
+	if !ok(res) || v == nil {
+		return 0, fmt.Errorf("kuda balance: %s", message(res))
+	}
+	return toKobo(v), nil
+}
+
 // ---------- helpers ----------
 
-// shortRef keeps references within the short length Kuda's guides
-// recommend while staying unique: "payout:trip:<uuid>" -> "payouttrip<uuid without dashes>".
+// shortRef turns our long references ("payout:trip:<uuid>") into the kind Kuda
+// asks for: short, letters and digits only. The same one always gives the same
+// answer, which is what lets Kuda spot a repeat.
 func shortRef(ref string) string {
-	var b strings.Builder
-	for _, r := range ref {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	s := b.String()
-	if len(s) > 50 {
-		s = s[:50]
-	}
-	return s
+	sum := sha256.Sum256([]byte(ref))
+	return "TR" + base32.StdEncoding.EncodeToString(sum[:])[:18]
 }
 
 func newSuffix(k *Kuda) string {

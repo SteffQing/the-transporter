@@ -29,4 +29,12 @@ export function when(iso: string) {
   return isoDay(d) === isoDay(new Date()) ? `Today, ${timeFmt.format(d)}` : date(iso);
 }
 
+/** 164 -> "2 h 44 min" */
+export function duration(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (minutes < 1) return "under a minute";
+  return [h && `${h} h`, m && `${m} min`].filter(Boolean).join(" ");
+}
+
 export const plural = (n: number, one: string, many = one + "s") => `${n.toLocaleString("en-NG")} ${n === 1 ? one : many}`;

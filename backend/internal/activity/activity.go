@@ -25,6 +25,7 @@ const (
 	WithdrawalApproved = "withdrawal.approved"
 	WithdrawalSentBack = "withdrawal.sent_back"
 	WithdrawalRetried  = "withdrawal.retried"
+	PayoutApproval     = "payouts.approval" // detail: auto | manual
 	AdminAdded         = "admin.added"
 	AdminChanged       = "admin.changed"
 	AdminRemoved       = "admin.removed"

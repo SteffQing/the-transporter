@@ -130,11 +130,18 @@ counts is the larger of "sum of webhook deposits" and "total Kuda reports".
 Refunds and payouts are written in the same transaction as the booking change.
 Withdrawing (`POST /v1/me/transfers/withdraw`) asks for everything that is ready,
 once ("requested"). **An admin checks every withdrawal by hand** (admin >
-Withdrawals) and approves it or sends it back with a reason. Changing the bank
+Withdrawals) and approves it or sends it back with a reason, unless a super
+admin has switched on automatic approval there. Then the server approves new
+ones at once, except: a trip completed in under half its planned drive time,
+anything an admin sent back before, and people who are blocked, suspended or
+admins. Those still wait for a person. Changing the bank
 account cancels an approval that hasn't reached the bank. Once approved, a worker sends it with our own unique reference, so a
 bank outage delays money but never loses or doubles it. A transfer the bank
 accepted but hasn't finished is checked with a status query, never resent
-under a new reference. A failed transfer waits before each new try (1 minute,
+under a new reference. Only when the bank says a transfer finally failed does
+the next try get a new one, because the bank turns away a reference it has seen.
+A bank reply we don't recognise counts as unfinished; after a day without a
+final answer the overview tells super admins to look in Kuda. A failed transfer waits before each new try (1 minute,
 then 5, 15, 1 hour, 3, 6 and 12 hours), so a bank outage clears on its own;
 after 8 tries (about a day) it waits for an admin retry.
 

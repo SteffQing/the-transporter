@@ -32,6 +32,9 @@ data class MoneyHistoryState(
 
     /** Why the last withdrawal came back, in the words of whoever checked it. */
     val sentBack: String? get() = transfers.firstOrNull { it.status == "ready" && !it.note.isNullOrBlank() }?.note
+
+    /** Someone has to approve some of it first. Without that, it goes to the bank straight away. */
+    val beingChecked: Boolean get() = transfers.any { it.status == "requested" }
     val canWithdraw: Boolean get() = readyKobo > 0 && hasBankAccount
 
     /** The card asking for bank details: only when something waits and no account is saved. */

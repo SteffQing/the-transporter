@@ -1,4 +1,4 @@
-.PHONY: run test test-db build tidy db
+.PHONY: run test test-db build tidy db kuda-check
 
 # Load .env if present
 ifneq (,$(wildcard .env))
@@ -8,6 +8,10 @@ endif
 
 run:
 	go run ./cmd/api
+
+# Try the Kuda keys in .env. Moves no money.
+kuda-check:
+	go run ./cmd/kuda-check
 
 # Fast tests only; the database tests skip themselves.
 test:

@@ -26,7 +26,10 @@ type Withdrawal struct {
 	AccountUpdatedAt *time.Time       `json:"account_updated_at"` // send back when approving
 	TotalKobo        int64            `json:"total_kobo"`
 	RequestedAt      time.Time        `json:"requested_at"` // the oldest part
-	Items            []WithdrawalItem `json:"items"`
+	// Why the server won't approve anything of theirs by itself: "admin",
+	// "restricted" (blocked or suspended) or "".
+	Hold  string           `json:"hold"`
+	Items []WithdrawalItem `json:"items"`
 }
 
 type WithdrawalItem struct {
@@ -37,6 +40,13 @@ type WithdrawalItem struct {
 	FareKobo      *int64  `json:"fare_kobo"` // the booking's fare, or everything the trip earned
 	BookingStatus *string `json:"booking_status"`
 	Reason        *string `json:"reason"` // why the booking ended
+	// A payout's trip: how long the drive should take and how long it was on the
+	// road. TooFast means under half of it, so the driver may have pressed
+	// Complete without driving.
+	PlannedMin *int `json:"planned_min"`
+	TookMin    *int `json:"took_min"`
+	TooFast    bool `json:"too_fast"`
+	SentBack   bool `json:"sent_back"` // an admin sent it back before
 }
 
 // Withdrawals lists what is waiting for an admin, longest wait first.
@@ -48,7 +58,10 @@ func (s *Service) Withdrawals(ctx context.Context) ([]Withdrawal, error) {
 			     ELSE (SELECT string_agg(ts.name, ' to ' ORDER BY ts.seq) FROM trip_stops ts WHERE ts.trip_id = t.trip_id) END,
 			COALESCE(b.amount_kobo, (SELECT SUM(CASE x.status WHEN 'completed' THEN x.amount_kobo WHEN 'no_show' THEN x.no_show_fee_kobo
 				ELSE x.cancel_fee_kobo END) FROM bookings x WHERE x.trip_id = t.trip_id))::bigint,
-			b.status, b.cancel_reason
+			b.status, b.cancel_reason, `+personHold+`,
+			(SELECT max(ts.minutes_after_start) FROM trip_stops ts WHERE ts.trip_id = t.trip_id),
+			(SELECT round(EXTRACT(EPOCH FROM tr.completed_at - tr.started_at) / 60)::int FROM trips tr WHERE tr.id = t.trip_id),
+			`+tooFast+`, t.sent_back
 		FROM transfers t
 		JOIN users u ON u.id = t.user_id
 		LEFT JOIN bookings b ON b.id = t.booking_id
@@ -65,7 +78,8 @@ func (s *Service) Withdrawals(ctx context.Context) ([]Withdrawal, error) {
 		var w Withdrawal
 		var i WithdrawalItem
 		if err := rows.Scan(&w.UserID, &w.FullName, &w.Email, &w.Phone, &w.BankName, &w.AccountName, &w.Last4, &w.AccountNumber, &w.AccountUpdatedAt,
-			&w.RequestedAt, &i.ID, &i.Kind, &i.AmountKobo, &i.Route, &i.FareKobo, &i.BookingStatus, &i.Reason); err != nil {
+			&w.RequestedAt, &i.ID, &i.Kind, &i.AmountKobo, &i.Route, &i.FareKobo, &i.BookingStatus, &i.Reason, &w.Hold,
+			&i.PlannedMin, &i.TookMin, &i.TooFast, &i.SentBack); err != nil {
 			return nil, err
 		}
 		n, seen := at[w.UserID]
@@ -130,7 +144,7 @@ func (s *Service) SendBack(ctx context.Context, adminID, userID string, ids []in
 		var moved int
 		var total int64
 		if err := tx.QueryRow(ctx, `WITH back AS (
-				UPDATE transfers SET status = 'ready', review_note = $3
+				UPDATE transfers SET status = 'ready', review_note = $3, sent_back = true
 				WHERE user_id = $1 AND id = ANY($2) AND status = 'requested' RETURNING amount_kobo)
 			SELECT count(*)::int, COALESCE(SUM(amount_kobo), 0)::bigint FROM back`, userID, ids, note).Scan(&moved, &total); err != nil {
 			return err

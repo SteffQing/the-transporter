@@ -27,6 +27,7 @@ type Money struct {
 	RefundsDueKobo     int64 `json:"refunds_due_kobo"`     // owed to passengers, not yet sent
 	WithdrawalsWaiting int   `json:"withdrawals_waiting"`  // people whose withdrawal needs an admin to approve it
 	TransfersStuck     int   `json:"transfers_stuck"`      // out of automatic retries, needs an admin retry
+	TransfersUnclear   int   `json:"transfers_unclear"`    // the bank has given no final answer for a day
 }
 
 // Backup is when the nightly backup last succeeded (nil: never).
@@ -126,8 +127,9 @@ func (s *store) money(ctx context.Context, commissionPct int64) (Money, error) {
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'payout' AND status <> 'sent'), 0),
 			COALESCE(SUM(amount_kobo) FILTER (WHERE kind = 'refund' AND status <> 'sent'), 0),
 			count(DISTINCT user_id) FILTER (WHERE status = 'requested'),
-			count(*) FILTER (WHERE status = 'failed' AND attempts >= $1)
-		FROM transfers`, money.MaxAttempts).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.WithdrawalsWaiting, &m.TransfersStuck)
+			count(*) FILTER (WHERE status = 'failed' AND attempts >= $1),
+			count(*) FILTER (WHERE status = 'pending' AND pending_at < now() - interval '1 day')
+		FROM transfers`, money.MaxAttempts).Scan(&m.CollectedTodayKobo, &m.AwaitingKobo, &m.PayoutsDueKobo, &m.RefundsDueKobo, &m.WithdrawalsWaiting, &m.TransfersStuck, &m.TransfersUnclear)
 	return m, err
 }
 

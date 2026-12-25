@@ -141,6 +141,17 @@ class MoneyHistoryScreenTest {
     }
 
     @Test
+    fun withdrawalApprovedAtOnce_saysItIsOnItsWay() {
+        api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 750000))) }
+        api.onBankAccount = { BankAccountResponse(BankAccount("057", "Zenith Bank", "4321", "TUNDE ADEYEMI")) }
+        api.onWithdraw = { WithdrawResponse(750_000, listOf(transfer(1, "queued", 750000))) }
+        render()
+        waitForText("Withdraw")
+        compose.onNodeWithText("Withdraw").performClick()
+        waitForText("Your ₦7,500 is on its way to your bank.")
+    }
+
+    @Test
     fun readyMoney_isWithdrawnWithTheButton_andOnlyThen() {
         api.onTransfers = { TransfersResponse(listOf(transfer(1, "ready", 750000), transfer(2, "ready", 250000, "payout"))) }
         api.onBankAccount = { BankAccountResponse(BankAccount("057", "Zenith Bank", "4321", "TUNDE ADEYEMI")) }
